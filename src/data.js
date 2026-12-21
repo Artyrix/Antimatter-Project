@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.23.0';
+export const VERSION = '0.24.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -288,11 +288,11 @@ for (const u of UPGRADES) u.cost = rpCost(u.cost, B0[u.b].phase >= 1 ? 0.45 : 0.
 //          | { syn: id, per: id, pct } | nom d'effet ('radar', 'traj', 'mine').
 // Arbre I (Berceau). L'arbre II (système) est plus bas : SYS_LANES / SYS_TECHS.
 export const LANES = [
-  { name: 'Optique', color: '#ff6a5a' },
-  { name: 'Magnétisme', color: '#9fb4ff' },
-  { name: 'Particules', color: '#b48cff' },
-  { name: 'Astéroïdes', color: '#ffb86b' },
-  { name: 'Lune', color: '#7fffd4' },
+  { name: 'Optique', color: '#ff6a5a', role: 'Le tir manuel et les lasers orbitaux.' },
+  { name: 'Magnétisme', color: '#9fb4ff', role: 'Les pièges magnétiques et le stockage de l\'antimatière.' },
+  { name: 'Particules', color: '#b48cff', role: 'Accélérateurs, vide quantique et grandes théories qui renforcent toute la production.' },
+  { name: 'Astéroïdes', color: '#ffb86b', role: 'Le ciel : astéroïdes et anomalies, les attraper puis les capter seuls.' },
+  { name: 'Lune', color: '#7fffd4', role: 'Laboratoires, file de recherche, automatisation et départ vers le système.' },
 ];
 export const TECHS = [
   // Optique : lasers et tir manuel
@@ -361,12 +361,12 @@ export const TECHS = [
 // Doctrine : une seule à la fois ; en rechercher une autre remplace la précédente.
 // ang : direction de la branche (degrés), alignée sur la branche de Berceau dont elle prolonge la recherche.
 export const SYS_LANES = [
-  { name: 'Ardentes', color: '#ff8a5a', ang: -58 },   // prolonge l'Optique
-  { name: 'Rocheuses', color: '#d08a62', ang: 160 },  // prolonge les Astéroïdes
-  { name: 'Gazeuses', color: '#ffc48c', ang: -6 },    // prolonge le Magnétisme
-  { name: 'Glacées', color: '#a8d8ff', ang: 44 },     // prolonge le Magnétisme (supraconducteurs)
-  { name: 'Étoile', color: '#ffe08c', ang: 100 },     // prolonge les Particules
-  { name: 'Logistique', color: '#7fffd4', ang: 228 }, // prolonge la Lune
+  { name: 'Ardentes', color: '#ff8a5a', ang: -58, role: 'Coloniser les mondes brûlants et y bâtir.' },   // prolonge l'Optique
+  { name: 'Rocheuses', color: '#d08a62', ang: 160, role: 'Coloniser les mondes de fer et de roche.' },  // prolonge les Astéroïdes
+  { name: 'Gazeuses', color: '#ffc48c', ang: -6, role: 'Exploiter les géantes gazeuses et leurs ceintures.' },    // prolonge le Magnétisme
+  { name: 'Glacées', color: '#a8d8ff', ang: 44, role: 'S\'installer sur les géantes de glace, loin de l\'étoile.' },     // prolonge le Magnétisme (supraconducteurs)
+  { name: 'Étoile', color: '#ffe08c', ang: 100, role: 'L\'essaim de Dyson, la catalyse de l\'étoile, puis le trou de ver.' },     // prolonge les Particules
+  { name: 'Logistique', color: '#7fffd4', ang: 228, role: 'Observatoires, réseau des colonies et automatisation du système.' }, // prolonge la Lune
 ];
 // Racine de chaque branche du système : la technologie de Berceau qui y mène.
 const SYS_ROOT = { ardente: 'o-fel', rocheuse: 'a-mine', gazeuse: 'm-penning', glacee: 'm-supra' };
