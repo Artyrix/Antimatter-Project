@@ -14,7 +14,7 @@ import { Installations } from './stations.js';
 import { Aurora } from './aurora.js';
 import { LunarWorks } from './lune.js';
 import { Asteroids } from './asteroid.js';
-import { DysonSwarm, GasHarvest, Gate } from './megastructures.js';
+import { DysonSwarm, GasHarvest, Wormhole } from './megastructures.js';
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 16, min: 5, max: 1800 },
+  porte: { dist: 13, min: 4, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -53,7 +53,7 @@ for (const d of DEFS) {
 }
 const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
-let renderer, scene, camera, controls, composer, el, labelLayer;
+let renderer, scene, camera, controls, composer, el, labelLayer, lensPass;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
 let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker;
@@ -248,14 +248,19 @@ function buildFx() {
   inst = new Installations(home.group, geo, home.tilt, GLOW);
   dyson = new DysonSwarm(scene, SUN_R);
   gasHarvest = new GasHarvest(bodies.colosse.tilt, bodies.colosse.def.r, sunPos, GLOW);
-  gate = new Gate(scene, GATE_POS, GLOW);
+  gate = new Wormhole(scene, GATE_POS, GLOW);
   gate.group.visible = false;
+  {
+    // L'autre côté se montre dans l'axe de la vue par défaut.
+    const ax = GATE_POS.clone().normalize(), sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
+    gate.prepare(renderer, ax.multiplyScalar(0.95).addScaledVector(sd, 0.2).addScaledVector(UP, 0.07).negate());
+  }
   // Repère et étiquette de la porte sur la carte.
-  gateMarker = { group: new THREE.Group(), def: { id: 'porte', name: 'Porte spatiale', orbit: GATE_POS.length() } };
+  gateMarker = { group: new THREE.Group(), def: { id: 'porte', name: 'Trou de ver', orbit: GATE_POS.length() } };
   gateMarker.group.position.copy(GATE_POS);
   scene.add(gateMarker.group);
   makeMarker(gateMarker, false);
-  gateMarker.label.innerHTML = 'Porte spatiale<span>Phase III</span>';
+  gateMarker.label.innerHTML = 'Trou de ver<span>Phase III</span>';
   // Colonies : installations en orbite (points) et lumières de surface, à la couleur du type de planète.
   for (const b of Object.values(bodies)) {
     if (b.def.home) continue;
@@ -304,8 +309,35 @@ export function init(container, { onClick, asteroid, onView }) {
     uniforms: { tDiffuse: { value: null } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c=texture2D(tDiffuse,vUv);'
-      + ' if(any(isnan(c))||any(isinf(c))) c=vec4(0.0,0.0,0.0,1.0); gl_FragColor=min(c,vec4(64.0)); }',
+      + ' if(any(isnan(c))||any(isinf(c))) c=vec4(0.0,0.0,0.0,1.0); gl_FragColor=min(c,vec4(10.0)); }',
   }));
+  // Lentille gravitationnelle du trou de ver : l'espace autour de la gorge est courbé (image d'Einstein, double image).
+  lensPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, uC: { value: new THREE.Vector2(0.5, 0.5) }, uRs: { value: 0 }, uK: { value: 0 }, uAsp: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uC; uniform float uRs, uK, uAsp; varying vec2 vUv;
+      void main(){
+        vec2 uv = vUv;
+        vec2 d = vUv - uC; d.x *= uAsp; float r = length(d);
+        float ring = 0.;
+        if (uK > 0. && uRs > 0. && r > uRs * 1.002) {
+          float fall = 1. - smoothstep(uRs * 3., uRs * 7., r);
+          float Rb = uRs * 1.02;
+          float b = r - uRs * uRs / r;               // lentille ponctuelle
+          if (b < Rb) b = 2. * Rb - b;                // ce qui passerait derrière la gorge : image retournée
+          b = mix(r, b, uK * fall);
+          float sw = uK * .35 * pow(uRs / r, 3.);     // entraînement de l'espace autour de la gorge
+          vec2 n = d / r; n = vec2(n.x * cos(sw) - n.y * sin(sw), n.x * sin(sw) + n.y * cos(sw));
+          vec2 nd = n * b; nd.x /= uAsp;
+          uv = uC + nd;
+          ring = exp(-pow((r - uRs * 1.01) / (uRs * .025), 2.)) * uK;
+        }
+        vec4 c = texture2D(tDiffuse, uv);
+        c.rgb += vec3(.55, .65, .9) * ring * .6;
+        gl_FragColor = c;
+      }`,
+  });
+  composer.addPass(lensPass);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.4, 0.95));
   composer.addPass(new OutputPass());
 
@@ -438,7 +470,8 @@ function dirFor(v) {
     // De flanc, un peu en enfilade : on voit la chaîne de modules filer vers l'avant.
     const ax = GATE_POS.clone().normalize();
     const sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
-    return ax.multiplyScalar(0.45).addScaledVector(sd, 0.85).addScaledVector(UP, 0.25).normalize();
+    // Depuis l'extérieur du système : l'étoile et les orbites passent derrière la gorge, la lentille les courbe.
+    return ax.multiplyScalar(0.95).addScaledVector(sd, 0.2).addScaledVector(UP, 0.07).normalize();
   }
   if (isBody(v)) {
     // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.
@@ -575,12 +608,11 @@ export function update(dt, vis, extra = {}) {
   LIGHT.copy(LIGHT_BASE).multiplyScalar(1 - 0.45 * cov);
   sunLight.intensity = 3.2 * (1 - 0.45 * cov);
   gasHarvest.update(dt, time, extra.moisson || 0);
-  gate.group.visible = !!extra.gateOn;
-  if (extra.gateOn) gate.update(dt, time, extra.gate || 0, extra.gatePower || 0);
-  if (extra.gateVariant != null && extra.gateVariant !== gate.variant) gate.setVariant(extra.gateVariant);
-  gateMarker.marker.material.opacity = extra.gateOn && view !== 'porte' ? 0.85 * viewBlend : 0;
+  const worm = extra.worm || { on: false };
+  gate.update(dt, time, worm);
+  gateMarker.marker.material.opacity = worm.on && view !== 'porte' ? 0.85 * viewBlend : 0;
   tmp.copy(GATE_POS).project(camera);
-  const gshow = extra.gateOn && view !== 'porte' && viewBlend > 0.05 && tmp.z < 1;
+  const gshow = worm.on && view !== 'porte' && viewBlend > 0.05 && tmp.z < 1;
   gateMarker.label.style.opacity = gshow ? viewBlend : 0;
   if (gshow) gateMarker.label.style.transform = `translate(${((tmp.x + 1) / 2) * el.clientWidth + 14}px, ${((1 - tmp.y) / 2) * el.clientHeight - 10}px)`;
   const pc = extra.planets || {};
@@ -614,9 +646,18 @@ export function update(dt, vis, extra = {}) {
     if (show) b.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
   }
   moon.group.getWorldPosition(tmp).project(camera);
-  const mshow = localBlend > 0.05 && tmp.z < 1;
+  const mshow = localBlend > 0.05 && tmp.z < 1 && view !== 'porte';
   moon.label.style.opacity = mshow ? localBlend : 0;
   if (mshow) moon.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
 
+  // Lentille : centre et rayon de la gorge à l'écran.
+  const L = gate.lens();
+  tmp.copy(L.pos).project(camera);
+  const lu = lensPass.uniforms;
+  const dist = camera.position.distanceTo(L.pos);
+  lu.uC.value.set((tmp.x + 1) / 2, (tmp.y + 1) / 2);
+  lu.uRs.value = L.R / (dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / 2;
+  lu.uK.value = tmp.z < 1 && L.R > 0 ? L.k : 0;
+  lu.uAsp.value = camera.aspect;
   composer.render(dt);
 }

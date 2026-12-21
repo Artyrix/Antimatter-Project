@@ -16,6 +16,7 @@ function fresh() {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
+    wormPeak: 0, wormOpen: false,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -124,7 +125,7 @@ export const hasEffect = (e) => TECHS.some((t) => t.effect === e && hasTech(t.id
 // 'done' | 'open' (recherchable) | 'locked'
 export function techStatus(t) {
   if (hasTech(t.id)) return 'done';
-  if ((t.sys ? 1 : t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
+  if ((t.p3 ? 2 : t.sys ? 1 : t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
   return 'open';
 }
 // Doctrine en place (une seule), ou null.
@@ -169,7 +170,11 @@ export function tick(dt) {
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
+  // Le germe ne grossit qu'à chaque nouveau record de production.
+  if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
 }
+// Taille du germe (0 à 1) : du début de la phase III (1e7 AM/s) à l'objectif (1e10 AM/s), en échelle logarithmique.
+export const wormGrow = () => hasTech('w-germe') ? Math.max(0, Math.min(1, Math.log10(Math.max(1, state.wormPeak || 0) / 1e7) / 3)) : 0;
 
 export function phaseInfo() {
   const p = PHASES[state.phase];
@@ -180,7 +185,13 @@ export function phaseInfo() {
 
 export function expand() {
   const p = PHASES[state.phase];
-  if (rateBase() < p.goal || state.phase >= MAX_PHASE) return false;
+  if (rateBase() < p.goal) return false;
+  if (state.phase >= MAX_PHASE) {
+    // Fin de la phase III : le germe implose et s'ouvre en vrai trou de ver.
+    if (state.wormOpen || !hasTech('w-germe')) return false;
+    state.wormOpen = true;
+    return true;
+  }
   state.phase++;
   return true;
 }

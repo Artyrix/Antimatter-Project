@@ -1,5 +1,5 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate } from './game.js';
-import { BUILDINGS, GATE_SEGMENTS } from './data.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow } from './game.js';
+import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
 import * as Sfx from './audio.js';
@@ -40,13 +40,25 @@ Scene.init(document.getElementById('scene'), {
 Scene.setView(state.view, true);
 
 // Debug : la porte spatiale entièrement construite et chargée, pour la voir sans jouer la phase III.
-let debugGate = false, gateVariant = null;
+// Debug : voir le germe à différentes tailles, l'implosion et le trou de ver ouvert, sans jouer la phase III.
+let dbgWorm = null;
 UI.init({
   onView: (v) => changeView(v),
-  debugGate: (k) => { debugGate = true; gateVariant = k; changeView('porte'); },
+  debugGate: (k) => {
+    const g = [0.15, 0.55, 1, 1][k];
+    dbgWorm = { on: true, grow: g, power: k === 0 ? 0.2 : 0.8, stab: [3, 6, 8, 8][k], open: k === 3, instant: k === 3 };
+    if (k === 2) setTimeout(() => { dbgWorm = { ...dbgWorm, open: true, instant: false }; }, 2500); // laisse voir le germe, puis l'implosion
+    changeView('porte');
+  },
   onExpand: () => {
+    if (state.wormOpen) {
+      // Le germe implose : on regarde, puis on annonce.
+      state.view = 'porte'; Scene.setView('porte'); UI.setTab(); save();
+      setTimeout(() => UI.phasePopup(2, 'Le germe a implosé. À sa place, une gorge stable : de l\'autre côté, un autre système, une autre étoile. La galaxie s\'ouvre devant vous.'), 6500);
+      return;
+    }
     if (state.phase >= 2) {
-      UI.phasePopup(2, 'Le système entier travaille pour vous. Il est temps de bâtir une porte : six anneaux géants, au-delà de Ferrum, chargés jusqu\'à ce que l\'espace cède. Elle apparaît sur la carte du système.');
+      UI.phasePopup(2, 'Le système entier travaille pour vous. Au-delà de Ferrum, on va pincer l\'espace-temps jusqu\'à faire naître un germe de trou de ver. Recherchez-le au bout de la branche de l\'étoile : il grossira à chaque nouveau record de production.');
       state.view = 'porte';
       Scene.setView('porte');
       UI.setTab();
@@ -68,8 +80,8 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
-    gate: debugGate ? 1 : Math.min(1, state.owned.gate / GATE_SEGMENTS), gatePower: debugGate ? 1 : 1 - Math.exp(-state.owned.cond / 25),
-    gateOn: debugGate || state.phase >= 2, gateVariant,
+    worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
+      stab: state.owned.gate, open: !!state.wormOpen },
     moisson: state.owned['colosse-moisson'] });
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
   requestAnimationFrame(frame);

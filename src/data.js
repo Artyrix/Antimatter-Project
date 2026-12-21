@@ -1,12 +1,12 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.11.3';
+export const VERSION = '0.12.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
   { id: 'planete', num: 'I', name: 'Planète', goal: 4000, next: 'le système solaire', cta: 'Étendre au système solaire' },
-  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'la porte spatiale', cta: 'Lancer la construction de la porte' },
-  { id: 'porte', num: 'III', name: 'Porte spatiale', goal: 1e10, next: 'la galaxie', cta: 'Ouvrir la porte' },
+  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'le trou de ver', cta: 'Viser au-delà du système' },
+  { id: 'porte', num: 'III', name: 'Trou de ver', goal: 1e10, next: 'la galaxie', cta: 'Faire imploser le germe' },
 ];
 // Dernière phase jouable dans cette version.
 export const MAX_PHASE = 2;
@@ -118,24 +118,24 @@ export const BUILDINGS = [
       ['Étoile domestiquée', 'L\'étoile travaille pour vous.'],
     ] },
   { id: 'gate', phase: 2, icon: '◯', color: '#9fd8ff', cost: 5e9, prod: 2e6,
-    name: 'Segments de la porte', unit: 'segment', units: 'segments',
-    desc: "La porte se bâtit de la culasse à la bouche, au-delà de Ferrum : une chaîne de modules relais alignés, reliés d'émetteur en émetteur par un arc électrique. Chaque segment posé produit déjà en accélérant le vent solaire.",
+    name: 'Stabilisateurs', unit: 'stabilisateur', units: 'stabilisateurs',
+    desc: "Des satellites en orbite serrée autour du germe de trou de ver le tiennent en place. Chacun récupère au passage une part de l'énergie qui s'en échappe.",
     tiers: [
-      ['Chantiers orbitaux', 'Les segments sont assemblés sur place.'],
-      ['Aimants de la porte', 'Des champs que rien ne peut traverser.'],
-      ['Synchronisation des anneaux', 'Les anneaux tournent en phase.'],
-      ['Géométrie exotique', 'L\'espace se courbe entre les anneaux.'],
-      ['Seuil', 'La porte touche l\'autre côté.'],
+      ['Orbites serrées', 'Les stabilisateurs se rapprochent du germe.'],
+      ['Champs de confinement', 'Le germe ne s\'échappe plus.'],
+      ['Synchronisation', 'Les stabilisateurs tournent en phase.'],
+      ['Géométrie exotique', 'L\'espace se courbe autour du germe.'],
+      ['Seuil', 'Le germe touche l\'autre côté.'],
     ] },
   { id: 'cond', phase: 2, icon: 'ϟ', color: '#c6a8ff', cost: 8e10, prod: 2.5e7,
-    name: 'Condensateurs de la porte', unit: 'condensateur', units: 'condensateurs',
-    desc: "D'immenses réserves d'énergie chargent les anneaux. Plus il y en a, plus les arcs électriques sautent d'un anneau à l'autre.",
+    name: 'Injecteurs de matière exotique', unit: 'injecteur', units: 'injecteurs',
+    desc: "De la matière à énergie négative, injectée dans le germe. Plus il y en a, plus le germe s'agite et brille.",
     tiers: [
-      ['Supercondensateurs', 'La charge monte plus vite.'],
+      ['Effet Casimir', 'Les premières gouttes d\'énergie négative.'],
       ['Stockage en antimatière', 'L\'énergie se garde sous forme de paires.'],
-      ['Décharge contrôlée', 'Les arcs suivent les anneaux.'],
-      ['Résonance', 'La porte vibre à sa propre fréquence.'],
-      ['Charge infinie', 'La porte ne s\'éteint plus.'],
+      ['Injection pulsée', 'Le germe respire au rythme des injecteurs.'],
+      ['Résonance', 'Le germe vibre à sa propre fréquence.'],
+      ['Gorge stable', 'Le germe ne se referme plus.'],
     ] },
   { id: 'observ', phase: 1, res: 'rp', icon: '⌕', color: '#7fffd4', cost: 2e6, prod: 12,
     name: 'Observatoires interplanétaires', unit: 'observatoire', units: 'observatoires',
@@ -367,6 +367,11 @@ export const SYS_TECHS = [
     name: 'Catalyse stellaire', desc: "Plonger des catalyseurs dans l'étoile elle-même." },
   { id: 'o-erupt', lane: 4, col: 3, off: 0, cost: 150000, req: ['e-relais', 't-cat'], effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
     name: 'Éruption dirigée', desc: "Chaque clic déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque clic." },
+  // Phase III : le trou de ver, au bout de la branche de l'étoile.
+  { id: 'w-germe', p3: true, lane: 4, col: 4, off: -0.2, cost: 2e6, req: ['o-erupt'], unlock: 'gate', icon: '◉', color: '#c6a8ff',
+    name: 'Germe de trou de ver', desc: "On pince l'espace-temps jusqu'à faire naître un germe. Il grossit à chaque nouveau record de production d'antimatière : si la production stagne, il cesse de grossir." },
+  { id: 'w-exo', p3: true, lane: 4, col: 5, off: 0.2, cost: 2e7, req: ['w-germe'], unlock: 'cond', icon: 'ϟ', color: '#c6a8ff',
+    name: 'Matière exotique', desc: "De l'énergie négative pour garder la gorge ouverte : débloque les injecteurs." },
   // Logistique
   { id: 'g-obs', lane: 5, col: 0, cost: 150, req: ['t-orb'], unlock: 'observ', icon: '⌕', color: '#7fffd4',
     name: 'Astronomie interplanétaire', desc: "Des télescopes sur toutes les orbites : la recherche de la phase II." },

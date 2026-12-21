@@ -291,6 +291,8 @@ const statusText = (t, st) => st === 'done' ? (t.effect && t.effect.doctrine ? '
 // Un seul arbre, vu de dessus : Berceau au centre (phase I), le système tout autour (phase II).
 // On le parcourt en glissant et en zoomant (molette), comme une carte.
 const RI = 380; // rayon de l'arbre de Berceau, en pixels du monde
+// Derrière le brouillard : le système avant la phase II, le trou de ver avant la phase III.
+const hiddenTech = (t) => t.sys && state.phase < (t.p3 ? 2 : 1);
 const SYS_R0 = 1.38, SYS_STEP = 0.3, SYS_RING = 1.22; // anneaux du système, en multiples de RI
 let treeView = null; // { x, y, z } : translation et zoom
 function treeLayout() {
@@ -363,7 +365,7 @@ function renderTree() {
     const svg = [];
     const circ = (r, cls) => svg.push(`<circle class="${cls}" cx="0" cy="0" r="${r * RI}"/>`);
     for (let k = 0; k < 5; k++) circ(R1 + k * step, 'ring');
-    for (let k = 0; k < 4; k++) circ(SYS_R0 + k * SYS_STEP, 'ring');
+    for (let k = 0; k < (state.phase >= 2 ? 6 : 4); k++) circ(SYS_R0 + k * SYS_STEP, 'ring');
     circ(SYS_RING, 'ring frontier');
     const sep = (a, r1, r2) => {
       const [x1, y1] = xy([r1, a]), [x2, y2] = xy([r2, a]);
@@ -384,7 +386,7 @@ function renderTree() {
     };
     for (const t of ALL) {
       const st = techStatus(t);
-      const cls = t.sys && state.phase < 1 ? 'ghost' : st === 'done' ? 'done' : st === 'open' ? 'open' : '';
+      const cls = hiddenTech(t) ? 'ghost' : st === 'done' ? 'done' : st === 'open' ? 'open' : '';
       if (!t.req.length) link(null, t, cls);
       for (const r of t.req) link(T[r], t, cls);
     }
@@ -396,7 +398,7 @@ function renderTree() {
       + (state.phase >= 1 ? SYS_LANES.map((l, i) => lname(l, SYS_R0 + 3 * SYS_STEP + 0.22, angS(i), true)).join('') : '');
     const locked = state.phase < 1;
     // Brouillard de guerre : au-delà de ce qui est accessible, on devine qu'il y a une suite, sans la voir.
-    const fogR = (locked ? SYS_RING - 0.05 : SYS_R0 + 3 * SYS_STEP + 0.32) * RI;
+    const fogR = (locked ? SYS_RING - 0.05 : SYS_R0 + (state.phase >= 2 ? 5 : 3) * SYS_STEP + 0.32) * RI;
     const fogOut = fogR + 1.4 * RI;
     const fog = `<svg class="fog" style="left:${-fogOut}px;top:${-fogOut}px" width="${fogOut * 2}" height="${fogOut * 2}">
       <defs><filter id="fogf" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.0045" numOctaves="4" seed="7"/>
@@ -410,13 +412,13 @@ function renderTree() {
       <svg id="tr-links" style="overflow:visible">${svg.join('')}</svg>${names}
       ${ALL.map((t) => {
         const [x, y] = pos(t);
-        const hide = t.sys && locked; // derrière le brouillard : une silhouette, rien de plus
+        const hide = hiddenTech(t); // derrière le brouillard : une silhouette, rien de plus
         return hide ? `<div class="tn ghost" style="left:${x}px;top:${y}px"><div class="hx">?</div></div>` : '';
       }).join('')}
       ${fog}
-      <div class="tr-frontier" style="top:${-(locked ? SYS_RING : SYS_R0 + 3 * SYS_STEP + 0.32) * RI}px">${locked ? 'Au-delà de Berceau : inconnu' : 'Au-delà du système : inconnu'}</div>
+      <div class="tr-frontier" style="top:${-(locked ? SYS_RING : SYS_R0 + (state.phase >= 2 ? 5 : 3) * SYS_STEP + 0.32) * RI}px">${locked ? 'Au-delà de Berceau : inconnu' : state.phase >= 2 ? 'Au-delà du trou de ver : inconnu' : 'Au-delà du système : inconnu'}</div>
       <div class="tr-core"><b>◈</b><span>Antimatière</span></div>
-      ${ALL.filter((t) => !(t.sys && locked)).map((t) => {
+      ${ALL.filter((t) => !hiddenTech(t)).map((t) => {
         const [x, y] = pos(t);
         return `<div class="tn ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
           <div class="hx">${t.icon}</div><div class="tx"><div class="nm">${t.name}</div><div class="st"></div></div></div>`;
@@ -493,20 +495,22 @@ function renderHud() {
   const p = phaseInfo();
   const goal = $('#goal');
   $('#goal-pct').textContent = `${(p.progress * 100).toFixed(1).replace('.', ',')} %`;
-  if (p.ready && p.lastPlayable) {
+  if (p.lastPlayable && state.wormOpen) {
     goal.className = 'frame done';
-    $('#goal-title').textContent = 'Objectif atteint';
-    $('#goal-label').textContent = `Assez d'antimatière pour ${p.next}. La suite arrive dans la prochaine version.`;
+    $('#goal-title').textContent = 'Trou de ver ouvert';
+    $('#goal-label').textContent = `L'autre côté est là. ${p.next[0].toUpperCase() + p.next.slice(1)} arrive dans la prochaine version.`;
     $('#goal-fill').style.width = '100%';
     $('#goal-num').textContent = '';
     $('#expand').hidden = true;
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
     $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
-    $('#goal-label').textContent = p.ready ? `${cap(p.next)} est à portée` : `Objectif : atteindre ${p.next}`;
+    $('#goal-label').textContent = p.lastPlayable
+      ? (!hasTech('w-germe') ? 'Recherchez le germe de trou de ver (branche de l\'étoile)' : p.ready ? 'Le germe est mûr : faites-le imploser' : 'Objectif : faire mûrir le germe (record de production)')
+      : p.ready ? `${cap(p.next)} est à portée` : `Objectif : atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
     $('#goal-num').textContent = `Requis : ${fmt(p.goal)} AM/s · actuel : ${fmt(p.rate)} AM/s`;
-    $('#expand').hidden = !p.ready;
+    $('#expand').hidden = !p.ready || (p.lastPlayable && !hasTech('w-germe'));
     $('#expand').textContent = p.cta;
   }
   // Phase I : Planète et Lune ; phase II : le système seul, la planète visitée en fil d'Ariane.
@@ -515,7 +519,7 @@ function renderHud() {
     b.hidden = v === 'porte' ? state.phase < 2 : v === 'system' ? state.phase < 1 : false;
     b.classList.toggle('on', v === state.view || (v === 'system' && (PL[state.view] || false) !== false));
   });
-  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Porte spatiale' : 'Berceau') : '';
+  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Trou de ver' : 'Berceau') : '';
   if ($('#crumb').textContent !== crumb) $('#crumb').textContent = crumb;
   $('#crumb').hidden = !crumb;
 }
