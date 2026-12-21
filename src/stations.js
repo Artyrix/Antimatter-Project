@@ -103,8 +103,14 @@ const MAX_LASERS = 24, MAX_FIELD = 20, MAX_RINGS = 16, MAX_PLATFORMS = 8;
 // Enveloppe d'un sursaut de puissance : montée brève, retombée plus lente.
 const surge = (dt) => (dt < 0 ? 0 : dt < 0.06 ? dt / 0.06 : Math.exp(-(dt - 0.06) * 6));
 
+// Couleur d'une longueur d'onde (même échelle que le réglage des lasers : 400 nm violet → 1000 nm infrarouge sombre).
+function nmRGB(nm) {
+  const st = [[400, [130, 60, 255]], [450, [60, 110, 255]], [495, [60, 230, 255]], [540, [80, 255, 120]], [585, [255, 240, 70]], [620, [255, 150, 50]], [680, [255, 50, 40]], [1000, [150, 20, 40]]];
+  for (let i = 1; i < st.length; i++) if (nm <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], k = (nm - a) / (b - a); return ca.map((v, j) => (v + (cb[j] - v) * k) / 255); }
+  return [150 / 255, 20 / 255, 40 / 255];
+}
 function beamColors(hex) {
-  const c = new THREE.Color(hex);
+  const c = typeof hex === 'number' ? new THREE.Color(hex) : new THREE.Color().setRGB(...hex, THREE.SRGBColorSpace);
   return {
     core: c.clone().multiplyScalar(2.4).add(new THREE.Color(0.3, 0.3, 0.3)),
     halo: c.clone().multiplyScalar(0.16),
@@ -275,10 +281,12 @@ export class Installations {
     m.userData.fade = Math.min(1, Math.pow(r0 / r, 0.6));
   }
 
-  setColor(tier) {
-    if (tier === this.colorTier) return;
-    this.colorTier = tier;
-    this.colors = beamColors(LASER_COLORS[Math.min(tier, LASER_COLORS.length - 1)]);
+  // Les faisceaux prennent la couleur de la fréquence réglée sur le module Lasers.
+  setColor(f) {
+    const key = Math.round(f * 300);
+    if (key === this.colorKey) return;
+    this.colorKey = key;
+    this.colors = beamColors(nmRGB(400 + (key / 300) * 600));
     this.lens.emissive.copy(this.colors.lens);
     for (const s of this.strikes) {
       s.beam.material.color.copy(this.colors.core);
@@ -299,7 +307,7 @@ export class Installations {
   update(dt, counts, extra, worldCenter) {
     this.time += dt;
     const t = this.time;
-    this.setColor(extra.laserTier || 0);
+    this.setColor(extra.lfreq ?? 0.5);
     if (extra.pix) this.pix = extra.pix;
     const C = this.colors;
     const v = new THREE.Vector3(), w = new THREE.Vector3();
