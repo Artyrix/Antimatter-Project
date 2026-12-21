@@ -61,6 +61,7 @@ const FAR_SUN = 12000;
 let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
+let orbitTime = 0;
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
 let lunar, asteroids, astroCb = null, onViewCb = () => {};
@@ -471,7 +472,7 @@ function pick(x, y) {
 
 function placeBodies() {
   for (const b of Object.values(bodies)) {
-    const a = b.def.a0 + (time * TAU) / b.def.period;
+    const a = b.def.a0 + (orbitTime * TAU) / b.def.period;
     b.group.position.set(Math.cos(a) * b.def.orbit, 0, Math.sin(a) * b.def.orbit);
   }
 }
@@ -556,6 +557,9 @@ const m4 = new THREE.Matrix4();
 // vis : nombres de bâtiments possédés, pour faire évoluer la scène.
 export function update(dt, vis, extra = {}) {
   time += dt;
+  // Les planètes ne parcourent leur orbite que sur la carte du système : vu depuis un astre,
+  // le Soleil reste fixe dans le ciel (pas d'effet de tourner autour de lui).
+  if (view === 'system' && !trans) orbitTime += dt;
   placeBodies();
   for (const b of Object.values(bodies)) b.mesh.rotation.y += dt * (b.def.home ? 0.012 : 0.03);
   home.clouds.rotation.y += dt * 0.0135;
@@ -593,7 +597,7 @@ export function update(dt, vis, extra = {}) {
   if (view !== 'system' && !(trans && trans.from === 'system')) viewBlend = 0;
   // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
-  moonOrbit.material.opacity = 0.55 * localBlend;
+  moonOrbit.material.opacity = 0; // aucune orbite hors de la carte du système
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
   grid.material.opacity = 0.3 * viewBlend;
 
@@ -669,7 +673,8 @@ export function update(dt, vis, extra = {}) {
   if (isLocal) dyson.mesh.visible = false;
   farSun.visible = isLocal;
   if (isLocal) {
-    const dir = sunPos.clone().sub(focusPos(view, vB)).normalize();
+    // direction du Soleil depuis l'astre principal (la Lune prend celle de sa planète : pas de parallaxe)
+    const dir = sunPos.clone().sub(view === 'moon' ? home.group.position : focusPos(view, vB)).normalize();
     farSun.position.copy(camera.position).addScaledVector(dir, FAR_SUN);
     farGlow.material.opacity = 0.45 * (1 - 0.8 * cov);
     farGlow.material.color.copy(sunGlow.material.color);
