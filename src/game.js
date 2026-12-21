@@ -16,7 +16,7 @@ function fresh() {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
-    wormPeak: 0, wormOpen: false, inject: 0, crit: 0, res: null, resDone: [],
+    wormPeak: 0, wormOpen: false, res: null, resDone: [],
     last: Date.now(), started: Date.now(),
   };
 }
@@ -200,18 +200,18 @@ export function upkeep() {
   if (state.wormOpen) u += PHASES[MAX_PHASE].goal * UPKEEP_K;
   return Math.min(u, rate());
 }
-// Injection : la part choisie de ce qui reste, envoyée dans la masse critique de la phase.
-export const canInject = () => !(state.phase >= MAX_PHASE && (state.wormOpen || !hasTech('w-germe')));
-export const injRate = () => canInject() ? (state.inject || 0) * Math.max(0, rate() - upkeep()) : 0;
-export const netRate = () => Math.max(0, rate() - upkeep() - injRate());
-// Masse critique : une quantité d'antimatière à injecter (90 s de l'objectif de production de la phase).
-export const critMass = () => PHASES[state.phase].goal * 90;
-export const critSpeed = () => injRate() / critMass();
+// Plus d'injection : passer une phase consomme une masse critique prise sur le stock d'antimatière.
+export const injRate = () => 0;
+export const netRate = () => Math.max(0, rate() - upkeep());
+// Masse critique : l'antimatière qu'il faut avoir en stock (90 s de l'objectif de production de la phase).
+export const critMass = (ph = state.phase) => PHASES[ph].goal * 90;
+// Ce qu'il faut avoir recherché pour viser la phase suivante (null si rien).
+// Le trou de ver (phase III) n'existe qu'une fois son germe recherché, depuis le système.
+export const phaseGate = () => (state.phase >= 1 && !hasTech('w-germe') ? 'w-germe' : null);
 
 export function tick(dt) {
   state.total += rate() * dt;
   state.am += netRate() * dt;
-  if (canInject()) state.crit = Math.max(0, Math.min(1, (state.crit || 0) + critSpeed() * dt));
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
@@ -219,26 +219,25 @@ export function tick(dt) {
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
 }
-// Taille du germe (0 à 1) : la masse critique injectée.
-export const wormGrow = () => hasTech('w-germe') ? (state.wormOpen ? 1 : state.crit || 0) : 0;
+// Taille du germe (0 à 1) : il grossit avec le stock d'antimatière, jusqu'à sa masse critique.
+export const wormGrow = () => !hasTech('w-germe') || state.phase < 2 ? 0 : state.wormOpen ? 1 : Math.min(1, state.am / critMass(2));
 
 export function phaseInfo() {
   const p = PHASES[state.phase];
-  // La jauge est la masse critique : l'antimatière injectée.
-  const c = state.crit || 0;
-  return { ...p, rate: rate(), inj: injRate(), up: upkeep(), speed: critSpeed(), progress: c, mass: critMass(), canInj: canInject(), ready: c >= 1, lastPlayable: state.phase >= MAX_PHASE };
+  const mass = critMass(), gate = phaseGate();
+  const progress = gate ? 0 : Math.min(1, state.am / mass);
+  return { ...p, rate: rate(), up: upkeep(), mass, gate, progress, ready: !gate && state.am >= mass, lastPlayable: state.phase >= MAX_PHASE };
 }
 
 export function expand() {
-  const p = PHASES[state.phase];
   // Trou de ver ouvert : on le traverse, la galaxie s'ouvre (phase IV, première version : la vue seule).
   if (state.wormOpen && state.phase === MAX_PHASE) { state.phase = MAX_PHASE + 1; return true; }
   if (state.phase > MAX_PHASE) return false;
-  if ((state.crit || 0) < 1) return false;
-  state.crit = 0; state.inject = 0;
+  const info = phaseInfo();
+  if (!info.ready) return false;
+  state.am -= info.mass; // la masse critique est prise sur le stock
   if (state.phase >= MAX_PHASE) {
     // Fin de la phase III : le germe implose et s'ouvre en vrai trou de ver.
-    if (state.wormOpen || !hasTech('w-germe')) return false;
     state.wormOpen = true;
     return true;
   }

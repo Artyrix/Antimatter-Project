@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.19.1';
+export const VERSION = '0.20.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -369,8 +369,8 @@ export const SYS_TECHS = [
   { id: 'o-erupt', lane: 4, col: 3, off: 0, cost: 150000, req: ['e-relais', 't-cat'], effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
     name: 'Éruption dirigée', desc: "Chaque clic déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque clic." },
   // Phase III : le trou de ver, au bout de la branche de l'étoile.
-  { id: 'w-germe', p3: true, lane: 4, col: 4, off: -0.2, cost: 2e6, req: ['o-erupt'], unlock: 'gate', icon: '◉', color: '#c6a8ff',
-    name: 'Germe de trou de ver', desc: "On pince l'espace-temps jusqu'à faire naître un germe. Il grossit à chaque nouveau record de production d'antimatière : si la production stagne, il cesse de grossir." },
+  { id: 'w-germe', lane: 4, col: 4, off: -0.2, cost: 5e5, req: ['o-erupt'], unlock: 'gate', icon: '◉', color: '#c6a8ff',
+    name: 'Germe de trou de ver', desc: "On pince l'espace-temps jusqu'à faire naître un germe : le trou de ver devient la prochaine étape. Une fois là-bas, il grossit avec votre stock d'antimatière." },
   { id: 'w-exo', p3: true, lane: 4, col: 5, off: 0.2, cost: 2e7, req: ['w-germe'], unlock: 'cond', icon: 'ϟ', color: '#c6a8ff',
     name: 'Matière exotique', desc: "De l'énergie négative pour garder la gorge ouverte : débloque les injecteurs." },
   // Logistique

@@ -131,7 +131,6 @@ export function init(callbacks) {
     const v = e.target.closest('button')?.dataset.v;
     if (v) cb.onView(v);
   });
-  $('#inj-range').addEventListener('input', (e) => { state.inject = e.target.value / 100; refresh(); });
   $('#expand').addEventListener('click', () => {
     if (expand()) { cb.onExpand(); refresh(true); }
   });
@@ -684,30 +683,31 @@ function renderHud() {
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
     $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
-    const locked = p.lastPlayable && !hasTech('w-germe');
-    $('#goal-label').textContent = p.lastPlayable
-      ? (locked ? 'Recherchez le germe de trou de ver (branche de l\'étoile)' : p.ready ? 'Masse critique atteinte : faites imploser le germe' : 'Injectez de l\'antimatière dans le germe')
-      : p.ready ? `Masse critique atteinte : ${p.next} est à portée` : `Injectez de l'antimatière pour atteindre ${p.next}`;
+    $('#inject').hidden = true;
+    const gateT = p.gate && T[p.gate];
+    // Passer la phase consomme la masse critique, prise sur le stock d'antimatière.
+    $('#goal-label').textContent = gateT
+      ? `Prochaine étape inconnue : recherchez « ${gateT.name} » (${laneOf(gateT).name})`
+      : p.lastPlayable
+        ? (p.ready ? 'Masse critique en stock : faites imploser le germe' : 'Le germe grossit avec votre stock d\'antimatière')
+        : p.ready ? `Masse critique en stock : ${p.next} est à portée` : `Accumulez la masse critique pour atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
-    $('#inject').hidden = locked || p.ready;
-    if (document.activeElement !== $('#inj-range')) $('#inj-range').value = Math.round((state.inject || 0) * 100);
-    $('#inj-val').textContent = `${Math.round((state.inject || 0) * 100)} %`;
-    const eta = p.speed > 0 ? Math.ceil((1 - p.progress) / p.speed) : 0;
-    const etaS = eta < 120 ? eta + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : Math.ceil(eta / 3600) + ' h';
-    $('#goal-num').innerHTML = `Injection : ${fmt(p.inj)} AM/s · ${p.ready ? 'masse critique atteinte' : p.speed > 0 ? `pleine dans ${etaS}` : 'à l\'arrêt'}`
-      + (p.up > 0 ? `<br>Entretien des phases : −${fmt(p.up)} AM/s` : '');
-    // Barre de masse critique, en haut, visible partout.
+    const net = netRate(), eta = net > 0 ? Math.max(0, (p.mass - state.am) / net) : 0;
+    const etaS = eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : Math.ceil(eta / 3600) + ' h';
+    $('#goal-num').innerHTML = (gateT ? '' : `Stock : ${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM · ${p.ready ? 'prêt' : net > 0 ? `atteint dans ${etaS}` : 'production à l\'arrêt'}`)
+      + (p.up > 0 ? `${gateT ? '' : '<br>'}Entretien des phases : −${fmt(p.up)} AM/s` : '');
+    // Barre de masse critique, en haut, visible partout (seulement quand la prochaine étape est connue).
     const boss = $('#boss');
-    boss.hidden = !p.canInj || (p.progress <= 0 && !(state.inject > 0));
+    boss.hidden = !!gateT;
     if (!boss.hidden) {
       $('#boss-title').textContent = p.lastPlayable ? 'Masse critique du germe' : `Masse critique · vers ${p.next}`;
-      $('#boss-num').textContent = `${fmt(p.progress * p.mass)} / ${fmt(p.mass)} AM`;
+      $('#boss-num').textContent = `${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM`;
       $('#boss-fill').style.width = `${(p.progress * 100).toFixed(3)}%`;
-      $('#boss-sub').textContent = p.ready ? (p.lastPlayable ? 'Prête : faites imploser le germe' : 'Prête : lancez le passage') : p.inj > 0 ? `+${fmt(p.inj)} AM/s injectés · pleine dans ${etaS}` : 'Injection à l\'arrêt';
+      $('#boss-sub').textContent = p.ready ? `Prête : le passage consommera ${fmt(p.mass)} AM du stock` : net > 0 ? `Atteinte dans ${etaS} au rythme actuel` : 'Production à l\'arrêt';
       boss.classList.toggle('ready', p.ready);
     }
-    $('#expand').hidden = !p.ready || (p.lastPlayable && !hasTech('w-germe'));
-    $('#expand').textContent = p.cta;
+    $('#expand').hidden = !p.ready;
+    $('#expand').textContent = `${p.cta} · −${fmt(p.mass)} AM`;
   }
   // Phase I : Planète et Lune ; phase II : le système seul, la planète visitée en fil d'Ariane.
   document.querySelectorAll('#views button').forEach((b) => {
