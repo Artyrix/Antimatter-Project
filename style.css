@@ -1429,3 +1429,23 @@ canvas.atom { display: block; width: 40px; height: 40px; flex: none; }
 #toppart em { display: block; font-style: normal; font-size: 11px; color: #6d7695; margin-top: 2px; }
 #toppart b.red, #toppart em.red { color: #ff7a7a; }
 @keyframes tpIn { from { opacity: 0; } to { opacity: 1; } }
+/* v0.26 : Industrie, un onglet par bâtiment */
+.in-tabs { display: flex; gap: 4px; margin-bottom: 12px; flex: none; }
+.in-tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 6px; font: inherit; font-size: 14px; font-weight: 700; color: #9aa4c4;
+  background: rgba(255, 255, 255, .035); border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+.in-tabs button i { font-style: normal; font-size: 16px; }
+.in-tabs button:hover { background: rgba(255, 255, 255, .07); color: #eef1ff; }
+.in-tabs button.on { color: #eef1ff; background: rgba(111, 232, 255, .08); border-bottom-color: #6fe8ff; }
+.in-tabs button.lock { opacity: .4; }
+#in-cards { grid-template-columns: 1fr; }
+#in-cards .ic { padding: 18px 22px; gap: 12px; }
+#in-cards .ic p { font-size: 14px; }
+/* Cases des particules : toutes de la même largeur, jauge de remplissage (capacité max) */
+#toppart .tp { width: 92px; padding: 0 6px 0 0; }
+#toppart canvas.atom { width: 34px; height: 34px; }
+#toppart .tp > div { flex: 1; min-width: 0; }
+#toppart b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#toppart .tpg { display: block; height: 3px; margin: 3px 0 2px; background: rgba(255, 255, 255, .08); text-decoration: none; }
+#toppart .tpg s { display: block; height: 100%; width: 0; background: var(--pc); opacity: .8; text-decoration: none; }
+#toppart .tp.full .tpg s { background: #ff7a7a; }
+#toppart em { white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: 0; }

@@ -15,6 +15,9 @@ export const PARTS = {
 };
 export const PART_IDS = Object.keys(PARTS);
 export const VIDE_RATE = 1.5; // particules par seconde et par station d'extraction
+// Capacité des réservoirs : la même pour chaque particule (à améliorer plus tard).
+export const PART_CAP = 1000;
+export const partCap = (s) => s.pcap || PART_CAP;
 
 // Recettes : faisceau (particule consommée) sur cible. x : rendement ; use : particules par seconde et par machine.
 export const RECIPES = {
@@ -53,7 +56,7 @@ export const YARD_QMAX = 5;
 
 export function freshSystems() {
   return {
-    part: { e: 0, p: 0, d: 0, ion: 0 }, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
+    part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     trap: 0, zones: { ocean: 1.2, glace: 1.2, roche: 1.2 }, ltarget: 'ocean', labMode: 'exp', cat: { heat: 0, over: false, cool: 0 },
     yard: { lv: {}, queue: [], hangar: { explo: 0, dyson: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [],
@@ -128,7 +131,7 @@ export function tickSystems(s, dt, ctx) {
       if (best && best.id !== s.recipe[b]) { s.recipe[b] = best.id; changed = true; }
     }
   }
-  for (const k of PART_IDS) s.part[k] = Math.min(s.part[k], 1e6 + prod[k] * 600); // réservoirs
+  for (const k of PART_IDS) s.part[k] = Math.min(s.part[k], partCap(s)); // réservoirs pleins : le surplus est perdu
   // Pièges : ils se remplissent ; transfert continu si automatisé.
   let toStock = 0;
   if (trapRate > 0) {

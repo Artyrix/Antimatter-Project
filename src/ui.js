@@ -8,6 +8,7 @@ import {
   trapRate, trapFull, flush, AUTO, events as gameEvents, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
+import { partCap } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, ZONES, PROBES, recipeOf, partRates, partUse, trapCap, yardSpeed, YARD_MAX, YARD_QMAX, flightTime, setOver } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
@@ -213,7 +214,7 @@ function prodHtml(loc, rows) {
       else if (nt.ready) tierBox = `<div class="tier"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
       else { const need = TIERS_N[tier]; tierBox = `<div class="tier off"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit}.</div></div></div>`; }
       const auto = canAuto(b) ? `<label class="auto"><input type="checkbox" data-auto="${b.id}" ${state.auto[b.id] ? 'checked' : ''}><span></span>Achat automatique <em>${hasEffect('autotier') ? 'méthode et paliers · ' : ''}au plus 10 % du stock</em></label>` : '';
-      const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst">⚙ Commandes : ${cmdSummary(b.id)} ›</button>` : '';
+      const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst" data-b="${b.id}">⚙ Industrie : ${cmdSummary(b.id)} ›</button>` : '';
       more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${cmd}${tierBox}${b.id === 'dyson' ? '' : auto}</div>`;
     }
     return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
@@ -339,7 +340,7 @@ function bindProd() {
     if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
     const pg = e.target.closest('[data-page]');
-    if (pg) { openPage(pg.dataset.page); return; }
+    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } openPage(pg.dataset.page); return; }
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     const bb = e.target.closest('[data-buy]');
@@ -1299,7 +1300,8 @@ function tickEvents() {
 
 // ---------- Installations : les commandes de chaque méthode (Berceau, Lune) ----------
 const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune'];
-let instSig = '', instTab = 'planet';
+let instSig = '', instTab = 'laser';
+const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur' };
 const x2 = (v) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
 function cmdSummary(id) {
   if (id === 'laser') return `zone ${ZONES[state.ltarget].name.toLowerCase()} ${x2(state.zones[state.ltarget])}`;
@@ -1337,28 +1339,32 @@ function renderInst() {
   const sig = JSON.stringify([instTab, state.techs.length, state.ltarget, state.recipe, state.vfocus, state.labMode, state.cat.over, state.cat.cool > 0, CMD_IDS.map((id) => state.owned[id] > 0)]);
   if (sig !== instSig) {
     instSig = sig;
-    $('#in-tabs').innerHTML = [['planet', '◉ Berceau'], ['moon', '☾ Lune']].map(([k, n]) => `<button class="${instTab === k ? 'on' : ''}" data-itab="${k}">${n}</button>`).join('');
-    let h = '';
-    if (instTab === 'planet') {
-      h += card('laser', `<p>Les stations visent une zone du sol. Une zone visée s'épuise peu à peu ; les autres se reconstituent. Changez de zone pour garder un bon rendement.</p>
+    // Un onglet par bâtiment ; un bâtiment pas encore débloqué reste grisé.
+    if (!CMD_IDS.includes(instTab)) instTab = 'laser';
+    $('#in-tabs').innerHTML = CMD_IDS.map((id) => `<button class="${instTab === id ? 'on' : ''}${bOpen(id) ? '' : ' lock'}" data-itab="${id}" title="${B[id].name}"><i style="color:${B[id].color}">${B[id].icon}</i>${TAB_NAME[id]}</button>`).join('');
+    const cards = {};
+    {
+      cards.laser = card('laser', `<p>Les stations visent une zone du sol. Une zone visée s'épuise peu à peu ; les autres se reconstituent. Changez de zone pour garder un bon rendement.</p>
         <div class="ic-zs">${Object.entries(ZONES).map(([z, Z]) => `<button class="ic-z${state.ltarget === z ? ' on' : ''}" data-zone="${z}"><i>${Z.icon}</i><b>${Z.name}</b><span>${Z.desc}</span><div class="ic-bar"><s data-live="zone:${z}"></s></div><em data-live="zt:${z}"></em></button>`).join('')}</div>
         ${autoLine('autoaim', 'o-autovis')}`);
-      h += card('magneto', `<p>Les pièges retiennent l'antimatière produite ; elle n'arrive au stock que quand on les vide. Pleins, ils ne captent plus rien.</p>
+      cards.magneto = card('magneto', `<p>Les pièges retiennent l'antimatière produite ; elle n'arrive au stock que quand on les vide. Pleins, ils ne captent plus rien.</p>
         <div class="ic-trap"><canvas class="atom" data-k="ah"></canvas><div class="ic-bar big"><s data-live="trap"></s></div><span data-live="traptxt"></span></div>
         ${hasEffect('autotrap') ? '' : '<button class="ic-go" data-flush="1">Vider les pièges · compression manuelle +10 %</button>'}${autoLine('autotrap', 'm-transfert')}`);
-      h += card('accel', recipeBody('accel'));
-      h += card('vide', `<p>Les stations arrachent au vide des particules : elles alimentent les recettes des accélérateurs. Choisissez celle à produire en priorité (55 % de la production).</p>
+      cards.accel = card('accel', recipeBody('accel'));
+      cards.vide = card('vide', `<p>Les stations arrachent au vide des particules : elles alimentent les recettes des accélérateurs. Choisissez celle à produire en priorité (55 % de la production).</p>
         <div class="ic-ps">${PART_IDS.map((k) => { const P = PARTS[k], lock = P.tech && !hasTech(P.tech);
           return `<button class="ic-p${state.vfocus === k ? ' on' : ''}" data-focus="${k}" ${lock ? 'disabled' : ''} style="--pc:${P.c}"><canvas class="atom" data-k="${k}"></canvas><b>${P.name}</b><span data-live="pp:${k}">${lock ? `recherche « ${T[P.tech].name} »` : ''}</span></button>`; }).join('')}</div>
         ${autoLine('autofocus', 'v-repart')}`);
-    } else {
-      h += card('labo', `<p>Choisissez l'axe de travail des laboratoires.</p>
+    }
+    {
+      cards.labo = card('labo', `<p>Choisissez l'axe de travail des laboratoires.</p>
         <div class="ic-rs two">${[['exp', 'Expériences', 'Plus de points de recherche : +25 %.'], ['calc', 'Calcul', 'Les recherches avancent 25 % plus vite.']].map(([k, n, d]) => `<button class="ic-r${state.labMode === k ? ' on' : ''}" data-lab="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>`);
-      h += card('catapulte', `<p>En surrégime, la catapulte lance 60 % de cargos en plus, mais elle chauffe. À 100 %, elle doit refroidir 45 s à mi-cadence.</p>
+      cards.catapulte = card('catapulte', `<p>En surrégime, la catapulte lance 60 % de cargos en plus, mais elle chauffe. À 100 %, elle doit refroidir 45 s à mi-cadence.</p>
         <div class="ic-trap"><div class="ic-bar big heat"><s data-live="heat"></s></div><span data-live="heattxt"></span></div>
         <button class="ic-go${state.cat.over ? ' on' : ''}" data-over="1" ${state.cat.cool > 0 ? 'disabled' : ''}>${state.cat.over ? 'Revenir à la cadence normale' : 'Passer en surrégime ×1,6'}</button>${autoLine('autoregul', 'l-regul')}`);
-      h += card('collune', recipeBody('collune'));
+      cards.collune = card('collune', recipeBody('collune'));
     }
+    const h = cards[instTab] || '';
     $('#in-cards').innerHTML = h;
   }
   // Valeurs vivantes.
@@ -1374,7 +1380,7 @@ function renderInst() {
   ip.querySelector('[data-pr="am"]').textContent = `+${am(netRate())}/s`;
   for (const k of pids) {
     const net = pr0[k] - use[k];
-    ip.querySelector(`[data-pn="${k}"]`).textContent = fmt(state.part[k]);
+    ip.querySelector(`[data-pn="${k}"]`).textContent = `${fmt(Math.floor(state.part[k]))} / ${fmt(partCap(state))}`;
     const e = ip.querySelector(`[data-pr="${k}"]`); e.textContent = `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; e.classList.toggle('red', net < 0);
   }
   for (const el of $('#in-cards').querySelectorAll('[data-live]')) {
@@ -1397,14 +1403,19 @@ function renderTopParts() {
   const sig = ids.join(',');
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
-    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-tp="${k}"></b><em data-tr="${k}"></em></div></button>`).join('');
+    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-tp="${k}"></b><s class="tpg"><s data-tg="${k}"></s></s><em data-tr="${k}"></em></div></button>`).join('');
   }
   for (const k of ids) {
     const net = pr0[k] - use[k], el = box.querySelector(`[data-tp="${k}"]`);
-    el.textContent = fmt(state.part[k]);
+    const cap = partCap(state);
+    el.textContent = fmt(Math.floor(state.part[k]));
     el.classList.toggle('red', net < 0 && state.part[k] < Math.max(1, use[k]) * 30);
+    box.querySelector(`[data-tg="${k}"]`).style.width = `${Math.min(100, state.part[k] / cap * 100).toFixed(1)}%`;
+    el.closest('.tp').title = `${PARTS[k].name} : ${fmt(Math.floor(state.part[k]))} sur ${fmt(cap)} (capacité des réservoirs)`;
+    el.closest('.tp').classList.toggle('full', state.part[k] >= cap - 0.5);
     const r = box.querySelector(`[data-tr="${k}"]`);
-    r.textContent = `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; r.classList.toggle('red', net < 0);
+    const full = state.part[k] >= partCap(state) - 0.5 && net >= 0;
+    r.textContent = full ? 'plein' : `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; r.classList.toggle('red', net < 0 || full);
   }
 }
 function onInstClick(e) {
