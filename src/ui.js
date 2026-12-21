@@ -480,13 +480,15 @@ function fogFrame(now) {
   const sc = FOG_PX / z / 170; // le bruit est attaché au monde : il suit le déplacement
   const ox = -treeView.x / z / 170, oy = -treeView.y / z / 170;
   for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
-    const wx = ox + x * sc, wy = oy + y * sc;
-    // deux couches qui dérivent en sens contraires : le brouillard ondule lentement
-    const n1 = fvn(wx + t * 0.05, wy) * 0.5 + fvn(wx * 2.03 - t * 0.08, wy * 2.03) * 0.25 + fvn(wx * 4.1, wy * 4.1 + t * 0.11) * 0.125;
-    const n2 = fvn(wx * 0.7 - t * 0.03, wy * 0.7 + t * 0.02);
-    const n = n1 / 0.875 * 0.7 + n2 * 0.3;
+    let wx = ox + x * sc, wy = oy + y * sc;
+    // volutes : le bruit est tordu par un autre bruit qui dérive, et trois couches glissent à des vitesses différentes
+    const q = fvn(wx * 0.45 + t * 0.22, wy * 0.45 - t * 0.17);
+    wx += (q - 0.5) * 1.6; wy += (fvn(wx * 0.45 - t * 0.19, wy * 0.45 + 5.2) - 0.5) * 1.6;
+    const n1 = fvn(wx + t * 0.26, wy - t * 0.09) * 0.5 + fvn(wx * 2.03 - t * 0.38, wy * 2.03 + t * 0.12) * 0.25 + fvn(wx * 4.1 + t * 0.5, wy * 4.1) * 0.125;
+    const n2 = fvn(wx * 0.6 - t * 0.12, wy * 0.6 + t * 0.1);
+    const n = Math.min(1, Math.max(0, ((n1 / 0.875) * 0.65 + n2 * 0.35 - 0.5) * 1.5 + 0.5));
     const i = y * NX + x, edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
-    D[i * 4] = 10 + 24 * n; D[i * 4 + 1] = 9 + 15 * n; D[i * 4 + 2] = 22 + 34 * n; D[i * 4 + 3] = (1 - edge) * (0.88 + 0.12 * n) * 255;
+    D[i * 4] = 8 + 38 * n; D[i * 4 + 1] = 7 + 20 * n; D[i * 4 + 2] = 18 + 52 * n; D[i * 4 + 3] = (1 - edge) * (0.88 + 0.12 * n) * 255;
   }
   ctx2.putImageData(img, 0, 0);
 }
