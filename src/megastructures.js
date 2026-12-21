@@ -378,20 +378,21 @@ export class Wormhole {
     this.glow = glow;
     const metal = new THREE.MeshStandardMaterial({ color: '#a3aab5', metalness: 0.55, roughness: 0.42, emissive: '#1c2029' });
     const dark = new THREE.MeshStandardMaterial({ color: '#4a505b', metalness: 0.55, roughness: 0.5, emissive: '#0e1117' });
-    const panel = new THREE.MeshStandardMaterial({ color: '#1f3358', metalness: 0.35, roughness: 0.35, emissive: '#081226' });
     this.lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 0.9, 1.3) });
     const fill = new THREE.PointLight(0xdfe8ff, 25, 40, 1); fill.position.set(3, 4, 5); this.group.add(fill);
     this.fill = fill;
     // L'anneau, face à l'arrivée (orienté dans prepare()).
     this.ring = new THREE.Group(); this.group.add(this.ring);
     const RR = this.RR = 9.5; // loin de la gorge : son reflet tombe derrière elle
-    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR, 0.07, 10, 360), metal));
-    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR - 0.09, 0.012, 6, 360), this.lit));
+    // la partie qui tourne : l'anneau, ses renforts et ses émetteurs
+    this.spin = new THREE.Group(); this.ring.add(this.spin);
+    this.spin.add(new THREE.Mesh(new THREE.TorusGeometry(RR, 0.07, 10, 360), metal));
+    this.spin.add(new THREE.Mesh(new THREE.TorusGeometry(RR - 0.09, 0.012, 6, 360), this.lit));
     for (let k = 0; k < 48; k++) {
       const a = (k / 48) * TAU, b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.2), dark);
-      b.position.set(Math.cos(a) * RR, Math.sin(a) * RR, 0); b.rotation.z = a; this.ring.add(b);
+      b.position.set(Math.cos(a) * RR, Math.sin(a) * RR, 0); b.rotation.z = a; this.spin.add(b);
     }
-    const add = (o) => { this.ring.add(o); return o; };
+    const add = (o) => { this.spin.add(o); return o; };
     // Émetteurs + faisceaux de maintien (une fois le trou ouvert).
     this.emit = [];
     for (let k = 0; k < 12; k++) {
@@ -402,22 +403,6 @@ export class Wormhole {
       tip.visible = false; add(g);
       this.emit.push({ g, tip, a, cd: Math.random() });
     }
-    // La station.
-    const st = new THREE.Group(); st.position.set(0, RR + 0.36, 0); st.scale.setScalar(1.3); this.ring.add(st);
-    const cyl = (r, l, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 16), m); c.rotation.z = Math.PI / 2; return c; };
-    st.add(cyl(0.16, 0.9, metal));
-    const m2 = cyl(0.12, 0.5, dark); m2.position.x = 0.65; st.add(m2);
-    const m3 = cyl(0.12, 0.5, dark); m3.position.x = -0.65; st.add(m3);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 8), dark); neck.position.y = -0.17; st.add(neck);
-    const hab = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 8, 32), metal); hab.rotation.y = Math.PI / 2; st.add(hab);
-    for (const s of [-1, 1]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.5), dark); arm.position.set(s * 0.65, 0, 0.3); st.add(arm);
-      const pv = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.012, 0.9), panel); pv.position.set(s * 0.65, 0, 0.98); st.add(pv);
-      const pv2 = pv.clone(); pv2.position.z = -0.98; st.add(pv2);
-      const arm2 = arm.clone(); arm2.position.z = -0.3; st.add(arm2);
-    }
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.5, 4), dark); ant.position.set(0.2, 0.35, 0); st.add(ant);
-    for (const x of [-0.25, 0, 0.25]) { const w = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.01), this.lit); w.position.set(x, 0.06, 0.162); st.add(w); }
     // Impulsions.
     this.pulses = [];
     for (let k = 0; k < 24; k++) {
@@ -576,6 +561,7 @@ export class Wormhole {
     const nOn = Math.min(12, w.stab | 0);
     this.lit.color.setRGB(0.45 + 0.35 * w.power + 0.4 * tension, 0.6 + 0.4 * w.power + 0.4 * tension, 0.9 + 0.5 * w.power + 0.6 * tension);
     const firing = this.stage === 'germ' || (this.stage === 'collapse' && T < 3.1);
+    this.spin.rotation.z += dt * (0.05 + 0.1 * w.power + 0.25 * tension);
     this.emit.forEach((e, i) => {
       e.tip.visible = i < nOn || this.stage !== 'germ';
       if (!firing || (i >= nOn && this.stage === 'germ')) return;
@@ -585,7 +571,8 @@ export class Wormhole {
       const p = this.pulses.find((q) => !q.live);
       if (!p) return;
       p.live = true; p.t = 0;
-      p.from.set(Math.cos(e.a) * (this.RR - 0.32), Math.sin(e.a) * (this.RR - 0.32), 0);
+      const ea = e.a + this.spin.rotation.z;
+      p.from.set(Math.cos(ea) * (this.RR - 0.32), Math.sin(ea) * (this.RR - 0.32), 0);
     });
     for (const p of this.pulses) {
       if (!p.live) { p.s.visible = false; continue; }
@@ -615,17 +602,15 @@ export class Wormhole {
     }
   }
 
-  // Un éclair : point de départ sur le bord de la graine, arrivée sur l'installation ou dans le vide.
+  // Un éclair : il part du bord de la graine dans n'importe quelle direction et se perd dans l'espace.
   strike(b, src, size) {
     const a0 = Math.random() * TAU;
     b.A.set(Math.cos(a0), Math.sin(a0)).multiplyScalar(src * 1.03);
-    const kind = Math.random();
-    let tgtA, tgtR;
-    if (size > 0.55 && kind < 0.6) { const e = this.emit[(Math.random() * 12) | 0]; tgtA = e.a; tgtR = this.RR - 0.3; } // frappe un émetteur
-    else if (size > 0.7) { tgtA = Math.PI / 2 + (Math.random() - 0.5) * 0.25; tgtR = this.RR + 0.2; } // frappe la station
-    else { tgtA = a0 + (Math.random() - 0.5) * 1.4; tgtR = src + (this.RR - src) * (0.15 + 0.6 * Math.random() * (0.4 + size)); } // se perd dans le vide
-    const da = Math.atan2(Math.sin(tgtA - a0), Math.cos(tgtA - a0));
-    b.B.set(Math.cos(a0 + da), Math.sin(a0 + da)).multiplyScalar(tgtR);
+    const len = src * (0.4 + Math.random() * 1.2) + (this.RR * 0.8 - src) * size * (0.3 + 0.7 * Math.random());
+    const da = (Math.random() - 0.5) * 1.2;
+    b.B.set(Math.cos(a0 + da), Math.sin(a0 + da)).multiplyScalar(src * 1.03 + len);
+    // le plan de l'éclair bascule au hasard autour de la graine : vers nous, vers le fond, de côté
+    b.m.rotation.set((Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 2.2, 0);
     const pal = BOLT_COLORS[(Math.random() * BOLT_COLORS.length) | 0];
     b.opt = { w: 0.008 + size * (0.02 + 0.03 * Math.random()), col: pal, bright: 0.8 + size * 1.4, rough: 0.12 + Math.random() * 0.18, branches: size > 0.3 ? 1 + ((Math.random() * 4 * size) | 0) : (Math.random() < 0.3 ? 1 : 0) };
     buildBolt(b.m.geometry, b.A, b.B, b.opt);
