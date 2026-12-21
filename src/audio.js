@@ -246,3 +246,83 @@ export function tick() {
   o.connect(g).connect(sfx);
   o.start(t); o.stop(t + 0.06);
 }
+
+// ---------------------------------------------------------------------------
+// Trou de ver : éclairs, grondement de la graine (selon la distance), implosion.
+// Tout passe par le volume général ; niveaux bas.
+// ---------------------------------------------------------------------------
+let rumbleG = null;
+function ensureRumble() {
+  if (rumbleG || !ctx) return;
+  rumbleG = ctx.createGain(); rumbleG.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 85; lp.Q.value = 0.7;
+  const n = noise(); const ng = ctx.createGain(); ng.gain.value = 0.9;
+  n.connect(ng).connect(lp);
+  const s1 = osc('sine', 36), s2 = osc('sine', 52.5), sg = ctx.createGain(); sg.gain.value = 0.25;
+  s1.connect(sg); s2.connect(sg); sg.connect(lp);
+  lfo(s1.frequency, 0.07, 3); lfo(sg.gain, 0.13, 0.12);
+  lp.connect(rumbleG).connect(amb);
+  n.start(); s1.start(); s2.start();
+}
+// level : 0 à 1 (proximité × tension).
+export function rumble(level) {
+  if (!ok()) return;
+  ensureRumble();
+  rumbleG.gain.setTargetAtTime(0.11 * level, ctx.currentTime, 0.4);
+}
+// Un éclair : un grésillement électrique (bruit filtré + bourdonnement), jamais un clic sec.
+// size : 0 (petit) à 1 (grand) ; near : proximité 0 à 1.
+export function zap(size, near) {
+  if (!ok() || near < 0.02) return;
+  const t = ctx.currentTime + rand(0, 0.02);
+  const dur = rand(0.08, 0.16) + size * rand(0.1, 0.35);
+  const gain = (0.012 + 0.05 * size) * near;
+  const n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  bp.type = 'bandpass'; bp.Q.value = rand(1.5, 6);
+  const f0 = rand(1800, 5200) * (1 - 0.4 * size);
+  bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f0 * rand(0.35, 0.7), t + dur);
+  n.connect(bp).connect(g).connect(sfx);
+  // amplitude hachée : le crépitement d'un arc
+  g.gain.setValueAtTime(0.0001, t);
+  const steps = 6 + ((dur * 60) | 0);
+  for (let i = 0; i < steps; i++) g.gain.setValueAtTime(gain * rand(0.25, 1), t + (dur * i) / steps);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+  n.start(t, rand(0, 1.5)); n.stop(t + dur + 0.1);
+  const b = osc('sawtooth', rand(70, 160)), bg = ctx.createGain(), lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 900;
+  b.connect(lp).connect(bg).connect(sfx);
+  env(bg, t, 0.005, gain * 0.5, dur);
+  b.start(t); b.stop(t + dur + 0.1);
+  if (size > 0.6) { // les grands claquent un peu dans les graves
+    const th = noise(), tl = ctx.createBiquadFilter(), tg = ctx.createGain();
+    tl.type = 'lowpass'; tl.frequency.value = 260;
+    th.connect(tl).connect(tg).connect(sfx);
+    env(tg, t, 0.01, gain * 1.6, 0.6 + size);
+    th.start(t, rand(0, 1.5)); th.stop(t + 2);
+  }
+}
+// La graine se contracte : un souffle qui monte et s'aspire.
+export function suck(near) {
+  if (!ok()) return;
+  const t = ctx.currentTime, n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  bp.type = 'bandpass'; bp.Q.value = 3;
+  bp.frequency.setValueAtTime(150, t); bp.frequency.exponentialRampToValueAtTime(3500, t + 0.6);
+  n.connect(bp).connect(g).connect(sfx);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09 * (0.4 + 0.6 * near), t + 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+  n.start(t); n.stop(t + 0.8);
+}
+// L'implosion : un fracas grave qui roule longtemps.
+export function boom(near) {
+  if (!ok()) return;
+  const t = ctx.currentTime, k = 0.4 + 0.6 * near;
+  const n = noise(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+  lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(70, t + 3.5);
+  n.connect(lp).connect(g).connect(sfx);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3 * k, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 5);
+  n.start(t); n.stop(t + 5.2);
+  const s = osc('sine', 70), sg = ctx.createGain();
+  s.frequency.setValueAtTime(70, t); s.frequency.exponentialRampToValueAtTime(24, t + 3);
+  s.connect(sg).connect(sfx);
+  env(sg, t, 0.02, 0.3 * k, 4);
+  s.start(t); s.stop(t + 4.5);
+}

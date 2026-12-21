@@ -681,3 +681,11 @@ export function update(dt, vis, extra = {}) {
   composer.render(dt);
   camera.position.sub(shakeV);
 }
+
+// Sons du trou de ver : événements récents, proximité de la caméra (0 à 1), tension.
+export function wormAudio() {
+  const on = gate.group.visible;
+  const d = camera.position.distanceTo(GATE_POS);
+  const near = on ? Math.max(0, Math.min(1, (90 - d) / 70)) : 0;
+  return { events: gate.drain(), near, level: on ? (gate.stage === 'open' ? 0.45 : gate.stage === 'collapse' ? 1 : 0.25 + 0.75 * (gate.size - 0.5) / 2.2) : 0 };
+}

@@ -229,18 +229,20 @@ varying vec2 vUv;
 ${WNOISE}
 void main(){
   float r = length(vUv), a = atan(vUv.y, vUv.x);
-  float wob = uUnst * (.035 * (n3(vec3(cos(a) * 4., sin(a) * 4., uTime * 5.)) - .5) + .012 * sin(a * 11. + uTime * 23.));
+  // instabilité : de toutes petites déformations irrégulières, de plus en plus rapides
+  float sp = .4 + 6. * uUnst;
+  float wob = uUnst * (.014 * (fbm(vec3(cos(a) * 3., sin(a) * 3., uTime * sp)) - .5) + .006 * (n3(vec3(cos(a) * 13., sin(a) * 13., uTime * sp * 2.3)) - .5));
   float Rc = .3 + wob;
   float core = smoothstep(Rc + .015, Rc - .015, r);
-  float n = fbm(vec3(cos(a) * 2., sin(a) * 2., uTime * (.25 + 2. * uUnst)));
-  float flick = 1. + uUnst * .8 * (n3(vec3(a * 6., uTime * 18., 1.)) - .4);
-  float rim = exp(-pow((r - Rc - .006) / (.006 + .006 * n + .01 * uUnst), 2.)) * (.6 + .5 * n) * flick;
+  float n = fbm(vec3(cos(a) * 2., sin(a) * 2., uTime * (.25 + 1.5 * uUnst)));
+  float flick = 1. + uUnst * .45 * (n3(vec3(cos(a) * 5., sin(a) * 5., uTime * sp * 3.)) - .5);
+  float rim = exp(-pow((r - Rc - .006) / (.006 + .006 * n + .003 * uUnst), 2.)) * (.6 + .5 * n) * flick;
   float fil = fbm(vec3(a * 2.5 + uTime * .1 - r * 4., r * 6., uTime * .08));
   float cor = smoothstep(1., Rc, r) * (1. - core) * pow(Rc / max(r, Rc), 2.2) * (.35 + .65 * fil);
   // éclats d'instabilité : de petites langues de lumière qui partent du bord
-  float tongues = uUnst * smoothstep(.62, .95, n3(vec3(a * 9., uTime * 3., 4.))) * exp(-(r - Rc) * 9.) * step(Rc, r);
+  float tongues = uUnst * .6 * smoothstep(.82, .98, n3(vec3(cos(a) * 9., sin(a) * 9., uTime * sp))) * exp(-(r - Rc) * 22.) * step(Rc, r);
   vec3 tint = vec3(.62, .74, 1.);
-  float boost = 1. + uKick * 1.5 + uHot * 3.;
+  float boost = 1. + uKick * .5 + uHot * 3.;
   vec3 col = tint * (rim * .6 + cor * (.22 + .25 * uPow) + tongues * .9) * boost;
   float al = clamp(core + rim + cor * .8 + tongues, 0., 1.);
   gl_FragColor = vec4(col, al);
@@ -310,6 +312,62 @@ void main(){
   gl_FragColor = vec4(col * uOpen, 1.);
 }`;
 
+// Éclairs procéduraux : ligne brisée par déplacement du point milieu, ramifications, ruban à largeur décroissante.
+const BOLT_MAXV = 1600;
+const BOLT_COLORS = [[0.55, 0.72, 1.25], [0.75, 0.78, 0.85], [1, 1, 1.05], [0.45, 0.6, 1.35], [0.82, 0.88, 1.15]];
+function boltPath(A, B, rough, depth) {
+  let pts = [A.clone(), B.clone()];
+  let amp = A.distanceTo(B) * rough;
+  for (let d = 0; d < depth; d++) {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i], m = p.clone().add(q).multiplyScalar(0.5);
+      const n = new THREE.Vector2(-(q.y - p.y), q.x - p.x).normalize();
+      m.addScaledVector(n, (Math.random() - 0.5) * 2 * amp);
+      out.push(m, q);
+    }
+    pts = out; amp *= 0.55;
+  }
+  return pts;
+}
+function buildBolt(geo, A, B, o) {
+  const P = geo.attributes.position.array, C = geo.attributes.color.array, I = geo.index.array;
+  let v = 0, ix = 0;
+  const strip = (pts, w, bright) => {
+    if (v + pts.length * 4 > BOLT_MAXV) return;
+    for (const [mul, lum] of [[3.2, 0.18], [1, 1]]) { // halo large et pâle, puis cœur
+      const base = v;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], q = pts[Math.min(pts.length - 1, i + 1)], r0 = pts[Math.max(0, i - 1)];
+        const n = new THREE.Vector2(-(q.y - r0.y), q.x - r0.x).normalize();
+        const ww = w * mul * (1 - 0.7 * i / pts.length);
+        for (const sgn of [-1, 1]) {
+          P[v * 3] = p.x + n.x * ww * sgn; P[v * 3 + 1] = p.y + n.y * ww * sgn; P[v * 3 + 2] = 0;
+          const k = bright * lum;
+          C[v * 3] = o.col[0] * k; C[v * 3 + 1] = o.col[1] * k; C[v * 3 + 2] = o.col[2] * k;
+          v++;
+        }
+      }
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = base + i * 2;
+        I[ix++] = a; I[ix++] = a + 1; I[ix++] = a + 2; I[ix++] = a + 1; I[ix++] = a + 3; I[ix++] = a + 2;
+      }
+    }
+  };
+  const main = boltPath(A, B, o.rough, 5);
+  strip(main, o.w, o.bright);
+  for (let k = 0; k < o.branches; k++) {
+    const i0 = 4 + ((Math.random() * (main.length - 10)) | 0), p = main[i0];
+    const dir = main[Math.min(main.length - 1, i0 + 3)].clone().sub(p).normalize();
+    const ang = (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.7);
+    const d2 = new THREE.Vector2(dir.x * Math.cos(ang) - dir.y * Math.sin(ang), dir.x * Math.sin(ang) + dir.y * Math.cos(ang));
+    const end = p.clone().addScaledVector(d2, A.distanceTo(B) * (0.12 + Math.random() * 0.3));
+    strip(boltPath(p, end, o.rough * 1.2, 4), o.w * 0.5, o.bright * 0.7);
+  }
+  geo.setDrawRange(0, ix);
+  geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.index.needsUpdate = true;
+}
+
 export class Wormhole {
   constructor(parent, pos, glow) {
     this.group = new THREE.Group();
@@ -334,7 +392,6 @@ export class Wormhole {
       b.position.set(Math.cos(a) * RR, Math.sin(a) * RR, 0); b.rotation.z = a; this.ring.add(b);
     }
     const add = (o) => { this.ring.add(o); return o; };
-    const beamMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.2, 2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
     // Émetteurs + faisceaux de maintien (une fois le trou ouvert).
     this.emit = [];
     for (let k = 0; k < 12; k++) {
@@ -343,9 +400,7 @@ export class Wormhole {
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.22, 10), dark); body.rotation.z = Math.PI / 2; body.position.x = -0.06; g.add(body);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), this.lit); tip.position.x = -0.19; g.add(tip);
       tip.visible = false; add(g);
-      const hold = add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 6, 1, true), beamMat()));
-      hold.rotation.z = a + Math.PI / 2;
-      this.emit.push({ g, tip, a, cd: Math.random(), hold });
+      this.emit.push({ g, tip, a, cd: Math.random() });
     }
     // La station.
     const st = new THREE.Group(); st.position.set(0, RR + 0.36, 0); st.scale.setScalar(1.3); this.ring.add(st);
@@ -370,15 +425,18 @@ export class Wormhole {
       s.scale.setScalar(0.4); s.visible = false; this.ring.add(s);
       this.pulses.push({ s, live: false, t: 0, from: new THREE.Vector3() });
     }
-    // Éclairs entre l'anneau et la graine (interférences).
+    // Éclairs procéduraux : c'est la graine (puis la gorge) qui les lâche vers l'installation.
     this.bolts = [];
-    const boltMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.6, 2.0, 3.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let k = 0; k < 10; k++) {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18 * 3), 3));
-      const l = new THREE.Line(geo, boltMat.clone()); l.visible = false; this.ring.add(l);
-      this.bolts.push({ l, t: 0, life: 0 });
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BOLT_MAXV * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(BOLT_MAXV * 3), 3));
+      geo.setIndex(new THREE.BufferAttribute(new Uint16Array(BOLT_MAXV * 3), 1));
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.visible = false; this.ring.add(m);
+      this.bolts.push({ m, t: 0, life: 0, A: new THREE.Vector2(), B: new THREE.Vector2(), opt: null });
     }
+    this.boltAcc = 0; this.events = [];
     this.kick = 0;
     const bb = (fs, uniforms, size, blend, parent = this.group) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({ vertexShader: BB_VS, fragmentShader: fs, uniforms,
@@ -392,9 +450,6 @@ export class Wormhole {
     this.shock = bb(SHOCK_FS, { uT: { value: 0 } }, 2, THREE.AdditiveBlending); this.shock.visible = false;
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(3, 3, 3.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
     this.group.add(this.flash);
-    // Lumière de l'autre côté qui déborde de la gorge (courbée par la lentille comme le reste).
-    this.spill = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(0.55, 0.7, 1.1), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
-    this.group.add(this.spill);
     this.throat = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.ShaderMaterial({ vertexShader: THROAT_VS, fragmentShader: THROAT_FS,
       uniforms: { uCube: { value: null }, uC: { value: this.pos }, uR: { value: 1 }, uOpen: { value: 0 }, uTime: { value: 0 } } }));
     this.throat.visible = false; this.group.add(this.throat);
@@ -439,7 +494,7 @@ export class Wormhole {
     const sp = (c, s) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); o.position.copy(starPos); o.scale.setScalar(s); other.add(o); };
     sp(new THREE.Color(0.7, 0.85, 1.4), 1400); sp(new THREE.Color(2.5, 2.7, 3.2), 220);
     const sun = new THREE.DirectionalLight(0xe8f0ff, 2.2); sun.position.copy(starPos); other.add(sun);
-    other.add(new THREE.AmbientLight(0x30405a, 0.35));
+    other.add(new THREE.AmbientLight(0x40506a, 0.8));
     // une géante annelée au premier plan, éclairée de côté (croissant)
     const tex = document.createElement('canvas'); tex.width = 4; tex.height = 256;
     const cx = tex.getContext('2d');
@@ -449,11 +504,11 @@ export class Wormhole {
     }
     const pm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: new THREE.CanvasTexture(tex) }); pm.map.colorSpace = THREE.SRGBColorSpace;
     const pl = new THREE.Mesh(new THREE.SphereGeometry(95, 64, 32), pm);
-    pl.position.copy(at(330, 55, -25)); pl.rotation.z = 0.35; other.add(pl);
+    pl.position.copy(at(330, 150, -70)); pl.rotation.z = 0.35; other.add(pl);
     const ring = new THREE.Mesh(new THREE.RingGeometry(125, 200, 128), new THREE.MeshStandardMaterial({ color: '#cfd8e6', side: THREE.DoubleSide, transparent: true, opacity: 0.55, roughness: 1 }));
     ring.position.copy(pl.position); ring.lookAt(pl.position.clone().addScaledVector(U2, 0.55).addScaledVector(F, -1).addScaledVector(Sd, 0.2)); other.add(ring);
     const moon = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 16), new THREE.MeshStandardMaterial({ color: '#b8b2a8', roughness: 1 }));
-    moon.position.copy(at(300, -110, 70)); other.add(moon);
+    moon.position.copy(at(300, -60, 90)); other.add(moon);
     const rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType });
     const cam = new THREE.CubeCamera(1, 20000, rt);
     cam.update(renderer, other);
@@ -467,13 +522,13 @@ export class Wormhole {
     this.group.visible = !!w.on;
     this.screenFlash = 0; this.shake = 0;
     if (!w.on) return;
-    if (w.open && this.stage === 'germ') { this.stage = w.instant ? 'open' : 'collapse'; this.t = 0; if (w.instant) this.open = 1; }
+    if (w.open && this.stage === 'germ') { this.stage = w.instant ? 'open' : 'collapse'; this.t = 0; this.sucked = this.boomed = false; if (w.instant) this.open = 1; }
     if (!w.open && this.stage !== 'germ') { this.stage = 'germ'; this.open = 0; }
     this.t += dt;
     const target = 0.5 + 2.2 * w.grow;
     this.size += (target - this.size) * Math.min(1, dt * 1.5);
     // Tension : monte avec la croissance (quadratique : surtout vers la fin).
-    let tension = w.grow * w.grow;
+    let tension = Math.pow(w.grow, 2.5);
     let germScale = this.size, hot = 0, shockT = -1, flash = 0;
     const T = this.t;
     if (this.stage === 'collapse') {
@@ -481,9 +536,10 @@ export class Wormhole {
       // 3,1 s : éclair aveuglant, secousse, onde de choc ; 3,3–6,3 s : ouverture.
       tension = 1;
       if (T < 2.5) { germScale = this.size * (1 + 0.15 * (T / 2.5)) * (1 + 0.03 * Math.sin(T * 50)); hot = 0.5 * T / 2.5; }
-      else if (T < 3.1) { const k = (T - 2.5) / 0.6; germScale = this.size * 1.15 * (1 - k * k * 0.99); hot = 0.5 + 0.5 * k; }
+      else if (T < 3.1) { if (!this.sucked) { this.sucked = true; this.events.push({ type: 'suck' }); } const k = (T - 2.5) / 0.6; germScale = this.size * 1.15 * (1 - k * k * 0.99); hot = 0.5 + 0.5 * k; }
       else {
         germScale = 0; tension = 0;
+        if (!this.boomed) { this.boomed = true; this.events.push({ type: 'boom' }); }
         const u = T - 3.1;
         shockT = Math.min(1, u / 3);
         flash = Math.max(0, 1 - u / 1.2);
@@ -499,13 +555,13 @@ export class Wormhole {
     this.kick = Math.max(0, this.kick - dt * 3);
     const gu = this.germ.material.uniforms;
     gu.uTime.value = time; gu.uPow.value = w.power; gu.uHot.value = hot; gu.uKick.value = this.kick;
-    gu.uUnst.value = Math.min(1, tension * (0.85 + 0.15 * Math.sin(time * 3)) + this.kick * 0.3 * tension);
+    gu.uUnst.value = Math.min(1, tension);
     const o = this.open * this.open * (3 - 2 * this.open);
     this.radius = this.R * o;
     const su = this.swirl.material.uniforms;
     su.uTime.value = time;
     su.uCore.value = Math.max(this.germR, this.radius) / this.swirlR;
-    su.uOn.value = this.stage === 'collapse' ? (T < 3.1 ? 1 : Math.min(0.45, Math.max(0, (T - 4.5) / 2))) : this.stage === 'open' ? 0.45 : 0.6 + 0.4 * w.grow;
+    su.uOn.value = this.stage === 'collapse' ? (T < 3.1 ? 1 : 0) : this.stage === 'open' ? 0 : 0.6 + 0.4 * w.grow;
     this.shock.visible = shockT >= 0 && shockT < 1;
     this.shock.scale.setScalar(40); this.shock.material.uniforms.uT.value = Math.max(0, shockT);
     this.flash.material.opacity = flash; this.flash.scale.setScalar(3 + 30 * (1 - flash));
@@ -516,21 +572,12 @@ export class Wormhole {
     this.throat.scale.setScalar(Math.max(0.001, this.radius * breathe));
     const tu = this.throat.material.uniforms;
     tu.uR.value = Math.max(0.001, this.radius * breathe); tu.uOpen.value = Math.min(1, o * 1.5); tu.uTime.value = time;
-    this.spill.scale.setScalar(this.radius * 3.6);
-    this.spill.material.opacity = o * (0.1 + 0.03 * Math.sin(time * 1.3));
     // Émetteurs : tirent pendant la graine (de plus en plus vite), puis maintiennent la gorge par des faisceaux.
     const nOn = Math.min(12, w.stab | 0);
     this.lit.color.setRGB(0.45 + 0.35 * w.power + 0.4 * tension, 0.6 + 0.4 * w.power + 0.4 * tension, 0.9 + 0.5 * w.power + 0.6 * tension);
     const firing = this.stage === 'germ' || (this.stage === 'collapse' && T < 3.1);
     this.emit.forEach((e, i) => {
       e.tip.visible = i < nOn || this.stage !== 'germ';
-      const holdOn = o > 0.05 && (i < nOn || this.stage !== 'germ');
-      e.hold.visible = holdOn;
-      if (holdOn) {
-        const r0 = this.radius * breathe, r1 = this.RR - 0.32, len = Math.max(0.01, r1 - r0), mid = (r0 + r1) / 2;
-        e.hold.scale.set(1, len, 1); e.hold.position.set(Math.cos(e.a) * mid, Math.sin(e.a) * mid, 0);
-        e.hold.material.opacity = o * (0.35 + 0.2 * Math.sin(time * 7 + i * 1.7));
-      }
       if (!firing || (i >= nOn && this.stage === 'germ')) return;
       e.cd -= dt * (0.35 + 1.2 * w.power) * (1 + 4 * tension);
       if (e.cd > 0) return;
@@ -549,30 +596,45 @@ export class Wormhole {
       p.s.material.opacity = 0.5 + 0.5 * k;
       if (k >= 1) { p.live = false; this.kick = Math.min(1, this.kick + 0.35); }
     }
-    // Éclairs anneau ↔ graine : rares au début, une tempête quand la graine est prête.
-    const nE = Math.min(12, Math.max(nOn, this.stage === 'collapse' ? 12 : 0));
+    // Éclairs : la graine en lâche de plus en plus en mûrissant ; une tempête avant l'implosion ;
+    // la gorge ouverte en lâche encore, rarement.
+    const src = germScale > 0.02 ? this.germR : this.radius;
+    const rate = this.stage === 'collapse' ? (T < 3.1 ? 22 : 0) : this.stage === 'open' ? 0.35 * o : 0.15 + 9 * Math.pow(tension, 1.3);
+    this.boltAcc += dt * rate;
+    while (this.boltAcc >= 1) {
+      this.boltAcc -= Math.random() + 0.5;
+      const b = this.bolts.find((q) => q.t >= q.life);
+      if (b && src > 0.02) this.strike(b, src, this.stage === 'collapse' ? 0.4 + 0.6 * Math.random() : Math.random() * (0.3 + 0.7 * tension));
+    }
     for (const b of this.bolts) {
+      if (b.t >= b.life) { b.m.visible = false; continue; }
       b.t += dt;
-      if (b.t < b.life) continue;
-      b.t = 0; b.life = 0.04 + Math.random() * 0.1;
-      b.l.visible = firing && nE > 0 && germScale > 0.05 && Math.random() < tension * 0.9;
-      if (!b.l.visible) continue;
-      const e = this.emit[(Math.random() * nE) | 0];
-      const a1 = e.a, a2 = e.a + (Math.random() - 0.5) * 1.2;
-      const A = this.RR - 0.3, B = this.germR * (1.05 + 0.15 * Math.random());
-      const Pp = b.l.geometry.attributes.position.array, m = Pp.length / 3;
-      for (let k = 0; k < m; k++) {
-        const t = k / (m - 1), j = Math.sin(t * Math.PI) * 0.35 * (k && k < m - 1 ? 1 : 0);
-        const an = a1 + (a2 - a1) * t * t, rr = A + (B - A) * t;
-        Pp[k * 3] = Math.cos(an) * rr + (Math.random() - 0.5) * j;
-        Pp[k * 3 + 1] = Math.sin(an) * rr + (Math.random() - 0.5) * j;
-        Pp[k * 3 + 2] = (Math.random() - 0.5) * j * 0.6;
-      }
-      b.l.geometry.attributes.position.needsUpdate = true;
-      b.l.material.opacity = 0.5 + Math.random() * 0.5;
-      if (Math.random() < 0.3) this.kick = Math.min(1, this.kick + 0.2);
+      b.m.visible = true;
+      b.m.material.opacity = (0.55 + 0.45 * Math.random()) * (1 - Math.pow(b.t / b.life, 3));
+      if (Math.random() < 0.12) buildBolt(b.m.geometry, b.A, b.B, b.opt); // il se redessine : l'arc tremble
     }
   }
+
+  // Un éclair : point de départ sur le bord de la graine, arrivée sur l'installation ou dans le vide.
+  strike(b, src, size) {
+    const a0 = Math.random() * TAU;
+    b.A.set(Math.cos(a0), Math.sin(a0)).multiplyScalar(src * 1.03);
+    const kind = Math.random();
+    let tgtA, tgtR;
+    if (size > 0.55 && kind < 0.6) { const e = this.emit[(Math.random() * 12) | 0]; tgtA = e.a; tgtR = this.RR - 0.3; } // frappe un émetteur
+    else if (size > 0.7) { tgtA = Math.PI / 2 + (Math.random() - 0.5) * 0.25; tgtR = this.RR + 0.2; } // frappe la station
+    else { tgtA = a0 + (Math.random() - 0.5) * 1.4; tgtR = src + (this.RR - src) * (0.15 + 0.6 * Math.random() * (0.4 + size)); } // se perd dans le vide
+    const da = Math.atan2(Math.sin(tgtA - a0), Math.cos(tgtA - a0));
+    b.B.set(Math.cos(a0 + da), Math.sin(a0 + da)).multiplyScalar(tgtR);
+    const pal = BOLT_COLORS[(Math.random() * BOLT_COLORS.length) | 0];
+    b.opt = { w: 0.008 + size * (0.02 + 0.03 * Math.random()), col: pal, bright: 0.8 + size * 1.4, rough: 0.12 + Math.random() * 0.18, branches: size > 0.3 ? 1 + ((Math.random() * 4 * size) | 0) : (Math.random() < 0.3 ? 1 : 0) };
+    buildBolt(b.m.geometry, b.A, b.B, b.opt);
+    b.t = 0; b.life = 0.06 + Math.random() * 0.12 + size * 0.22;
+    if (Math.random() < 0.5 || size > 0.5) this.events.push({ type: 'zap', size });
+  }
+
+  // Les événements sonores du trou de ver depuis la dernière image.
+  drain() { const e = this.events; this.events = []; return e; }
 
   // Pour la passe de lentille gravitationnelle.
   lens() {

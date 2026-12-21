@@ -84,6 +84,13 @@ function frame(now) {
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen },
     moisson: state.owned['colosse-moisson'] });
+  const wa = Scene.wormAudio();
+  Sfx.rumble(wa.near * wa.level);
+  for (const e of wa.events) {
+    if (e.type === 'zap') Sfx.zap(e.size, wa.near);
+    else if (e.type === 'suck') Sfx.suck(wa.near);
+    else if (e.type === 'boom') Sfx.boom(wa.near);
+  }
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
   requestAnimationFrame(frame);
 }
