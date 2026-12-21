@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.10.0';
+export const VERSION = '0.11.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -304,16 +304,19 @@ export const TECHS = [
 // ---------- Arbre II : le système ----------
 // Une branche par type de planète : colonisation, deuxième et troisième méthode, bonus, puis une doctrine.
 // Doctrine : une seule à la fois ; en rechercher une autre remplace la précédente.
+// ang : direction de la branche (degrés), alignée sur la branche de Berceau dont elle prolonge la recherche.
 export const SYS_LANES = [
-  { name: 'Ardentes', color: '#ff8a5a' },
-  { name: 'Rocheuses', color: '#d08a62' },
-  { name: 'Gazeuses', color: '#ffc48c' },
-  { name: 'Glacées', color: '#a8d8ff' },
-  { name: 'Étoile', color: '#ffe08c' },
-  { name: 'Logistique', color: '#7fffd4' },
+  { name: 'Ardentes', color: '#ff8a5a', ang: -58 },   // prolonge l'Optique
+  { name: 'Rocheuses', color: '#d08a62', ang: 160 },  // prolonge les Astéroïdes
+  { name: 'Gazeuses', color: '#ffc48c', ang: -6 },    // prolonge le Magnétisme
+  { name: 'Glacées', color: '#a8d8ff', ang: 44 },     // prolonge le Magnétisme (supraconducteurs)
+  { name: 'Étoile', color: '#ffe08c', ang: 100 },     // prolonge les Particules
+  { name: 'Logistique', color: '#7fffd4', ang: 228 }, // prolonge la Lune
 ];
+// Racine de chaque branche du système : la technologie de Berceau qui y mène.
+const SYS_ROOT = { ardente: 'o-fel', rocheuse: 'a-mine', gazeuse: 'm-penning', glacee: 'm-supra' };
 const typeLane = (lane, type, ic, c, names) => [
-  { id: `x-${type}`, lane, col: 0, cost: c[0], req: lane === 0 ? [] : [], effect: { colonize: type }, icon: ic[0],
+  { id: `x-${type}`, lane, col: 0, cost: c[0], req: [SYS_ROOT[type]], effect: { colonize: type }, icon: ic[0],
     name: names[0][0], desc: `${names[0][1]} Permet de coloniser les planètes de ce type.` },
   { id: `x-${type}-2`, lane, col: 1, off: 0, cost: c[1], req: [`x-${type}`], effect: { kind: 1, type }, icon: ic[1],
     name: names[1][0], desc: `${names[1][1]} Débloque la deuxième méthode de ces planètes.` },
@@ -354,7 +357,7 @@ export const SYS_TECHS = [
     ['Doctrine du froid', "Tout le système se tourne vers les mondes gelés."],
   ]),
   // Étoile
-  { id: 'e-helio', lane: 4, col: 0, cost: 300, req: [], effect: { global: 1.1 }, icon: '☼', color: '#ffe08c',
+  { id: 'e-helio', lane: 4, col: 0, cost: 300, req: ['th-dirac'], effect: { global: 1.1 }, icon: '☼', color: '#ffe08c',
     name: 'Héliophysique', desc: "Comprendre les cycles de l'étoile. Toute la production +10 %." },
   { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio'], unlock: 'dyson', icon: '✺', color: '#ffe08c',
     name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile." },
@@ -365,7 +368,7 @@ export const SYS_TECHS = [
   { id: 'o-erupt', lane: 4, col: 3, off: 0, cost: 150000, req: ['e-relais', 't-cat'], effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
     name: 'Éruption dirigée', desc: "Chaque clic déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque clic." },
   // Logistique
-  { id: 'g-obs', lane: 5, col: 0, cost: 150, req: [], unlock: 'observ', icon: '⌕', color: '#7fffd4',
+  { id: 'g-obs', lane: 5, col: 0, cost: 150, req: ['t-orb'], unlock: 'observ', icon: '⌕', color: '#7fffd4',
     name: 'Astronomie interplanétaire', desc: "Des télescopes sur toutes les orbites : la recherche de la phase II." },
   { id: 'g-reseau', lane: 5, col: 1, off: -0.32, cost: 2500, req: ['g-obs'], effect: { colony: 0.1 }, icon: '⬡', color: '#7fffd4',
     name: 'Réseau interplanétaire', desc: "Les colonies s'échangent énergie et matériaux : toute la production +10 % par planète colonisée." },

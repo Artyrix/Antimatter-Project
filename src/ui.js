@@ -112,6 +112,7 @@ export function init(callbacks) {
   });
   $('#more').addEventListener('click', (e) => { e.stopPropagation(); $('#more-menu').hidden = !$('#more-menu').hidden; });
   window.addEventListener('click', () => { $('#more-menu').hidden = true; });
+  $('#dbg-gate').addEventListener('click', () => cb.debugGate());
   $('#reset').addEventListener('click', () => {
     if (confirm('Effacer complètement la partie ?')) { reset(); location.reload(); }
   });
@@ -297,7 +298,7 @@ function treeLayout() {
   const nL = LANES.length, secI = (Math.PI * 2) / nL;
   const nS = SYS_LANES.length, secS = (Math.PI * 2) / nS;
   const angI = (i) => -Math.PI / 2 + secI / 2 + i * secI;
-  const angS = (i) => -Math.PI / 2 + secS / 2 + i * secS;
+  const angS = (i) => (SYS_LANES[i].ang * Math.PI) / 180;
   const R1 = 0.27, step = (1 - R1) / 4;
   const polar = (t) => t.sys ? [SYS_R0 + t.col * SYS_STEP, angS(t.lane)] : [R1 + t.col * step, angI(t.lane)];
   const xy = ([r, a]) => [r * RI * Math.cos(a), r * RI * Math.sin(a)];
@@ -369,7 +370,6 @@ function renderTree() {
       svg.push(`<line class="sep" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
     };
     for (let i = 0; i < LANES.length; i++) sep(angI(i) + secI / 2, R1 * 0.6, 1.06);
-    for (let i = 0; i < SYS_LANES.length; i++) sep(angS(i) + secS / 2, SYS_RING + 0.04, SYS_R0 + 3 * SYS_STEP + 0.12);
     const link = (ta, tb, cls) => {
       const [x2, y2] = pos(tb);
       let x1, y1, pa;
@@ -384,7 +384,7 @@ function renderTree() {
     };
     for (const t of ALL) {
       const st = techStatus(t);
-      const cls = st === 'done' ? 'done' : st === 'open' ? 'open' : '';
+      const cls = t.sys && state.phase < 1 ? 'ghost' : st === 'done' ? 'done' : st === 'open' ? 'open' : '';
       if (!t.req.length) link(null, t, cls);
       for (const r of t.req) link(T[r], t, cls);
     }
@@ -393,15 +393,32 @@ function renderTree() {
       return `<div class="lane-name${sys ? ' sys' : ''}" style="left:${x}px;top:${y}px;--c:${l.color}">${l.name}</div>`;
     };
     const names = LANES.map((l, i) => lname(l, 1.12, angI(i), false)).join('')
-      + SYS_LANES.map((l, i) => lname(l, SYS_R0 + 3 * SYS_STEP + 0.22, angS(i), true)).join('');
+      + (state.phase >= 1 ? SYS_LANES.map((l, i) => lname(l, SYS_R0 + 3 * SYS_STEP + 0.22, angS(i), true)).join('') : '');
     const locked = state.phase < 1;
+    // Brouillard de guerre : au-delà de ce qui est accessible, on devine qu'il y a une suite, sans la voir.
+    const fogR = (locked ? SYS_RING - 0.05 : SYS_R0 + 3 * SYS_STEP + 0.32) * RI;
+    const fogOut = fogR + 1.4 * RI;
+    const fog = `<svg class="fog" style="left:${-fogOut}px;top:${-fogOut}px" width="${fogOut * 2}" height="${fogOut * 2}">
+      <defs><filter id="fogf" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.0045" numOctaves="4" seed="7"/>
+        <feColorMatrix values="0 0 0 0 0.16  0 0 0 0 0.22  0 0 0 0 0.30  0 0 0 0.9 -0.28"/></filter>
+      <radialGradient id="fogm" cx="50%" cy="50%" r="50%" gradientUnits="objectBoundingBox">
+        <stop offset="${(fogR - 60) / fogOut}" stop-color="#fff" stop-opacity="0"/><stop offset="${(fogR + 70) / fogOut}" stop-color="#fff" stop-opacity=".9"/>
+        <stop offset="${(fogR + 0.5 * RI) / fogOut}" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+      <mask id="fogk"><rect width="100%" height="100%" fill="url(#fogm)"/></mask></defs>
+      <g mask="url(#fogk)"><circle cx="50%" cy="50%" r="50%" fill="rgb(7,12,20)" opacity=".7"/><circle cx="50%" cy="50%" r="50%" filter="url(#fogf)"/></g></svg>`;
     g.innerHTML = `<div id="tr-world">
       <svg id="tr-links" style="overflow:visible">${svg.join('')}</svg>${names}
-      <div class="tr-frontier" style="top:${-SYS_RING * RI}px">II · Système solaire${locked ? ' — à la phase II' : ''}</div>
-      <div class="tr-core"><b>◈</b><span>Antimatière</span></div>
       ${ALL.map((t) => {
         const [x, y] = pos(t);
-        return `<div class="tn ${techStatus(t)}${t.sys && locked ? ' far' : ''}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
+        const hide = t.sys && locked; // derrière le brouillard : une silhouette, rien de plus
+        return hide ? `<div class="tn ghost" style="left:${x}px;top:${y}px"><div class="hx">?</div></div>` : '';
+      }).join('')}
+      ${fog}
+      <div class="tr-frontier" style="top:${-(locked ? SYS_RING : SYS_R0 + 3 * SYS_STEP + 0.32) * RI}px">${locked ? 'Au-delà de Berceau : inconnu' : 'Au-delà du système : inconnu'}</div>
+      <div class="tr-core"><b>◈</b><span>Antimatière</span></div>
+      ${ALL.filter((t) => !(t.sys && locked)).map((t) => {
+        const [x, y] = pos(t);
+        return `<div class="tn ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
           <div class="hx">${t.icon}</div><div class="tx"><div class="nm">${t.name}</div><div class="st"></div></div></div>`;
       }).join('')}</div>`;
   }
@@ -464,11 +481,11 @@ function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
 function renderHud() {
   $('#am').textContent = fmt(state.am, true);
   const r = rate();
-  $('#rate').textContent = `+${fmt(r)} /s`;
+  $('#rate').textContent = `+${fmt(r)} par seconde`;
   const rr = rpRate();
   $('#rp').hidden = state.rp <= 0 && rr <= 0;
-  $('#rp-v').textContent = short(state.rp);
-  $('#rp-r').textContent = `+${short(rr)}/s`;
+  $('#rp-v').textContent = fmt(state.rp);
+  $('#rp-r').textContent = `+${fmt(rr)} /s`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');

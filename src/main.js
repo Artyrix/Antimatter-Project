@@ -39,8 +39,11 @@ Scene.init(document.getElementById('scene'), {
 });
 Scene.setView(state.view, true);
 
+// Debug : la porte spatiale entièrement construite et chargée, pour la voir sans jouer la phase III.
+let debugGate = false;
 UI.init({
   onView: (v) => changeView(v),
+  debugGate: () => { debugGate = true; changeView('porte'); },
   onExpand: () => {
     if (state.phase >= 2) {
       UI.phasePopup(2, 'Le système entier travaille pour vous. Il est temps de bâtir une porte : six anneaux géants, au-delà de Ferrum, chargés jusqu\'à ce que l\'espace cède. Elle apparaît sur la carte du système.');
@@ -65,7 +68,8 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
-    gate: Math.min(1, state.owned.gate / GATE_SEGMENTS), gatePower: 1 - Math.exp(-state.owned.cond / 25), gateOn: state.phase >= 2,
+    gate: debugGate ? 1 : Math.min(1, state.owned.gate / GATE_SEGMENTS), gatePower: debugGate ? 1 : 1 - Math.exp(-state.owned.cond / 25),
+    gateOn: debugGate || state.phase >= 2,
     moisson: state.owned['colosse-moisson'] });
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
   requestAnimationFrame(frame);
