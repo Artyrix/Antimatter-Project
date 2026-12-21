@@ -1,11 +1,14 @@
 import { state, load, save, tick, doClick, DEV, invalidate, tierOf } from './game.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
+import * as Sfx from './audio.js';
+
+Sfx.init();
 
 const offline = load();
 
 Scene.init(document.getElementById('scene'), {
-  onClick: (x, y) => UI.floatText(x, y, doClick()),
+  onClick: (x, y) => { Sfx.click(); UI.floatText(x, y, doClick()); },
 });
 Scene.setView(state.view, true);
 
@@ -33,7 +36,7 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel') });
-  if (now - lastUi > 100) { lastUi = now; UI.refresh(); UI.updateAnomaly(); }
+  if (now - lastUi > 100) { lastUi = now; UI.refresh(); UI.updateAnomaly(); Sfx.update(state.owned.laser, tierOf('laser')); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

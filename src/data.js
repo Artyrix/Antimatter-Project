@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.3.5';
+export const VERSION = '0.3.6';
 
 export const PHASES = [
   { id: 'planete', num: 'I', name: 'Planète', goal: 1e7, next: 'le système solaire', cta: 'Étendre au système solaire' },
@@ -14,7 +14,7 @@ export const MAX_PHASE = 1;
 export const BUILDINGS = [
   { id: 'laser', phase: 0, icon: '✦', color: '#ff6a5a', cost: 15, prod: 0.1,
     name: 'Lasers orbitaux', unit: 'station', units: 'stations',
-    desc: "Des stations géostationnaires tirent en continu sur des cibles d'or au sol. Le faisceau, assez intense, arrache au vide des paires électron-positron.",
+    desc: "Des stations en orbite basse tirent en continu, à la verticale, sur la surface. Le faisceau, assez intense, arrache au vide des paires électron-positron.",
     tiers: [
       ['Doublage de fréquence', 'Le faisceau passe de l\'infrarouge au vert (532 nm).'],
       ['Laser à colorant', 'Faisceau cyan (490 nm), plus énergétique.'],
@@ -24,10 +24,10 @@ export const BUILDINGS = [
     ] },
   { id: 'magneto', phase: 0, icon: '◎', color: '#9fb4ff', cost: 100, prod: 1,
     name: 'Pièges magnétiques', unit: 'piège', units: 'pièges',
-    desc: "La ceinture de radiation de la planète retient des antiprotons naturels. Des pièges supraconducteurs les capturent avant qu'ils ne s'annihilent.",
+    desc: "Le champ magnétique de la planète retient des antiprotons naturels et les guide le long de ses lignes jusqu'aux aurores. Des pièges supraconducteurs, posés sous les aurores, les capturent.",
     tiers: [
       ['Bobines supraconductrices', 'Champ de capture plus large.'],
-      ['Filets à large bande', 'Les pièges balaient toute la ceinture.'],
+      ['Filets à large bande', 'Les pièges couvrent tout l\'ovale auroral.'],
       ['Pièges de Penning orbitaux', 'Stockage sans perte en orbite.'],
       ['Refroidissement par électrons', 'Les antiprotons capturés ne s\'échappent plus.'],
       ['Ceinture artificielle', 'Un champ magnétique créé de toutes pièces.'],

@@ -4,20 +4,21 @@
 <meta charset="utf-8">
 <title>Antimatière</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="style.css?v=0.3.5">
+<link rel="stylesheet" href="style.css?v=0.3.6">
 <script type="importmap">
 { "imports": {
     "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/",
-    "./src/aurora.js": "./src/aurora.js?v=0.3.5",
-    "./src/bake.js": "./src/bake.js?v=0.3.5",
-    "./src/data.js": "./src/data.js?v=0.3.5",
-    "./src/format.js": "./src/format.js?v=0.3.5",
-    "./src/game.js": "./src/game.js?v=0.3.5",
-    "./src/main.js": "./src/main.js?v=0.3.5",
-    "./src/scene.js": "./src/scene.js?v=0.3.5",
-    "./src/shaders.js": "./src/shaders.js?v=0.3.5",
-    "./src/stations.js": "./src/stations.js?v=0.3.5",
-    "./src/ui.js": "./src/ui.js?v=0.3.5"
+    "./src/audio.js": "./src/audio.js?v=0.3.6",
+    "./src/aurora.js": "./src/aurora.js?v=0.3.6",
+    "./src/bake.js": "./src/bake.js?v=0.3.6",
+    "./src/data.js": "./src/data.js?v=0.3.6",
+    "./src/format.js": "./src/format.js?v=0.3.6",
+    "./src/game.js": "./src/game.js?v=0.3.6",
+    "./src/main.js": "./src/main.js?v=0.3.6",
+    "./src/scene.js": "./src/scene.js?v=0.3.6",
+    "./src/shaders.js": "./src/shaders.js?v=0.3.6",
+    "./src/stations.js": "./src/stations.js?v=0.3.6",
+    "./src/ui.js": "./src/ui.js?v=0.3.6"
 } }
 </script>
 </head>
@@ -30,7 +31,7 @@
       <button data-v="system"><b>II</b>Système</button>
     </nav>
     <div id="phase-chip"></div>
-    <div id="menu"><span id="version"></span><button id="reset" title="Réinitialiser la partie">Réinitialiser</button></div>
+    <div id="menu"><div id="sound"><button id="mute" title="Couper le son">Son</button><input id="vol" type="range" min="0" max="100" title="Volume"></div><span id="version"></span><button id="reset" title="Réinitialiser la partie">Réinitialiser</button></div>
   </header>
 
   <section id="hud">
@@ -65,6 +66,6 @@
 <div id="tooltip"></div>
 <div id="anomaly"><div class="ret"></div><div class="tag">Rayon cosmique · cliquer pour capturer</div></div>
 <div id="modal" hidden><div class="m-box"></div></div>
-<script type="module" src="src/main.js?v=0.3.5"></script>
+<script type="module" src="src/main.js?v=0.3.6"></script>
 </body>
 </html>

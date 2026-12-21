@@ -5,6 +5,7 @@ import {
   phaseInfo, expand, addBuff, reset, save, DEV,
 } from './game.js';
 import { duration, fmt, am } from './format.js';
+import * as Sfx from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, tab = 0, listSig = '', upSig = null;
@@ -13,11 +14,18 @@ let cb = {};
 export function init(callbacks) {
   cb = callbacks;
   $('#version').textContent = `v${VERSION}`;
+  // Réglage du son (bas par défaut, mémorisé).
+  const pr = Sfx.getPrefs();
+  $('#vol').value = Math.round(pr.vol * 100);
+  $('#mute').classList.toggle('off', pr.muted);
+  $('#vol').addEventListener('input', (e) => { Sfx.setVolume(e.target.value / 100); Sfx.setMuted(false); $('#mute').classList.remove('off'); });
+  $('#mute').addEventListener('click', () => { const m = !$('#mute').classList.contains('off'); Sfx.setMuted(m); $('#mute').classList.toggle('off', m); });
 
   $('#qty').addEventListener('click', (e) => {
     const q = e.target.dataset.q;
     if (!q) return;
     qty = Number(q);
+    Sfx.tick();
     document.querySelectorAll('#qty button').forEach((b) => b.classList.toggle('on', b === e.target));
     refresh(true);
   });
@@ -25,15 +33,19 @@ export function init(callbacks) {
     const t = e.target.closest('button');
     if (!t || t.disabled) return;
     tab = Number(t.dataset.t);
+    Sfx.tick();
     refresh(true);
   });
   $('#blist').addEventListener('click', (e) => {
     const row = e.target.closest('.bld');
-    if (row && !row.classList.contains('unknown') && buy(row.dataset.id, qty)) { refresh(true); showTip(row); }
+    if (row && !row.classList.contains('unknown') && buy(row.dataset.id, qty)) {
+      Sfx.buy(BUILDINGS.findIndex((b) => b.id === row.dataset.id));
+      refresh(true); showTip(row);
+    }
   });
   $('#upgrades').addEventListener('click', (e) => {
     const t = e.target.closest('.up');
-    if (t && buyUpgrade(t.dataset.id)) { hideTip(); refresh(true); }
+    if (t && buyUpgrade(t.dataset.id)) { Sfx.upgrade(); hideTip(); refresh(true); }
   });
   $('#views').addEventListener('click', (e) => {
     const v = e.target.closest('button')?.dataset.v;
@@ -136,6 +148,7 @@ function renderTabs() {
 
 let tipFor = null;
 function showTip(t) {
+  if (!$('#modal').hidden) return;
   tipFor = t;
   const tip = $('#tooltip');
   if (t.classList.contains('up')) {
@@ -240,6 +253,7 @@ function closeModal() {
 }
 
 function methodPopup(b) {
+  Sfx.unlock();
   const p = PHASES[b.phase];
   if (b.phase !== tab) { tab = b.phase; listSig = ''; }
   openModal(b.color, `
@@ -258,13 +272,13 @@ function methodPopup(b) {
 
 export function phasePopup(i, sub) {
   const p = PHASES[i];
-  queue.unshift(() => openModal('#b07bff', `
+  queue.unshift(() => (Sfx.unlock(true), openModal('#b07bff', `
     <div class="m-kick">Expansion</div>
     <div class="hex"><span>◈</span></div>
     <div class="m-name">${p.name}</div>
     <div class="m-sub">Phase ${p.num}</div>
     <p class="m-desc">${sub}</p>
-    <button class="cta">Continuer</button>`));
+    <button class="cta">Continuer</button>`)));
   if ($('#modal').hidden) queue.shift()();
 }
 
@@ -313,6 +327,7 @@ export function updateAnomaly() {
     el.style.left = `${area.left + 170 + Math.random() * (area.width - 340)}px`;
     el.style.top = `${area.top + 170 + Math.random() * (area.height - 330)}px`;
     el.className = 'show';
+    Sfx.anomaly();
     anomalyUntil = now + 13000;
   } else if (anomalyUntil && now >= anomalyUntil) {
     el.className = '';
@@ -327,6 +342,7 @@ function clickAnomaly(e) {
   anomalyUntil = 0;
   scheduleAnomaly();
   state.anomalies++;
+  Sfx.capture();
   if (Math.random() < 0.5 && rate() > 0) {
     addBuff('prod', 7, 45, 'Flux ×7');
     toast('<b>Rayon cosmique capturé</b><br>Gerbe de particules exploitée : production ×7 pendant 45 s.');

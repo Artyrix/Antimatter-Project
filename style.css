@@ -70,7 +70,13 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #phase-chip em { font-style: normal; color: var(--violet); margin-right: 8px; }
 #menu { display: flex; gap: 12px; align-items: center; font-size: 12px; color: var(--mute); letter-spacing: .1em; }
 #menu button { color: var(--mute); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; padding: 3px 8px; border: 1px solid rgba(255, 255, 255, .08); }
-#menu button:hover { color: var(--red); border-color: rgba(255, 107, 122, .4); }
+#menu #reset:hover { color: var(--red); border-color: rgba(255, 107, 122, .4); }
+#sound { display: flex; align-items: center; gap: 8px; }
+#mute:hover { color: var(--accent); border-color: var(--line-2); }
+#mute.off { text-decoration: line-through; opacity: .6; }
+#vol { -webkit-appearance: none; appearance: none; width: 80px; height: 2px; background: var(--line-2); cursor: pointer; }
+#vol::-moz-range-thumb { width: 8px; height: 8px; border: 0; border-radius: 0; transform: rotate(45deg); background: var(--accent); }
+#vol::-webkit-slider-thumb { -webkit-appearance: none; width: 8px; height: 8px; transform: rotate(45deg); background: var(--accent); }
 
 /* ---------- Compteur ---------- */
 #hud {
