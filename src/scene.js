@@ -599,6 +599,8 @@ const vA = new THREE.Vector3(), vB = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
 
 // vis : nombres de bâtiments possédés, pour faire évoluer la scène.
+let paused = false;
+export function setPaused(p) { paused = p; if (renderer) renderer.domElement.style.visibility = p ? 'hidden' : ''; if (labelLayer) labelLayer.style.visibility = p ? 'hidden' : ''; }
 export function update(dt, vis, extra = {}) {
   time += dt;
   // Les planètes ne parcourent leur orbite que sur la carte du système : vu depuis un astre,
@@ -786,7 +788,7 @@ export function update(dt, vis, extra = {}) {
     gate.group.visible = false; home.group.visible = false; moon.group.visible = false;
     camera.far = 200000; camera.updateProjectionMatrix();
   } else { sky.visible = true; camera.far = 20000; }
-  composer.render(dt);
+  if (!paused) composer.render(dt); // arbre de recherche ouvert : on ne dessine plus la scène
   camera.position.sub(shakeV);
 }
 

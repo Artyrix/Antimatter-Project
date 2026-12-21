@@ -106,7 +106,7 @@ export function init(callbacks) {
     e.preventDefault();
     const r = $('#rt-grid').getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
-    const z0 = treeView.z, z1 = Math.max(0.3, Math.min(1.6, z0 * Math.exp(-e.deltaY * 0.0015)));
+    const z0 = treeView.z, z1 = Math.max(0.55, Math.min(1.6, z0 * Math.exp(-e.deltaY * 0.0015)));
     treeView.x = mx - (mx - treeView.x) * (z1 / z0);
     treeView.y = my - (my - treeView.y) * (z1 / z0);
     treeView.z = z1;
@@ -360,6 +360,7 @@ function toggleTree(on) {
   t.hidden = !open;
   $('#tree-btn').classList.toggle('on', open);
   document.body.classList.toggle('tree-open', open);
+  if (cb.onTree) cb.onTree(open);
   Sfx.tick();
   hideTip();
   treeSig = ''; cardSig = '';
@@ -440,57 +441,77 @@ function applyTreeView() {
   if (treeBounds) {
     const g = $('#rt-grid'), W = g.clientWidth, H = g.clientHeight, z = treeView.z, M = 260;
     const cx = (W / 2 - treeView.x) / z, cy = (H / 2 - treeView.y) / z;
-    const nx = Math.max(treeBounds.x0 - M, Math.min(treeBounds.x1 + M, cx)), ny = Math.max(treeBounds.y0 - M, Math.min(treeBounds.y1 + M, cy));
+    // Plus petit que l'écran : toujours centré ; sinon, on reste près de ce qui est découvert.
+    const fx = (treeBounds.x1 - treeBounds.x0 + 2 * M) * z < W, fy = (treeBounds.y1 - treeBounds.y0 + 2 * M) * z < H;
+    const nx = fx ? (treeBounds.x0 + treeBounds.x1) / 2 : Math.max(treeBounds.x0 - M, Math.min(treeBounds.x1 + M, cx));
+    const ny = fy ? (treeBounds.y0 + treeBounds.y1) / 2 : Math.max(treeBounds.y0 - M, Math.min(treeBounds.y1 + M, cy));
     treeView.x = W / 2 - nx * z; treeView.y = H / 2 - ny * z;
   }
   w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
 }
 
-// Brouillard : calculé à l'écran (sans bord, à l'infini) et animé ; percé autour de ce qui est connu.
-const FOG_PX = 6; // pixels d'écran par pixel de brouillard
-let fogHoles = [], fogRaf = 0, fogT0 = 0;
-const fhash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
-const fvn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-  return (fhash(xi, yi) * (1 - u) + fhash(xi + 1, yi) * u) * (1 - v) + (fhash(xi, yi + 1) * (1 - u) + fhash(xi + 1, yi + 1) * u) * v; };
+// Brouillard : dessiné par la carte graphique, à l'écran (sans bord, à l'infini) et animé ;
+// percé autour de ce qui est connu. Demi-résolution : il est flou par nature.
+let fogHoles = [], fogRaf = 0, fogGL = null;
+const FOG_MAX = 160;
+const FOG_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes; uniform vec3 uView; uniform float uT; uniform vec3 uH[${FOG_MAX}]; uniform int uN;
+out vec4 o;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) * (1.0 / 0.5); // pixels CSS
+  vec2 w = (px - uView.xy) / uView.z;           // coordonnées du monde
+  float c = 0.;
+  for (int k = 0; k < ${FOG_MAX}; k++) { if (k >= uN) break;
+    float d = length(w - uH[k].xy) / uH[k].z; c = max(c, 1. - max(0., (d - .55) / 1.05)); }
+  vec2 p = w / 170.;
+  float q = n(p * .45 + vec2(uT * .22, -uT * .17));
+  p += (vec2(q, n(p * .45 + vec2(-uT * .19, 5.2))) - .5) * 1.6;
+  float n1 = n(p + vec2(uT * .26, -uT * .09)) * .5 + n(p * 2.03 + vec2(-uT * .38, uT * .12)) * .25 + n(p * 4.1 + vec2(uT * .5, 0.)) * .125;
+  float n2 = n(p * .6 + vec2(-uT * .12, uT * .1));
+  float v = clamp(((n1 / .875) * .65 + n2 * .35 - .5) * 1.5 + .5, 0., 1.);
+  float e = clamp(c * 1.25 - (v - .5) * .7, 0., 1.);
+  vec3 col = mix(vec3(.028, .034, .05), vec3(.13, .16, .21), v); // gris-bleu froid
+  o = vec4(col, (1. - e) * (.9 + .1 * v));
+}`;
+function fogInit(cv) {
+  const gl = cv.getContext('webgl2', { premultipliedAlpha: false, antialias: false });
+  if (!gl) return null;
+  const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec2 a; void main() { gl_Position = vec4(a, 0, 1); }'));
+  gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FOG_FS));
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(pr)); return null; }
+  gl.useProgram(pr);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const u = (k) => gl.getUniformLocation(pr, k);
+  return { gl, uRes: u('uRes'), uView: u('uView'), uT: u('uT'), uH: u('uH'), uN: u('uN') };
+}
 function fogFrame(now) {
   fogRaf = 0;
-  const tree = $('#rtree');
-  if (tree.hidden) return;
+  if ($('#rtree').hidden) return;
   fogRaf = requestAnimationFrame(fogFrame);
-  if (now - fogT0 < 33) return; // ~30 images/s suffisent
-  fogT0 = now;
   const cv = $('#rt-fog'), g0 = $('#rt-grid');
-  const NX = Math.ceil(g0.clientWidth / FOG_PX), NY = Math.ceil(g0.clientHeight / FOG_PX);
-  if (cv.width !== NX || cv.height !== NY) { cv.width = NX; cv.height = NY; }
-  if (!treeView) return;
-  const z = treeView.z, t = now / 1000;
-  const clear = new Float32Array(NX * NY);
-  for (const h of fogHoles) {
-    const cx = (treeView.x + h.x * z) / FOG_PX, cy = (treeView.y + h.y * z) / FOG_PX, R = (h.r * 1.6 * z) / FOG_PX;
-    if (cx + R < 0 || cy + R < 0 || cx - R > NX || cy - R > NY) continue;
-    for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(NY, Math.ceil(cy + R)); y++) {
-      for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(NX, Math.ceil(cx + R)); x++) {
-        const d = (Math.hypot(x - cx, y - cy) * FOG_PX) / (h.r * z);
-        const c = 1 - Math.max(0, (d - 0.55) / 1.05);
-        if (c > clear[y * NX + x]) clear[y * NX + x] = c;
-      }
-    }
-  }
-  const ctx2 = cv.getContext('2d'), img = ctx2.createImageData(NX, NY), D = img.data;
-  const sc = FOG_PX / z / 170; // le bruit est attaché au monde : il suit le déplacement
-  const ox = -treeView.x / z / 170, oy = -treeView.y / z / 170;
-  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
-    let wx = ox + x * sc, wy = oy + y * sc;
-    // volutes : le bruit est tordu par un autre bruit qui dérive, et trois couches glissent à des vitesses différentes
-    const q = fvn(wx * 0.45 + t * 0.22, wy * 0.45 - t * 0.17);
-    wx += (q - 0.5) * 1.6; wy += (fvn(wx * 0.45 - t * 0.19, wy * 0.45 + 5.2) - 0.5) * 1.6;
-    const n1 = fvn(wx + t * 0.26, wy - t * 0.09) * 0.5 + fvn(wx * 2.03 - t * 0.38, wy * 2.03 + t * 0.12) * 0.25 + fvn(wx * 4.1 + t * 0.5, wy * 4.1) * 0.125;
-    const n2 = fvn(wx * 0.6 - t * 0.12, wy * 0.6 + t * 0.1);
-    const n = Math.min(1, Math.max(0, ((n1 / 0.875) * 0.65 + n2 * 0.35 - 0.5) * 1.5 + 0.5));
-    const i = y * NX + x, edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
-    D[i * 4] = 8 + 38 * n; D[i * 4 + 1] = 7 + 20 * n; D[i * 4 + 2] = 18 + 52 * n; D[i * 4 + 3] = (1 - edge) * (0.88 + 0.12 * n) * 255;
-  }
-  ctx2.putImageData(img, 0, 0);
+  if (!fogGL) fogGL = fogInit(cv);
+  if (!fogGL || !treeView) return;
+  const W = Math.ceil(g0.clientWidth * 0.5), H = Math.ceil(g0.clientHeight * 0.5);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const { gl } = fogGL;
+  gl.viewport(0, 0, W, H);
+  gl.uniform2f(fogGL.uRes, W, H);
+  gl.uniform3f(fogGL.uView, treeView.x, treeView.y, treeView.z);
+  gl.uniform1f(fogGL.uT, now / 1000);
+  const n = Math.min(FOG_MAX, fogHoles.length), arr = new Float32Array(FOG_MAX * 3);
+  for (let k = 0; k < n; k++) { arr[k * 3] = fogHoles[k].x; arr[k * 3 + 1] = fogHoles[k].y; arr[k * 3 + 2] = fogHoles[k].r; }
+  gl.uniform3fv(fogGL.uH, arr); gl.uniform1i(fogGL.uN, n);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function startFog() { if (!fogRaf) fogRaf = requestAnimationFrame(fogFrame); }
 

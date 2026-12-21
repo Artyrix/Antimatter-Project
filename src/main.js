@@ -44,6 +44,7 @@ Scene.setView(state.view, true);
 // Debug : voir le germe à différentes tailles, l'implosion et le trou de ver ouvert, sans jouer la phase III.
 let dbgWorm = null;
 UI.init({
+  onTree: (open) => Scene.setPaused(open),
   onView: (v) => changeView(v),
   debugGate: (k) => {
     const g = [0.15, 0.55, 1, 1][k];
