@@ -1,4 +1,4 @@
-import { state, load, save, tick, doClick, DEV, invalidate } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf } from './game.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
 
@@ -17,10 +17,10 @@ UI.init({
     UI.setTab(v === 'system' ? 1 : 0);
   },
   onExpand: () => {
+    UI.phasePopup(1, 'Votre production déborde de la planète. L\'étoile, les autres planètes et la géante gazeuse Colosse sont désormais à portée.');
     state.view = 'system';
     Scene.setView('system');
     UI.setTab(1);
-    UI.banner('Système solaire', 'Toute l\'énergie de l\'étoile est désormais à portée.');
     save();
   },
 });
@@ -32,7 +32,7 @@ let lastUi = 0, lastSave = Date.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  Scene.update(dt, state.owned);
+  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel') });
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); UI.updateAnomaly(); }
   requestAnimationFrame(frame);
 }

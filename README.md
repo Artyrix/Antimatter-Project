@@ -10,12 +10,12 @@ puis à l'échelle du système solaire, de la galaxie, de l'amas… jusqu'à l'a
   `dev.give(1e9)`, `dev.all(10)`, `dev.view('system')`).
 
 ## Fichiers
-- `src/data.js` : phases, bâtiments, améliorations (tout l'équilibrage est ici).
+- `src/data.js` : phases, méthodes de production (7, chacune avec 5 paliers d'amélioration), recherche (tout l'équilibrage est ici).
 - `src/game.js` : état, économie, sauvegarde.
 - `src/scene.js` + `src/shaders.js` : rendu 3D (étoile, autres planètes, ciel, carte du système).
 - `src/bake.js` : textures de la planète d'origine (relief, biomes, nuages, lumières) et fond du ciel, calculées une fois au chargement.
-- `src/stations.js` : stations laser et usines orbitales (modèles simples), tirs laser, synchrotron.
+- `src/stations.js` : stations laser géostationnaires (faisceaux continus, couleur selon le palier), plateformes du vide, anneaux d'accélérateur.
+- `src/ui.js` : compteur, panneau de production, objectif de phase, pop-up de déblocage, anomalies.
+- `vendor/fonts` : police Rajdhani (licence OFL).
 
-Unités : l'unité interne est le microgramme d'antimatière ; l'interface affiche masse, énergie
-d'annihilation (E = 2mc²) et équivalent TNT. Mode dev : `dev.follow(objet)` pour suivre une station.
-- `src/ui.js` : compteur, magasin, objectif de phase, anomalies.
+Unité : l'AM (antimatière), affichée en nombres à virgule. Mode dev : `dev.follow(objet)` pour suivre une station.

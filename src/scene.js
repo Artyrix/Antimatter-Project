@@ -41,7 +41,7 @@ const VIEWS = {
 let renderer, scene, camera, controls, composer, el, labelLayer;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
-let dyson, harvest, grid;
+let dyson, harvest, grid, geo;
 const orbitLines = [];
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0;
 let onClickCb = () => {};
@@ -221,8 +221,10 @@ function buildOrbits() {
 }
 
 function buildFx() {
-  inst = new Installations(home.group, GLOW);
-  inst.attachSync(home.tilt);
+  geo = new THREE.Group();
+  home.tilt.add(geo);
+  inst = new Installations(home.group, geo, GLOW);
+  inst.attachRings(home.tilt);
   dyson = pointsCloud(5000, 2.2, new THREE.Color(1.6, 1.3, 0.9));
   {
     const a = dyson.geometry.attributes.position.array;
@@ -309,7 +311,7 @@ function bindPointer() {
     if (moved >= 6 || trans) return;
     const hit = pick(e.clientX, e.clientY);
     if (!hit) return;
-    if (view === 'planet') inst.strike(home.group.worldToLocal(hit.point.clone()));
+    if (view === 'planet') inst.strike(hit.point.clone());
     else pulse = 1;
     onClickCb(e.clientX, e.clientY);
   });
@@ -390,11 +392,12 @@ const vA = new THREE.Vector3(), vB = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
 
 // vis : nombres de bâtiments possédés, pour faire évoluer la scène.
-export function update(dt, vis) {
+export function update(dt, vis, extra = {}) {
   time += dt;
   placeBodies();
   for (const b of Object.values(bodies)) b.mesh.rotation.y += dt * (b.def.home ? 0.012 : 0.03);
   home.clouds.rotation.y += dt * 0.0135;
+  geo.rotation.y = home.mesh.rotation.y;
   moon.pivot.rotation.y = (time * TAU) / 320;
 
   // Caméra : transition animée, ou suivi du corps visé.
@@ -444,8 +447,8 @@ export function update(dt, vis) {
   aurora.visible = o.magneto > 0;
   aurora.material.uniforms.uAur.value = o.magneto > 0 ? 0.25 + 0.75 * (1 - Math.exp(-o.magneto / 40)) : 0;
   aurora.material.uniforms.uTime.value = time;
-  moon.mat.uniforms.uDev.value = o.lunaire > 0 ? 0.2 + 0.8 * (1 - Math.exp(-o.lunaire / 25)) : 0;
-  inst.update(dt, o, home.group.position);
+  moon.mat.uniforms.uDev.value = o.dyson > 0 ? 0.2 + 0.8 * (1 - Math.exp(-o.dyson / 25)) : 0;
+  inst.update(dt, o, { ...extra, pix: (d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight }, home.group.position);
   dyson.geometry.setDrawRange(0, Math.min(5000, o.dyson * 40));
   dyson.rotation.y += dt * 0.03;
   harvest.geometry.setDrawRange(0, Math.min(500, o.gazier * 8));

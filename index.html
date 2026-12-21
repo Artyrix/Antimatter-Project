@@ -11,42 +11,48 @@
 </head>
 <body>
 <main id="scene">
-  <header id="hud">
-    <div id="am">0 ng</div>
-    <div id="am-label">antimatière</div>
-    <div id="rate">+0 ng/s</div>
-    <div id="energy"></div>
-    <div id="buffs"></div>
+  <header id="topbar">
+    <div class="brand"><i class="logo"></i><span>Antimatière</span></div>
+    <nav id="views">
+      <button data-v="planet"><b>I</b>Planète</button>
+      <button data-v="system"><b>II</b>Système</button>
+    </nav>
+    <div id="phase-chip"></div>
+    <div id="menu"><span id="version"></span><button id="reset" title="Réinitialiser la partie">Réinitialiser</button></div>
   </header>
-  <nav id="views" hidden>
-    <button data-v="planet">Planète</button>
-    <button data-v="system">Système</button>
-  </nav>
-  <div id="goal">
-    <div id="goal-row"><span id="goal-label"></span><span id="goal-num"></span></div>
+
+  <section id="hud">
+    <div id="am-row"><span id="am">0,00</span><span class="unit">AM</span></div>
+    <div id="am-label">Antimatière</div>
+    <div id="rate"></div>
+    <div id="buffs"></div>
+  </section>
+
+  <div id="goal" class="frame">
+    <div class="f-head"><span id="goal-title">Objectif</span><span id="goal-pct"></span></div>
+    <div id="goal-label"></div>
     <div id="goal-bar"><div id="goal-fill"></div></div>
-    <button id="expand" hidden></button>
+    <div id="goal-num"></div>
+    <button id="expand" class="cta" hidden></button>
   </div>
+
   <div id="banner"></div>
   <div id="toasts"></div>
-  <footer id="menu"><span id="version"></span><button id="reset">Réinitialiser</button></footer>
 </main>
+
 <aside id="shop">
-  <section>
-    <h2>Améliorations</h2>
-    <div id="upgrades"></div>
-  </section>
-  <section class="grow">
-    <div class="shop-head">
-      <h2>Installations</h2>
-      <div id="qty"><button data-q="1" class="on">×1</button><button data-q="10">×10</button><button data-q="100">×100</button></div>
-    </div>
-    <div id="tabs"></div>
-    <div id="blist"></div>
-  </section>
+  <div class="s-title"><i></i><span>Recherche</span></div>
+  <div id="upgrades"></div>
+  <div class="s-title"><i></i><span>Production</span>
+    <div id="qty"><button data-q="1" class="on">×1</button><button data-q="10">×10</button><button data-q="100">×100</button></div>
+  </div>
+  <div id="tabs"></div>
+  <div id="blist"></div>
 </aside>
+
 <div id="tooltip"></div>
-<div id="anomaly"><div class="ret"></div><div class="tag">UHECR · cliquer pour capturer</div></div>
+<div id="anomaly"><div class="ret"></div><div class="tag">Rayon cosmique · cliquer pour capturer</div></div>
+<div id="modal" hidden><div class="m-box"></div></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

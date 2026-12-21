@@ -1,6 +1,7 @@
-// Installations orbitales visibles autour de la planète : stations laser (avec leurs tirs),
-// usines d'antihydrogène, anneau du synchrotron. Modèles volontairement simples, faits de primitives.
+// Installations orbitales visibles autour de la planète : stations laser géostationnaires
+// (faisceaux continus), plateformes d'extraction du vide, anneaux d'accélérateur. Modèles volontairement simples, faits de primitives.
 import * as THREE from 'three';
+import { LASER_COLORS } from './data.js';
 
 const TAU = Math.PI * 2;
 const Y = new THREE.Vector3(0, 1, 0);
@@ -92,68 +93,100 @@ function orbitPos(o, t, out) {
   return out.copy(o.u).multiplyScalar(Math.cos(a) * o.r).addScaledVector(o.v, Math.sin(a) * o.r);
 }
 
-const STATION_SCALE = 0.0055;
-const MAX_LASERS = 24, MAX_FACTORIES = 8;
+const STATION_SCALE = 0.0075;
+const MAX_LASERS = 24, MAX_PLATFORMS = 8;
+const GEO_R = 1.6; // orbite géostationnaire (rayons planétaires)
+const Z = new THREE.Vector3(0, 0, 1);
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+// Couleurs du faisceau : cœur très lumineux (pour le bloom) et halo diffus.
+function beamColors(hex) {
+  const c = new THREE.Color(hex);
+  return {
+    core: c.clone().multiplyScalar(2.6).add(new THREE.Color(0.35, 0.35, 0.35)),
+    halo: c.clone().multiplyScalar(0.16),
+    flash: c.clone().multiplyScalar(2.2).add(new THREE.Color(0.6, 0.6, 0.6)),
+    lens: c,
+  };
+}
 
 export class Installations {
-  constructor(parent, glowTex) {
+  // parent : groupe de la planète (pour les plateformes en orbite inclinée) ;
+  // geo : groupe qui tourne avec la surface (stations géostationnaires et leurs cibles fixes).
+  constructor(parent, geo, glowTex) {
     this.parent = parent;
+    this.geo = geo;
     this.time = 0;
     this.lasers = [];
-    this.factories = [];
+    this.platforms = [];
     this.strikes = [];
-    const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
-    this.beamGeo = beamGeo;
+    this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
     this.glowTex = glowTex;
+    this.colorTier = -1;
+    this.pix = 0.001; // taille d'un pixel à la distance de la caméra
+    this.lens = M.lens.clone();
     for (let i = 0; i < MAX_LASERS; i++) {
       const model = laserStationModel();
+      model.traverse((m) => { if (m.material === M.lens) m.material = this.lens; });
       model.scale.setScalar(STATION_SCALE);
+      // Longitudes réparties au nombre d'or : les premières stations sont bien espacées.
+      const lon = i * GOLDEN * 2;
+      const pos = new THREE.Vector3(Math.cos(lon), 0, Math.sin(lon)).multiplyScalar(GEO_R);
+      model.position.copy(pos);
+      model.quaternion.setFromUnitVectors(Z, pos.clone().negate().normalize());
       model.visible = false;
-      parent.add(model);
-      const beam = this.makeBeam(0.0011, new THREE.Color(0.6, 2.4, 3.2));
-      const halo = this.makeBeam(0.004, new THREE.Color(0.06, 0.28, 0.4));
-      const flash = this.makeFlash();
-      this.lasers.push({ model, beam, halo, flash, o: orbit(1.09, 1.2, 0.9), next: rand(0.5, 4), fireUntil: 0 });
+      geo.add(model);
+      // Cible fixe au sol, un peu décalée en latitude et en longitude.
+      const lat = (((i * 0.618034) % 1) - 0.5) * 0.85;
+      const tl = lon + rand(-0.12, 0.12);
+      const target = new THREE.Vector3(Math.cos(tl) * Math.cos(lat), Math.sin(lat), Math.sin(tl) * Math.cos(lat)).multiplyScalar(1.0005);
+      const from = pos.clone().addScaledVector(target.clone().sub(pos).normalize(), 0.012);
+      const beam = this.makeBeam(geo, 0.0012);
+      const halo = this.makeBeam(geo, 0.0045);
+      const flash = this.makeFlash(geo);
+      this.placeBeam(beam, from, target, 1);
+      this.placeBeam(halo, from, target, 1);
+      flash.position.copy(target);
+      this.lasers.push({ model, beam, halo, flash, pos, ph: rand(0, TAU) });
     }
-    for (let i = 0; i < MAX_FACTORIES; i++) {
+    for (let i = 0; i < MAX_PLATFORMS; i++) {
       const model = factoryModel();
-      model.scale.setScalar(STATION_SCALE * 2.2);
+      model.scale.setScalar(STATION_SCALE * 1.8);
       model.visible = false;
       parent.add(model);
-      this.factories.push({ model, o: orbit(1.45, 1.85, 0.5) });
+      this.platforms.push({ model, o: orbit(1.85, 2.3, 0.5) });
     }
-    // Synchrotron : anneau métallique fin, avec une ligne de faisceau à peine visible.
-    this.sync = [];
+    // Anneaux d'accélérateur en orbite basse (améliorations des accélérateurs).
+    this.rings = [];
     for (let i = 0; i < 2; i++) {
       const g = new THREE.Group();
-      g.add(new THREE.Mesh(new THREE.TorusGeometry(1.42 + i * 0.1, 0.0016, 6, 512), M.hull));
-      const glow = new THREE.Mesh(new THREE.TorusGeometry(1.42 + i * 0.1, 0.0006, 4, 512), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 0.8, 1.6) }));
-      g.add(glow);
+      g.add(new THREE.Mesh(new THREE.TorusGeometry(1.22 + i * 0.05, 0.0016, 6, 512), M.hull));
+      g.add(new THREE.Mesh(new THREE.TorusGeometry(1.22 + i * 0.05, 0.0006, 4, 512), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.6, 2.0) })));
       g.rotation.x = Math.PI / 2;
       if (i === 1) g.rotation.y = 0.45;
       g.visible = false;
-      this.sync.push(g);
+      this.rings.push(g);
     }
-    // Tirs déclenchés par les clics.
+    // Tirs manuels (clics).
     for (let i = 0; i < 6; i++) {
-      this.strikes.push({ beam: this.makeBeam(0.0013, new THREE.Color(0.6, 2.4, 3.2)), halo: this.makeBeam(0.005, new THREE.Color(0.06, 0.28, 0.4)), flash: this.makeFlash(), until: 0 });
+      this.strikes.push({ beam: this.makeBeam(geo, 0.0016), halo: this.makeBeam(geo, 0.006), flash: this.makeFlash(geo), until: 0 });
     }
     this.si = 0;
   }
 
-  attachSync(tiltGroup) { this.sync.forEach((g) => tiltGroup.add(g)); }
+  attachRings(tiltGroup) { this.rings.forEach((g) => tiltGroup.add(g)); }
 
-  makeBeam(radius, color) {
-    const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  makeBeam(parent, radius) {
+    const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.userData.radius = radius;
     m.visible = false;
-    this.parent.add(m);
+    parent.add(m);
     return m;
   }
-  makeFlash() {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1.6, 2.6, 3.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  makeFlash(parent) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     s.visible = false;
-    this.parent.add(s);
+    parent.add(s);
     return s;
   }
   placeBeam(m, from, to, k) {
@@ -161,70 +194,91 @@ export class Installations {
     const len = d.length();
     m.position.copy(from);
     m.quaternion.setFromUnitVectors(Y, d.divideScalar(len));
-    m.scale.set(m.userData.radius, len, m.userData.radius);
-    m.material.opacity = k;
+    m.scale.y = len;
+    this.widen(m);
+    m.material.opacity = k * m.userData.fade;
     m.visible = true;
   }
-
-  // Tir laser vers un point de la surface (coordonnées locales au groupe de la planète).
-  strike(local) {
-    const s = this.strikes[this.si++ % this.strikes.length];
-    const n = local.clone().normalize();
-    const side = new THREE.Vector3().crossVectors(n, Y).normalize();
-    s.from = n.clone().multiplyScalar(1.16).addScaledVector(side, rand(-0.08, 0.08));
-    s.to = n.clone().multiplyScalar(1.0005);
-    s.until = this.time + 0.22;
+  // Épaisseur minimale à l'écran (sinon le faisceau devient pointillé de loin) ;
+  // plus il est élargi, plus il est atténué pour garder la même luminosité.
+  widen(m) {
+    const r0 = m.userData.radius;
+    const r = Math.max(r0, this.pix * (r0 > 0.003 ? 2.6 : 0.7));
+    m.scale.x = m.scale.z = r;
+    m.userData.fade = Math.min(1, Math.pow(r0 / r, 0.6));
   }
 
-  update(dt, counts, worldCenter) {
+  setColor(tier) {
+    if (tier === this.colorTier) return;
+    this.colorTier = tier;
+    const c = beamColors(LASER_COLORS[Math.min(tier, LASER_COLORS.length - 1)]);
+    this.colors = c;
+    this.lens.emissive.copy(c.lens);
+    for (const L of [...this.lasers, ...this.strikes]) {
+      L.beam.material.color.copy(c.core);
+      L.halo.material.color.copy(c.halo);
+      L.flash.material.color.copy(c.flash);
+    }
+  }
+
+  // Tir manuel vers un point de la surface (coordonnées monde), depuis la station la plus proche.
+  strike(world) {
+    const s = this.strikes[this.si++ % this.strikes.length];
+    const to = this.geo.worldToLocal(world.clone()).normalize().multiplyScalar(1.0005);
+    let from = null, best = Infinity;
+    for (const L of this.lasers) {
+      if (!L.model.visible) continue;
+      const d = L.pos.distanceToSquared(to);
+      if (d < best) { best = d; from = L.pos; }
+    }
+    if (!from || best > 1.2) from = to.clone().normalize().multiplyScalar(GEO_R);
+    s.from = from.clone().addScaledVector(to.clone().sub(from).normalize(), 0.012);
+    s.to = to;
+    s.until = this.time + 0.25;
+  }
+
+  update(dt, counts, extra, worldCenter) {
     this.time += dt;
     const t = this.time;
+    this.setColor(extra.laserTier || 0);
+    if (extra.pix) this.pix = extra.pix;
     const nL = counts.laser > 0 ? Math.min(MAX_LASERS, 1 + Math.floor(counts.laser / 4)) : 0;
-    const rate = 1 + Math.log10(1 + counts.laser);
-    const tmp = new THREE.Vector3();
     this.lasers.forEach((L, i) => {
       const on = i < nL;
-      L.model.visible = on;
-      if (!on) { L.beam.visible = L.halo.visible = L.flash.visible = false; return; }
-      orbitPos(L.o, t, L.model.position);
-      L.model.lookAt(tmp.copy(worldCenter));
-      if (t >= L.next) { L.fireUntil = t + 0.2; L.next = t + rand(1.8, 5.5) / rate; }
-      const firing = t < L.fireUntil;
-      if (firing) {
-        const k = Math.sin(((L.fireUntil - t) / 0.2) * Math.PI);
-        const target = L.model.position.clone().normalize().multiplyScalar(1.0005);
-        this.placeBeam(L.beam, L.model.position, target, k);
-        this.placeBeam(L.halo, L.model.position, target, k);
-        L.flash.position.copy(target);
-        L.flash.scale.setScalar(0.035 * (0.6 + k));
-        L.flash.material.opacity = k;
-        L.flash.visible = true;
-      } else {
-        L.beam.visible = L.halo.visible = L.flash.visible = false;
-      }
+      L.model.visible = L.beam.visible = L.halo.visible = L.flash.visible = on;
+      if (!on) return;
+      // Faisceau continu, avec un léger scintillement.
+      const k = 0.85 + 0.15 * Math.sin(t * 23 + L.ph) * Math.sin(t * 7.3 + L.ph * 2);
+      this.widen(L.beam);
+      this.widen(L.halo);
+      L.beam.material.opacity = k * L.beam.userData.fade;
+      L.halo.material.opacity = k * 0.9 * L.halo.userData.fade;
+      L.flash.material.opacity = 0.8 + 0.2 * k;
+      L.flash.scale.setScalar(0.032 * (0.85 + 0.3 * k));
     });
     for (const s of this.strikes) {
       if (s.to && t < s.until) {
-        const k = Math.sin(((s.until - t) / 0.22) * Math.PI);
+        const k = Math.sin(((s.until - t) / 0.25) * Math.PI);
         this.placeBeam(s.beam, s.from, s.to, k);
         this.placeBeam(s.halo, s.from, s.to, k);
         s.flash.position.copy(s.to);
-        s.flash.scale.setScalar(0.05 * (0.5 + k));
+        s.flash.scale.setScalar(0.055 * (0.5 + k));
         s.flash.material.opacity = k;
         s.flash.visible = true;
       } else {
         s.beam.visible = s.halo.visible = s.flash.visible = false;
       }
     }
-    const nF = counts.forge > 0 ? Math.min(MAX_FACTORIES, 1 + Math.floor(counts.forge / 10)) : 0;
-    this.factories.forEach((F, i) => {
-      F.model.visible = i < nF;
+    const nP = counts.vide > 0 ? Math.min(MAX_PLATFORMS, 1 + Math.floor(counts.vide / 10)) : 0;
+    this.platforms.forEach((F, i) => {
+      F.model.visible = i < nP;
       if (!F.model.visible) return;
       orbitPos(F.o, t, F.model.position);
       F.model.lookAt(worldCenter);
       F.model.children.forEach((c) => { if (c.userData.spin) c.rotation.z += dt * 0.4; });
     });
-    this.sync[0].visible = counts.synchro >= 1;
-    this.sync[1].visible = counts.synchro >= 25;
+    const at = extra.accelTier || 0;
+    this.rings[0].visible = at >= 3;
+    this.rings[1].visible = at >= 5;
   }
 }

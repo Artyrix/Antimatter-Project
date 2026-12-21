@@ -2,8 +2,8 @@
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE } from './data.js';
 
 export const DEV = location.hash.startsWith('#dev');
-const KEY = DEV ? 'antimatiere.dev2' : 'antimatiere.save.v2';
-const OLD_KEY = 'antimatiere.save.v1';
+const KEY = DEV ? 'antimatiere.dev3' : 'antimatiere.save.v3';
+const OLD_KEYS = ['antimatiere.save.v2', 'antimatiere.save.v1'];
 const OFFLINE_CAP = 12 * 3600; // secondes
 
 export const B = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
@@ -11,9 +11,9 @@ export const U = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
 function fresh() {
   return {
-    v: 2, am: 0, total: 0, clicks: 0, clickTotal: 0, anomalies: 0,
+    v: 3, am: 0, total: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
-    ups: [], phase: 0, view: 'planet', buffs: [],
+    ups: [], seen: [], phase: 0, view: 'planet', buffs: [],
     last: Date.now(), started: Date.now(),
   };
 }
@@ -78,6 +78,9 @@ export function buy(id, q = 1) {
   return true;
 }
 
+// Nombre d'améliorations achetées pour une méthode (0 à 5).
+export const tierOf = (id) => state.ups.filter((u) => U[u] && U[u].type === 'tier' && U[u].b === id).length;
+
 export const upgradesAvailable = () =>
   UPGRADES.filter((u) => !state.ups.includes(u.id) && u.req(state)).sort((a, b) => a.cost - b.cost);
 
@@ -120,10 +123,15 @@ export function load() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { raw = null; }
   if (!raw && !DEV) {
-    // Reprise d'une partie de la v0.1 : deux bâtiments ont changé de nom.
-    try { raw = migrateV1(JSON.parse(localStorage.getItem(OLD_KEY))); } catch { raw = null; }
+    // Reprise d'une partie d'une version précédente.
+    for (const k of OLD_KEYS) {
+      try { raw = JSON.parse(localStorage.getItem(k)); } catch { raw = null; }
+      if (raw) break;
+    }
+    if (raw && raw.v === 1) raw = migrateV1(raw);
+    if (raw && raw.v === 2) raw = migrateV2(raw);
   }
-  if (!raw || raw.v !== 2) return null;
+  if (!raw || raw.v !== 3) return null;
   const f = fresh();
   Object.assign(state, f, raw, { owned: { ...f.owned, ...raw.owned } });
   invalidate();
@@ -140,6 +148,24 @@ function migrateV1(old) {
   for (const [k, n] of Object.entries(old.owned || {})) owned[ren[k] || k] = n;
   const ups = (old.ups || []).map((id) => id.replace(/^collecteur-/, 'laser-').replace(/^piege-/, 'magneto-'));
   return { ...old, v: 2, owned, ups };
+}
+
+// v0.3 : moins de méthodes. Le synchrotron devient l'extraction du vide ;
+// les usines et stations lunaires disparaissent et leur coût est remboursé.
+function migrateV2(old) {
+  const owned = { ...old.owned };
+  let refund = 0;
+  const gone = { forge: 130000, lunaire: 1.4e6 };
+  for (const [id, base] of Object.entries(gone)) {
+    const n = owned[id] || 0;
+    refund += base * (Math.pow(1.15, n) - 1) / 0.15;
+    delete owned[id];
+  }
+  owned.vide = owned.synchro || 0;
+  delete owned.synchro;
+  const ups = (old.ups || []).map((id) => id.replace(/^synchro-/, 'vide-'))
+    .filter((id) => !/^(forge|lunaire|syn)-/.test(id));
+  return { ...old, v: 3, owned, ups, am: (old.am || 0) + refund, seen: [] };
 }
 
 export function reset() {

@@ -1,10 +1,10 @@
-// Interface : compteur, magasin, objectif de phase, anomalies, messages.
+// Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
 import { BUILDINGS, PHASES, VERSION } from './data.js';
 import {
-  state, B, U, rate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade,
+  state, B, U, rate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade, tierOf,
   phaseInfo, expand, addBuff, reset, save, DEV,
 } from './game.js';
-import { duration, mass, energy, tnt } from './format.js';
+import { duration, fmt, am } from './format.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, tab = 0, listSig = '', upSig = null;
@@ -36,8 +36,8 @@ export function init(callbacks) {
     if (t && buyUpgrade(t.dataset.id)) { hideTip(); refresh(true); }
   });
   $('#views').addEventListener('click', (e) => {
-    const v = e.target.dataset.v;
-    if (v && !e.target.disabled) cb.onView(v);
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) cb.onView(v);
   });
   $('#expand').addEventListener('click', () => {
     if (expand()) { cb.onExpand(); refresh(true); }
@@ -46,8 +46,10 @@ export function init(callbacks) {
     if (confirm('Effacer complètement la partie ?')) { reset(); location.reload(); }
   });
   $('#anomaly').addEventListener('click', clickAnomaly);
+  $('#modal').addEventListener('click', (e) => { if (e.target.closest('.cta')) closeModal(); });
+  window.addEventListener('keydown', (e) => { if (!$('#modal').hidden && (e.key === 'Enter' || e.key === 'Escape')) closeModal(); });
 
-  // Infobulles sur le magasin.
+  // Infobulles sur le panneau.
   for (const zone of ['#blist', '#upgrades']) {
     $(zone).addEventListener('mouseover', (e) => {
       const t = e.target.closest('[data-id]');
@@ -55,22 +57,31 @@ export function init(callbacks) {
     });
     $(zone).addEventListener('mouseleave', hideTip);
   }
+  // Une partie reprise ne rejoue pas les pop-up des méthodes déjà en service.
+  for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !state.seen.includes(b.id)) state.seen.push(b.id);
   scheduleAnomaly(true);
   refresh(true);
 }
 
-// ---------- Magasin ----------
+// ---------- Méthodes de production ----------
+
+// Une méthode est révélée quand on approche de son prix (ou si c'est la première de sa phase).
+function revealed(b) {
+  if (b.phase > state.phase) return false;
+  const first = BUILDINGS.find((x) => x.phase === b.phase) === b;
+  return first || state.owned[b.id] > 0 || state.total >= b.cost * 0.4;
+}
 
 function visibleBuildings() {
-  const list = BUILDINGS.filter((b) => b.phase === tab && b.phase <= state.phase);
   const out = [];
-  for (const b of list) {
-    const seen = state.owned[b.id] > 0 || state.total >= b.cost * 0.4 || b === list[0];
-    if (seen) out.push({ b, known: true });
+  for (const b of BUILDINGS.filter((x) => x.phase === tab && x.phase <= state.phase)) {
+    if (revealed(b)) out.push({ b, known: true });
     else { out.push({ b, known: false }); break; }
   }
   return out;
 }
+
+const pips = (n) => `<span class="pips">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 
 function renderList() {
   const vis = visibleBuildings();
@@ -79,18 +90,26 @@ function renderList() {
     listSig = sig;
     $('#blist').innerHTML = vis.map(({ b, known }) => known
       ? `<div class="bld" data-id="${b.id}" style="--c:${b.color}">
-           <div class="ico">${b.icon}</div>
-           <div class="info"><div class="name">${b.name}</div><div class="cost"><span></span></div></div>
+           <div class="hex"><span>${b.icon}</span></div>
+           <div class="info">
+             <div class="name">${b.name}</div>
+             <div class="sub"></div>
+             <div class="cost"></div>
+           </div>
            <div class="count"></div>
          </div>`
-      : `<div class="bld unknown"><div class="ico">?</div><div class="info"><div class="name">???</div>
-           <div class="cost"><span>${mass(b.cost)}</span></div></div><div class="count"></div></div>`).join('');
+      : `<div class="bld unknown"><div class="hex"><span>?</span></div><div class="info"><div class="name">Méthode inconnue</div>
+           <div class="sub">Recherche en cours</div><div class="cost">${am(b.cost)}</div></div><div class="count"></div></div>`).join('');
   }
   for (const row of document.querySelectorAll('#blist .bld[data-id]')) {
     const b = B[row.dataset.id];
     const c = costOf(b, qty);
-    row.querySelector('.cost span').textContent = mass(c);
-    row.querySelector('.count').textContent = state.owned[b.id] || '';
+    const n = state.owned[b.id];
+    row.querySelector('.cost').textContent = am(c);
+    row.querySelector('.count').textContent = n || '';
+    const sub = `${pips(tierOf(b.id))}<span>${n ? `${fmt(prodEach(b.id) * n)} AM/s` : 'Hors service'}</span>`;
+    const s = row.querySelector('.sub');
+    if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
     row.classList.toggle('poor', state.am < c);
   }
 }
@@ -102,14 +121,14 @@ function renderUpgrades() {
     upSig = sig;
     $('#upgrades').innerHTML = ups.length
       ? ups.map((u) => `<div class="up" data-id="${u.id}" style="--c:${u.color}">${u.icon}${u.badge ? `<i>${u.badge}</i>` : ''}</div>`).join('')
-      : '<div class="none">Aucune amélioration disponible</div>';
+      : '<div class="none">Aucune recherche disponible</div>';
   }
   for (const t of document.querySelectorAll('#upgrades .up')) t.classList.toggle('poor', state.am < U[t.dataset.id].cost);
 }
 
 function renderTabs() {
   const html = PHASES.map((p, i) => `<button data-t="${i}" class="${i === tab ? 'on' : ''}" ${i > state.phase ? 'disabled' : ''}>
-    ${i > state.phase ? '🔒 ' : ''}${p.name}</button>`).join('');
+    <b>${p.num}</b>${i > state.phase ? 'Verrouillé' : p.name}</button>`).join('');
   if ($('#tabs').dataset.sig !== html) { $('#tabs').innerHTML = html; $('#tabs').dataset.sig = html; }
 }
 
@@ -121,14 +140,19 @@ function showTip(t) {
   const tip = $('#tooltip');
   if (t.classList.contains('up')) {
     const u = U[t.dataset.id];
-    tip.innerHTML = `<div class="tt-head"><b>${u.name}</b><span class="${state.am < u.cost ? 'red' : ''}">${mass(u.cost)}</span></div>
+    tip.style.setProperty('--c', u.color);
+    tip.innerHTML = `<div class="tt-kick">${u.group}${u.badge ? ` · palier ${u.badge}` : ''}</div>
+      <div class="tt-head"><b>${u.name}</b><span class="${state.am < u.cost ? 'red' : ''}">${am(u.cost)}</span></div>
       <div class="tt-desc">${u.desc}</div>`;
   } else {
     const b = B[t.dataset.id];
     const n = state.owned[b.id], each = prodEach(b.id), tot = each * n, r = rate();
-    tip.innerHTML = `<div class="tt-head"><b>${b.name}</b><span class="${state.am < costOf(b, qty) ? 'red' : ''}">${mass(costOf(b, qty))}</span></div>
+    tip.style.setProperty('--c', b.color);
+    tip.innerHTML = `<div class="tt-kick">Méthode de production · palier ${tierOf(b.id)}/5</div>
+      <div class="tt-head"><b>${b.name}</b><span class="${state.am < costOf(b, qty) ? 'red' : ''}">${am(costOf(b, qty))}</span></div>
       <div class="tt-desc">${b.desc}</div>
-      <div class="tt-stats">Unité : <b>${mass(each)}/s</b>${n ? `<br>${n} en service : <b>${mass(tot)}/s</b> (${r ? Math.round((tot / r) * 100) : 0} % du total)` : ''}</div>`;
+      <div class="tt-stats"><span>Par ${b.unit} : <b>${fmt(each)} AM/s</b></span>
+      ${n ? `<span>${n} ${n > 1 ? b.units : b.unit} : <b>${fmt(tot)} AM/s</b> · ${r ? Math.round((tot / r) * 100) : 0} % du total</span>` : ''}</div>`;
   }
   tip.style.display = 'block';
   const r = t.getBoundingClientRect();
@@ -142,26 +166,30 @@ function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
 // ---------- Compteur et objectif ----------
 
 function renderHud() {
-  $('#am').textContent = mass(state.am, true);
-  $('#rate').textContent = `+${mass(rate())}/s`;
-  $('#energy').textContent = `${energy(state.am)} · ${tnt(state.am)} TNT`;
+  $('#am').textContent = fmt(state.am, true);
+  const r = rate();
+  $('#rate').innerHTML = `<span class="tri">▲</span>${fmt(r)} <span class="per">AM/s</span>`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
 
   const p = phaseInfo();
+  $('#phase-chip').innerHTML = `<em>Phase ${p.num}</em><b>${p.name}</b>`;
   const goal = $('#goal');
+  $('#goal-pct').textContent = `${(p.progress * 100).toFixed(1).replace('.', ',')} %`;
   if (p.ready && p.lastPlayable) {
-    goal.className = 'done';
+    goal.className = 'frame done';
+    $('#goal-title').textContent = 'Objectif atteint';
     $('#goal-label').textContent = `Assez d'antimatière pour ${p.next}. La suite arrive dans la prochaine version.`;
     $('#goal-fill').style.width = '100%';
     $('#goal-num').textContent = '';
     $('#expand').hidden = true;
   } else {
-    goal.className = p.ready ? 'ready' : '';
-    $('#goal-label').textContent = p.ready ? `Seuil atteint : ${p.next} est à portée` : `Objectif · ${p.next}`;
+    goal.className = `frame${p.ready ? ' ready' : ''}`;
+    $('#goal-title').textContent = 'Objectif de phase';
+    $('#goal-label').textContent = p.ready ? `${cap(p.next)} est à portée` : `Atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
-    $('#goal-num').textContent = `${mass(Math.min(state.total, p.goal))} / ${mass(p.goal)} produits`;
+    $('#goal-num').textContent = `${am(Math.min(state.total, p.goal))} produits sur ${am(p.goal)}`;
     $('#expand').hidden = !p.ready;
     $('#expand').textContent = p.cta;
   }
@@ -170,26 +198,82 @@ function renderHud() {
     b.hidden = i > state.phase;
     b.classList.toggle('on', b.dataset.v === state.view);
   });
-  $('#views').hidden = state.phase < 1;
 }
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
-export function refresh(full = false) {
+export function refresh() {
   renderHud();
   renderUpgrades();
   renderTabs();
   renderList();
+  checkUnlocks();
   if (tipFor && document.body.contains(tipFor)) showTip(tipFor);
   else if (tipFor) hideTip();
 }
 
 export function setTab(t) { tab = t; refresh(true); }
 
+// ---------- Pop-up ----------
+
+const queue = [];
+function checkUnlocks() {
+  for (const b of BUILDINGS) {
+    if (!state.seen.includes(b.id) && revealed(b)) {
+      state.seen.push(b.id);
+      queue.push(() => methodPopup(b));
+    }
+  }
+  if ($('#modal').hidden && queue.length) queue.shift()();
+}
+
+function openModal(color, html) {
+  const box = $('#modal .m-box');
+  box.style.setProperty('--c', color);
+  box.innerHTML = html;
+  $('#modal').hidden = false;
+  hideTip();
+}
+function closeModal() {
+  $('#modal').hidden = true;
+  save();
+  if (queue.length) setTimeout(() => queue.length && $('#modal').hidden && queue.shift()(), 250);
+}
+
+function methodPopup(b) {
+  const p = PHASES[b.phase];
+  if (b.phase !== tab) { tab = b.phase; listSig = ''; }
+  openModal(b.color, `
+    <div class="m-kick">Nouvelle méthode de production</div>
+    <div class="hex"><span>${b.icon}</span></div>
+    <div class="m-name">${b.name}</div>
+    <div class="m-sub">Phase ${p.num} · ${p.name}</div>
+    <p class="m-desc">${b.desc}</p>
+    <div class="m-stats">
+      <div><label>Par ${b.unit}</label><b>${fmt(b.prod)} AM/s</b></div>
+      <div><label>Coût</label><b>${am(costOf(b, 1))}</b></div>
+      <div><label>Améliorations</label><b>5 paliers</b></div>
+    </div>
+    <button class="cta">Lancer la production</button>`);
+}
+
+export function phasePopup(i, sub) {
+  const p = PHASES[i];
+  queue.unshift(() => openModal('#b07bff', `
+    <div class="m-kick">Expansion</div>
+    <div class="hex"><span>◈</span></div>
+    <div class="m-name">${p.name}</div>
+    <div class="m-sub">Phase ${p.num}</div>
+    <p class="m-desc">${sub}</p>
+    <button class="cta">Continuer</button>`));
+  if ($('#modal').hidden) queue.shift()();
+}
+
 // ---------- Effets ----------
 
 export function floatText(x, y, g) {
   const f = document.createElement('div');
   f.className = 'float';
-  f.textContent = `+${mass(g)}`;
+  f.textContent = `+${am(g)}`;
   f.style.left = `${x + (Math.random() - 0.5) * 30}px`;
   f.style.top = `${y - 10}px`;
   document.body.appendChild(f);
@@ -226,8 +310,8 @@ export function updateAnomaly() {
   const now = Date.now();
   if (!anomalyUntil && now >= anomalyAt) {
     const area = $('#scene').getBoundingClientRect();
-    el.style.left = `${area.left + 90 + Math.random() * (area.width - 180)}px`;
-    el.style.top = `${area.top + 120 + Math.random() * (area.height - 260)}px`;
+    el.style.left = `${area.left + 170 + Math.random() * (area.width - 340)}px`;
+    el.style.top = `${area.top + 170 + Math.random() * (area.height - 330)}px`;
     el.className = 'show';
     anomalyUntil = now + 13000;
   } else if (anomalyUntil && now >= anomalyUntil) {
@@ -249,7 +333,7 @@ function clickAnomaly(e) {
   } else {
     const g = Math.max(13, Math.min(state.am * 0.15, rate() * 900) + 13);
     state.am += g; state.total += g;
-    toast(`<b>Antinoyau capturé</b><br>+${mass(g)} récupérés dans la gerbe.`);
+    toast(`<b>Antinoyau capturé</b><br>+${am(g)} récupérés dans la gerbe.`);
     floatText(e.clientX, e.clientY, g);
   }
   save();
@@ -257,7 +341,7 @@ function clickAnomaly(e) {
 
 export function offlineReport(r) {
   if (r && r.secs > 60 && r.gain > 0) {
-    toast(`<b>Pendant votre absence (${duration(r.secs)})</b><br>+${mass(r.gain)} d'antimatière produits.`, 9);
+    toast(`<b>Pendant votre absence</b><br>${duration(r.secs)} de production : +${am(r.gain)}.`, 9);
   }
 }
 export { clickValue };
