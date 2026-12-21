@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.37.4';
+export const VERSION = '0.38.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -331,7 +331,7 @@ export const TECHS = [
   { id: 't-col', lane: 2, col: 3, off: -0.2, cost: 3000, req: ['t-qed', 't-orb'], unlock: 'collune', icon: '◍', color: '#e6d7a8',
     name: 'Collisionneur lunaire', desc: "Un anneau autour de la Lune, sans atmosphère et sans séismes : des collisions bien plus propres." },
   { id: 'a-synchro', lane: 2, cost: 2000, req: ['a-select'], effect: 'autosync', icon: '⟳', color: '#b48cff',
-    name: 'Synchroniseur de paquets', desc: "Les paquets se croisent seuls au bon moment : les accélérateurs gardent ×1,5 en continu (le clic parfait donne ×2)." },
+    name: 'Synchroniseur de paquets', desc: "L'anneau fait ses collisions seul, jusqu'à un combo ×6 (production ×1,6). Au-delà, à vous de cliquer : le faisceau redescend doucement à la vitesse de l'automate." },
   { id: 'v-ions', lane: 2, cost: 5000, req: ['t-col'], effect: 'ions', icon: 'Pb', color: '#ffe08c',
     name: 'Sources d\'ions lourds', desc: "L'extraction du vide apprend à produire des noyaux lourds : de nouvelles recettes, bien plus rentables." },
   { id: 'p-cpt', lane: 2, col: 4, off: 0.2, cost: 15000, req: ['t-col', 'th-dirac'], effect: { global: 1.25 }, icon: 'Σ', color: '#ffffff',
@@ -367,7 +367,7 @@ export const TECHS = [
   { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
   { id: 'au-fin', lane: 4, cost: 7000, req: ['l-auto'], effect: 'autoplus_b', icon: '⚙', color: '#6fe8ff',
-    name: 'Asservissements fins', desc: "Les automatismes des modules de Berceau et de la Lune font presque aussi bien qu'à la main : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur ×1,75." },
+    name: 'Asservissements fins', desc: "Les automatismes des modules de Berceau et de la Lune font presque aussi bien qu'à la main : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur jusqu'au combo ×12." },
   { id: 'l-regul', lane: 4, cost: 5000, req: ['l-rego'], effect: 'catslots', icon: '▣', color: '#cfd6e6',
     name: 'Soutes élargies', desc: "Des cargos plus grands : la catapulte gagne deux soutes à remplir." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',

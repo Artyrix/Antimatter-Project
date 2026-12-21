@@ -47,9 +47,25 @@ export const coilQ = (s, i) => Math.exp(-(((s.coils[i] - 0.5) / 0.12) ** 2));
 export const coilCenter = (s) => (coilQ(s, 0) + coilQ(s, 1) + coilQ(s, 2)) / 3;
 export const coilMult = (s) => 0.5 + 0.6 * coilCenter(s);
 // ---------- Accélérateurs : les paquets qui se croisent ----------
-export const PACK_W = 0.5; // vitesse angulaire des paquets (rad/s) : un croisement toutes les π/W s
-export const PACK_T = Math.PI / PACK_W, PACK_WIN = 0.4, PACK_BOOST = 10, PACK_LOCK = 2.5;
-export const packPhase = (s) => { const t = s.playTime || 0; const k = Math.round(t / PACK_T); return t - k * PACK_T; }; // écart au croisement (s)
+// Deux paquets partent en sens contraires, symétriques autour d'un point de collision tiré au hasard (z).
+// phi = distance angulaire de chaque paquet à ce point. Cliquer quand ils y entrent (|phi| ≤ ACC_ZW) : collision,
+// le combo monte, le faisceau accélère, un nouveau point est tiré. Sinon ils font le tour et reviennent au même point.
+// Chaque passage manqué ou clic à côté est un raté ; au 3e raté d'affilée le faisceau est perdu (combo à zéro).
+export const ACC_W0 = 1.1, ACC_ZW = 0.2, ACC_MISS = 3, ACC_MAX = 40;
+export const accW = (s) => ACC_W0 * (1 + 0.06 * s.acc.combo);
+export const accMult = (s) => 1 + 0.1 * s.acc.combo;
+export const accCap = (plus) => (plus ? 12 : 6); // vitesse que l'automate sait tenir
+const wrapA = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
+// ex : secondes écoulées depuis le dernier pas de l'économie (pour un dessin et un clic fluides entre deux pas).
+export const accPhi = (s, ex = 0) => wrapA(s.acc.phi0 - accW(s) * ((s.playTime || 0) + ex - s.acc.pt0));
+function accCount(s) { const el = accW(s) * ((s.playTime || 0) - s.acc.pt0) - s.acc.phi0, T = Math.PI * 2; return [el < 0 ? 0 : Math.floor(el / T) + 1, el - ACC_ZW < 0 ? 0 : Math.floor((el - ACC_ZW) / T) + 1]; }
+function accAnchor(s, phi) { s.acc.phi0 = phi; s.acc.pt0 = s.playTime || 0; [s.acc.cx, s.acc.ex] = accCount(s); }
+export function accLaunch(s) { const a = s.acc; a.combo = 0; a.miss = 0; a.z = Math.random() * Math.PI * 2; a.rec = s.recipe.accel; accAnchor(s, 1.8 + Math.random() * 1.1); }
+function accSuccess(s) {
+  const a = s.acc; a.lz = a.z; a.n = (a.n || 0) + 1; a.combo = Math.min(ACC_MAX, a.combo + 1); a.best = Math.max(a.best || 0, a.combo); a.miss = 0;
+  a.z = (a.z + 1.2 + Math.random() * 3.9) % (Math.PI * 2); accAnchor(s, 1.8 + Math.random() * 1.1);
+}
+function accFail(s) { const a = s.acc; a.miss++; a.fails = (a.fails || 0) + 1; if (a.miss >= ACC_MISS) { const p = accPhi(s); a.combo = 0; a.miss = 0; a.lost = (a.lost || 0) + 1; accAnchor(s, p); return 'lost'; } return 'miss'; }
 // ---------- Catapulte : les soutes des cargos ----------
 export const CARGO = {
   reg: { name: 'Régolithe', icon: '▲', c: '#cfd6e6', desc: 'La cargaison habituelle : de l\'antimatière pour Berceau.' },
@@ -109,7 +125,7 @@ export function placeStage(s, i) {
 export function freshSystems() {
   return {
     part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
-    lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], accBoost: 0, accLock: 0, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
+    lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], acc: { z: 0, phi0: 2.4, pt0: 0, combo: 0, miss: 0, best: 0, cx: 0, ex: 0, n: 0, lz: 0, rec: '' }, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
     yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0, mine: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [], survey: {}, worlds: {},
   };
@@ -118,6 +134,7 @@ export function sanitizeSystems(s) {
   const f = freshSystems();
   for (const k of Object.keys(f)) if (s[k] === undefined || s[k] === null || typeof s[k] !== typeof f[k]) s[k] = f[k];
   s.part = { ...f.part, ...s.part }; s.recipe = { ...f.recipe, ...s.recipe }; s.cargo = { ...f.cargo, ...s.cargo }; s.crew = { ...f.crew, ...s.crew };
+  s.acc = { ...f.acc, ...s.acc }; delete s.accBoost; delete s.accLock; delete s.autoSync;
   if (!Array.isArray(s.coils) || s.coils.length !== 3) s.coils = f.coils.slice();
   if (!Array.isArray(s.coilV) || s.coilV.length !== 3) s.coilV = f.coilV.slice();
   s.yard = { ...f.yard, ...s.yard, hangar: { ...f.yard.hangar, ...(s.yard.hangar || {}) } };
@@ -131,7 +148,7 @@ export function sanitizeSystems(s) {
 // ---------- Multiplicateurs (lus par compute()) ----------
 export const recipeOf = (s, b) => RECIPES[b].find((r) => r.id === s.recipe[b]) || RECIPES[b][0];
 export function sysMult(s, id) {
-  if (id === 'accel') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.accel) * (s.accBoost > 0 ? 2 : s.autoSync ? s.autoSync : 1) * (1 + 0.1 * s.cargo.he3); }
+  if (id === 'accel') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.accel) * accMult(s) * (1 + 0.1 * s.cargo.he3); }
   if (id === 'collune') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.collune) * campMult(s); }
   if (id === 'laser') return laserMult(s);
   if (id === 'magneto') return coilMult(s);
@@ -198,10 +215,21 @@ export function tickSystems(s, dt, ctx) {
     if (s.coils[i] <= 0 || s.coils[i] >= 1) s.coilV[i] = -s.coilV[i];
     if (auto.coil) s.coils[i] += (0.5 - s.coils[i]) * Math.min(1, dt * (auto.plusB ? 0.12 : 0.04));
   }
-  // Accélérateurs : le bonus du croisement s'éteint ; le synchroniseur donne ×1,5 en continu.
-  if (s.accBoost > 0) { s.accBoost = Math.max(0, s.accBoost - dt); if (!s.accBoost) changed = true; }
-  if (s.accLock > 0) s.accLock = Math.max(0, s.accLock - dt);
-  { const v = auto.sync ? (auto.plusB ? 1.75 : 1.5) : 0; if (v !== (s.autoSync || 0)) { s.autoSync = v; changed = true; } }
+  // Accélérateurs : passages au point de collision. L'automate clique au centre tant que le faisceau ne dépasse pas
+  // sa vitesse ; au-delà, il laisse filer et le combo redescend d'un cran à chaque passage, sans raté.
+  s.acc.tw = Date.now();
+  if ((s.owned.accel || 0) > 0) {
+    const a = s.acc, cap = accCap(auto.plusB), c0 = a.combo;
+    if (a.rec !== s.recipe.accel) accLaunch(s);
+    const [cx, ex] = accCount(s);
+    if (auto.sync && cx > a.cx && a.combo < cap) accSuccess(s);
+    else if (ex > a.ex) {
+      const n = ex - a.ex; a.cx = cx; a.ex = ex;
+      if (auto.sync) { if (a.combo > cap) { const p = accPhi(s); a.combo = Math.max(cap, a.combo - n); accAnchor(s, p); } }
+      else for (let i = 0; i < n && a.combo + a.miss > 0; i++) accFail(s);
+    } else a.cx = cx;
+    if (a.combo !== c0) changed = true;
+  }
   // Collisionneur : la campagne s'allonge tant qu'on garde la même recette.
   if (s.campRec !== s.recipe.collune) { s.campRec = s.recipe.collune; s.camp = 0; }
   if ((s.owned.collune || 0) > 0) s.camp = (s.camp || 0) + dt;
@@ -227,11 +255,10 @@ export function tickSystems(s, dt, ctx) {
 }
 
 // ---------- Actions ----------
-// Clic « Collision » : réussi près d'un croisement (bonus ×2 pendant 10 s), sinon le faisceau se bloque un instant.
-export function hitPackets(s) {
-  if (s.accLock > 0) return 'lock';
-  if (Math.abs(packPhase(s)) <= PACK_WIN) { s.accBoost = PACK_BOOST; return 'hit'; }
-  s.accLock = PACK_LOCK; return 'miss';
+// Clic « Collision » : réussi si les paquets sont dans la zone (ex = temps écoulé depuis le dernier pas).
+export function hitPackets(s, ex = 0) {
+  if (Math.abs(accPhi(s, ex)) <= ACC_ZW) { accSuccess(s); return 'hit'; }
+  return accFail(s);
 }
 export function setCoil(s, i, v) { s.coils[i] = Math.max(0, Math.min(1, v)); s.coilV[i] = (Math.random() < 0.5 ? -1 : 1) * (0.002 + Math.random() * 0.003); }
 export function setCargo(s, k, d, slots) {
