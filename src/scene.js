@@ -327,32 +327,45 @@ function bindPointer() {
   const cv = renderer.domElement;
   let down = null;
   cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+  // Un clic sur l'astre suivi produit de l'antimatière ; un clic sur un autre astre y emmène la caméra.
   cv.addEventListener('pointerup', (e) => {
     if (!down) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved >= 6 || trans) return;
-    const hit = pick(e.clientX, e.clientY);
-    if (!hit) return;
-    if (hit.object === home.mesh) inst.strike(hit.point.clone());
+    const t = target(e.clientX, e.clientY);
+    if (!t) return;
+    if (t.go) { onViewCb(t.go); return; }
+    if (t.hit.object === home.mesh) inst.strike(t.hit.point.clone());
     else if (view === 'system') pulse = 1;
     onClickCb(e.clientX, e.clientY);
-  });
-  // Double-clic sur la Lune : orbite autour d'elle ; sur la planète : retour.
-  cv.addEventListener('dblclick', (e) => {
-    if (trans || view === 'system') return;
-    const hit = pick(e.clientX, e.clientY);
-    if (!hit) return;
-    if (hit.object === moon.mesh && view !== 'moon') onViewCb('moon');
-    else if (hit.object === home.mesh && view !== 'planet') onViewCb('planet');
   });
   let last = 0;
   cv.addEventListener('pointermove', (e) => {
     const now = performance.now();
     if (now - last < 50 || e.buttons) return;
     last = now;
-    cv.style.cursor = pick(e.clientX, e.clientY) ? 'crosshair' : 'grab';
+    const t = trans ? null : target(e.clientX, e.clientY);
+    cv.style.cursor = !t ? 'grab' : t.go ? 'pointer' : 'crosshair';
   });
+}
+
+// Que vise le pointeur ? { hit } : l'astre suivi (production) ; { go } : un autre astre (déplacement).
+function target(x, y) {
+  if (view === 'system') {
+    // Le repère de Berceau mène à la planète.
+    const r = renderer.domElement.getBoundingClientRect();
+    const p = home.group.position.clone().project(camera);
+    const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
+    if (p.z < 1 && Math.hypot(x - sx, y - sy) < 26) return { go: 'planet' };
+    const hit = pick(x, y);
+    return hit ? { hit } : null;
+  }
+  const hit = pick(x, y);
+  if (!hit) return null;
+  const mine = view === 'moon' ? moon.mesh : home.mesh;
+  if (hit.object !== mine) return { go: hit.object === moon.mesh ? 'moon' : 'planet' };
+  return { hit };
 }
 
 function pick(x, y) {
@@ -495,9 +508,15 @@ export function update(dt, vis, extra = {}) {
   // Lumières de la base de recherche lunaire.
   moon.mat.uniforms.uDev.value = o.labo > 0 ? 0.12 + 0.4 * (1 - Math.exp(-o.labo / 40)) : 0;
   asteroids.update(dt, o, view !== 'system' && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
-  const pix = (d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight;
+  // Taille d'un pixel à la distance de chaque astre : les tracés gardent une épaisseur minimale à l'écran,
+  // mesurée là où ils sont (sinon, vus depuis la carte du système, ils deviennent énormes).
+  const pixAt = (dist) => (dist * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight;
+  const local = viewBlend < 0.98;
+  const pix = pixAt(camera.position.distanceTo(home.group.position));
   inst.update(dt, o, { ...extra, pix }, home.group.position);
-  lunar.update(dt, o, extra.tiers || {}, pix, camera.position);
+  lunar.update(dt, o, extra.tiers || {}, pixAt(camera.position.distanceTo(moon.group.getWorldPosition(vB))), camera.position);
+  // Sur la carte du système, les installations locales disparaissent : la planète n'est qu'un repère.
+  geo.visible = moon.group.visible = local;
   dyson.geometry.setDrawRange(0, Math.min(5000, o.dyson * 40));
   dyson.rotation.y += dt * 0.03;
   harvest.geometry.setDrawRange(0, Math.min(500, o.gazier * 8));

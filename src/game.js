@@ -1,5 +1,5 @@
 // État de la partie, économie et sauvegarde.
-import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, TECHS } from './data.js';
+import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, TECHS, OLD_UPS } from './data.js';
 
 export const DEV = location.hash.startsWith('#dev');
 const KEY = DEV ? 'antimatiere.dev3' : 'antimatiere.save.v3';
@@ -41,6 +41,8 @@ function compute() {
     if (e.mult) bm[e.mult] *= e.x;
     if (e.global) global *= e.global;
     if (e.clickpct) clickPct += e.clickpct;
+    if (e.click) clickMult *= e.click;
+    if (e.syn) bm[e.syn] *= 1 + e.pct * state.owned[e.per];
   }
   const each = {};
   let base = 0, rp = 0;
@@ -95,8 +97,11 @@ export function buy(id, q = 1) {
 // Nombre d'améliorations achetées pour une méthode (0 à 5).
 export const tierOf = (id) => state.ups.filter((u) => U[u] && U[u].type === 'tier' && U[u].b === id).length;
 
-export const upgradesAvailable = () =>
-  UPGRADES.filter((u) => !state.ups.includes(u.id) && u.req(state)).sort((a, b) => a.cost - b.cost);
+// Prochain palier d'une méthode : { u, ready } ou null si les 5 sont acquis.
+export function nextTier(id) {
+  const u = UPGRADES.find((x) => x.b === id && !state.ups.includes(x.id));
+  return u ? { u, ready: u.req(state) } : null;
+}
 
 export function buyUpgrade(id) {
   const u = U[id];
@@ -168,7 +173,12 @@ export function load() {
   if (!raw || raw.v !== 3) return null;
   const f = fresh();
   Object.assign(state, f, raw, { owned: { ...f.owned, ...raw.owned } });
+  // Anciennes améliorations remplacées par des technologies.
+  for (const [old, t] of Object.entries(OLD_UPS)) if (state.ups.includes(old) && !state.techs.includes(t)) state.techs.push(t);
+  state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
+  const addReq = (id) => T[id].req.forEach((r) => { if (!state.techs.includes(r)) { state.techs.push(r); addReq(r); } });
+  [...state.techs].forEach(addReq);
   // Partie d'avant l'arbre technologique : les méthodes déjà en service sont considérées comme recherchées.
   for (const b of BUILDINGS) {
     if (b.tech && state.owned[b.id] > 0 && !state.techs.includes(b.tech)) {

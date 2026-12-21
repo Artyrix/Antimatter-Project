@@ -1,7 +1,7 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
 import { BUILDINGS, PHASES, VERSION, TECHS, LANES } from './data.js';
 import {
-  state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade, tierOf,
+  state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
   phaseInfo, expand, addBuff, reset, save, DEV, T, techStatus, research, hasEffect,
 } from './game.js';
 import { duration, fmt, am, pr, unitOf } from './format.js';
@@ -9,7 +9,7 @@ import * as Sfx from './audio.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
-let qty = 1, tab = 0, listSig = '', upSig = null;
+let qty = 1, tab = 0, listSig = '';
 let cb = {};
 
 export function init(callbacks) {
@@ -46,16 +46,17 @@ export function init(callbacks) {
     refresh(true);
   });
   $('#blist').addEventListener('click', (e) => {
+    const tb = e.target.closest('.tier');
+    if (tb) {
+      if (tb.dataset.up && buyUpgrade(tb.dataset.up)) { Sfx.upgrade(); refresh(true); showTip(tb); }
+      return;
+    }
     const row = e.target.closest('.bld');
     if (row && row.dataset.tree) { toggleTree(true); return; }
     if (row && !row.classList.contains('unknown') && buy(row.dataset.id, qty)) {
       Sfx.buy(BUILDINGS.findIndex((b) => b.id === row.dataset.id));
       refresh(true); showTip(row);
     }
-  });
-  $('#upgrades').addEventListener('click', (e) => {
-    const t = e.target.closest('.up');
-    if (t && buyUpgrade(t.dataset.id)) { Sfx.upgrade(); hideTip(); refresh(true); }
   });
   // Arbre technologique.
   $('#tree-btn').addEventListener('click', () => toggleTree());
@@ -81,6 +82,8 @@ export function init(callbacks) {
   $('#expand').addEventListener('click', () => {
     if (expand()) { cb.onExpand(); refresh(true); }
   });
+  $('#more').addEventListener('click', (e) => { e.stopPropagation(); $('#more-menu').hidden = !$('#more-menu').hidden; });
+  window.addEventListener('click', () => { $('#more-menu').hidden = true; });
   $('#reset').addEventListener('click', () => {
     if (confirm('Effacer complètement la partie ?')) { reset(); location.reload(); }
   });
@@ -88,9 +91,9 @@ export function init(callbacks) {
   window.addEventListener('keydown', (e) => { if (!$('#modal').hidden && (e.key === 'Enter' || e.key === 'Escape')) closeModal(); });
 
   // Infobulles sur le panneau.
-  for (const zone of ['#blist', '#upgrades']) {
+  for (const zone of ['#blist']) {
     $(zone).addEventListener('mouseover', (e) => {
-      const t = e.target.closest('[data-id]');
+      const t = e.target.closest('.tier[data-up]') || e.target.closest('[data-id]');
       if (t) showTip(t);
     });
     $(zone).addEventListener('mouseleave', hideTip);
@@ -135,6 +138,7 @@ function renderList() {
              <div class="cost"></div>
            </div>
            <div class="count"></div>
+           <button class="tier"></button>
          </div>`
       : b.tech
         ? `<div class="bld unknown" data-tree="1"><div class="hex"><span>⟁</span></div><div class="info"><div class="name">Méthode inconnue</div>
@@ -152,19 +156,20 @@ function renderList() {
     const s = row.querySelector('.sub');
     if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
     row.classList.toggle('poor', state.am < c);
+    // Palier suivant, acheté en points de recherche directement depuis la carte.
+    const nt = nextTier(b.id), tb = row.querySelector('.tier');
+    let html = '', cls = 'tier', up = '';
+    if (nt && nt.ready) {
+      up = nt.u.id;
+      html = `▲ Palier ${nt.u.badge} · ${pr(nt.u.cost)}`;
+      cls += state.rp < nt.u.cost ? ' poor' : ' ok';
+    } else if (nt && n > 0) {
+      const need = [1, 5, 25, 50, 100][nt.u.tier - 1];
+      html = `Palier ${nt.u.badge} à ${need}`;
+      cls += ' wait';
+    } else cls += ' none';
+    if (tb.dataset.sig !== html + cls) { tb.innerHTML = html; tb.className = cls; tb.dataset.up = up; tb.dataset.sig = html + cls; }
   }
-}
-
-function renderUpgrades() {
-  const ups = upgradesAvailable();
-  const sig = ups.map((u) => u.id).join(',');
-  if (sig !== upSig) {
-    upSig = sig;
-    $('#upgrades').innerHTML = ups.length
-      ? ups.map((u) => `<div class="up" data-id="${u.id}" style="--c:${u.color}">${u.icon}${u.badge ? `<i>${u.badge}</i>` : ''}</div>`).join('')
-      : '<div class="none">Aucune recherche disponible</div>';
-  }
-  for (const t of document.querySelectorAll('#upgrades .up')) t.classList.toggle('poor', state.rp < U[t.dataset.id].cost);
 }
 
 function renderTabs() {
@@ -186,9 +191,8 @@ function toggleTree(on) {
   if (!t.hidden) { renderTree(); treeDetail(null); }
 }
 
-const statusText = (t, st) => st === 'done' ? 'Recherchée'
-  : st === 'open' ? pr(t.cost)
-  : (t.phase || 0) > state.phase ? `Phase ${PHASES[t.phase].num} · ${pr(t.cost)}` : `Verrouillée · ${pr(t.cost)}`;
+const statusText = (t, st) => st === 'done' ? '✓'
+  : (t.phase || 0) > state.phase ? `Phase ${PHASES[t.phase].num}` : pr(t.cost);
 
 function renderTree() {
   // Indication sur le bouton : une technologie est recherchable.
@@ -199,29 +203,61 @@ function renderTree() {
   $('#tr-rp').innerHTML = `⟁ ${fmt(state.rp)}<span class="per">PR · +${fmt(rpRate())}/s</span>`;
   const g = $('#tr-grid');
   const W = g.clientWidth, H = g.clientHeight;
-  const LW = 130; // colonne des noms de branches
-  const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = LANES.length;
-  const pos = (t) => [LW + ((t.col + 0.5) / cols) * (W - LW), ((t.lane + 0.5) / rows) * H];
-  const half = Math.min(88, ((W - LW) / cols) * 0.43);
+  const cx = W / 2, cy = H / 2;
+  // Ovale : on profite de la largeur de l'écran. r est normalisé (0 au centre, 1 au bord).
+  const rx = W / 2 - 190, ry = H / 2 - 40;
+  const R1 = 0.3, step = (1 - R1) / 4, Rmax = 1;
+  const nL = LANES.length, sector = (Math.PI * 2) / nL;
+  const laneAng = (i) => -Math.PI / 2 + sector / 2 + i * sector;
+  const polar = (t) => [R1 + t.col * step, laneAng(t.lane)];
+  const xy = ([r, a]) => [cx + r * rx * Math.cos(a), cy + r * ry * Math.sin(a)];
+  // Décalage dans la branche : perpendiculaire au rayon, en pixels (écart constant entre voisins).
+  const offv = (t) => {
+    const a = laneAng(t.lane), o = (t.off || 0) * 110;
+    return [-Math.sin(a) * o, Math.cos(a) * o];
+  };
+  const pos = (t) => { const [x, y] = xy(polar(t)), [ox, oy] = offv(t); return [x + ox, y + oy]; };
   const sig = `${W}x${H}|${state.techs.join(',')}|${state.phase}`;
   if (sig !== treeSig) {
     treeSig = sig;
-    const links = [];
-    for (const t of TECHS) for (const r of t.req) {
-      const [x1, y1] = pos(T[r]), [x2, y2] = pos(t);
+    const svg = [];
+    // Anneaux et séparations des branches, très discrets.
+    for (let k = 0; k <= 4; k++) svg.push(`<ellipse class="ring" cx="${cx}" cy="${cy}" rx="${(R1 + k * step) * rx}" ry="${(R1 + k * step) * ry}"/>`);
+    for (let i = 0; i < nL; i++) {
+      const a = laneAng(i) + sector / 2;
+      const [x1, y1] = xy([R1 * 0.6, a]), [x2, y2] = xy([Rmax + 0.06, a]);
+      svg.push(`<line class="sep" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+    }
+    // Liens : du centre vers les racines, puis de chaque prérequis vers sa technologie.
+    const link = (ta, tb, cls) => {
+      const [x1, y1] = ta ? pos(ta) : [cx, cy], [x2, y2] = pos(tb);
+      // Point de contrôle : à mi-rayon, pour des courbes qui suivent la forme circulaire.
+      const pa = ta ? polar(ta) : [0, polar(tb)[1]], pb = polar(tb);
+      let a1 = pa[1], a2 = pb[1];
+      if (a2 - a1 > Math.PI) a1 += Math.PI * 2; else if (a1 - a2 > Math.PI) a2 += Math.PI * 2;
+      const [mx, my] = xy([(pa[0] + pb[0]) / 2, (a1 + a2) / 2]);
+      const oa = ta ? offv(ta) : [0, 0], ob = offv(tb);
+      svg.push(`<path class="${cls}" d="M${x1},${y1} Q${mx + (oa[0] + ob[0]) / 2},${my + (oa[1] + ob[1]) / 2} ${x2},${y2}"/>`);
+    };
+    for (const t of TECHS) {
       const st = techStatus(t);
       const cls = st === 'done' ? 'done' : st === 'open' ? 'open' : '';
-      const mx = (x1 + half + x2 - half) / 2;
-      links.push(`<path class="${cls}" d="M${x1 + half},${y1} C${mx},${y1} ${mx},${y2} ${x2 - half},${y2}"/>`);
+      if (!t.req.length) link(null, t, cls);
+      for (const r of t.req) link(T[r], t, cls);
     }
-    const lanes = LANES.map((l, i) => `<div class="lane" style="top:${(i / rows) * 100}%;height:${100 / rows}%;--c:${l.color}"><span>${l.name}</span></div>`).join('');
-    g.innerHTML = lanes + `<svg id="tr-links">${links.join('')}</svg>` + TECHS.map((t) => {
-      const [x, y] = pos(t);
-      const st = techStatus(t);
-      const un = t.unlock ? `Débloque : ${BUILDINGS.find((b) => b.id === t.unlock).name}` : 'Effet permanent';
-      return `<div class="tn ${st}" data-id="${t.id}" style="left:${x}px;top:${y}px;width:${half * 2}px;--c:${t.color}">
-        <div class="hx">${t.icon}</div><div><div class="nm">${t.name}</div><div class="un">${un}</div><div class="st"></div></div></div>`;
+    const names = LANES.map((l, i) => {
+      let [x, y] = xy([Rmax + 0.14, laneAng(i)]);
+      if (Math.abs(Math.cos(laneAng(i))) > 0.9) y -= 46; // branches horizontales : nom au-dessus des nœuds
+      return `<div class="lane-name" style="left:${x}px;top:${y}px;--c:${l.color}">${l.name}</div>`;
     }).join('');
+    g.innerHTML = `<svg id="tr-links">${svg.join('')}</svg>` + names
+      + `<div class="tr-core" style="left:${cx}px;top:${cy}px"><b>◈</b><span>Antimatière</span></div>`
+      + TECHS.map((t) => {
+        const [x, y] = pos(t);
+        const side = Math.cos(laneAng(t.lane)) >= 0 ? 'r' : 'l'; // nom du côté extérieur
+        return `<div class="tn side-${side} ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
+          <div class="hx">${t.icon}</div><div class="tx"><div class="nm">${t.name}</div><div class="st"></div></div></div>`;
+      }).join('');
   }
   for (const n of g.querySelectorAll('.tn')) {
     const t = T[n.dataset.id], st = techStatus(t);
@@ -233,8 +269,10 @@ function renderTree() {
 }
 
 function treeDetail(t) {
+  const what = (x) => x.unlock ? `Débloque : ${BUILDINGS.find((b) => b.id === x.unlock).name}.` : '';
   $('#tr-detail').innerHTML = t
-    ? `<b>${t.name}</b>${t.desc}${t.req.length ? ` <span style="color:var(--mute)">· Prérequis : ${t.req.map((r) => T[r].name).join(', ')}</span>` : ''}`
+    ? `<b>${t.name}</b><span class="lane-tag" style="color:${LANES[t.lane].color}">${LANES[t.lane].name}</span> ${t.desc} ${what(t)}
+       <span style="color:var(--mute)">${pr(t.cost)}${t.req.length ? ` · Prérequis : ${t.req.map((r) => T[r].name).join(', ')}` : ''}</span>`
     : 'Les technologies se paient en points de recherche (⟁ PR), produits par la base de recherche lunaire. Chacune débloque une méthode de production ou un effet permanent.';
 }
 
@@ -245,8 +283,8 @@ function showTip(t) {
   if (!$('#modal').hidden) return;
   tipFor = t;
   const tip = $('#tooltip');
-  if (t.classList.contains('up')) {
-    const u = U[t.dataset.id];
+  if (t.classList.contains('tier')) {
+    const u = U[t.dataset.up];
     tip.style.setProperty('--c', u.color);
     tip.innerHTML = `<div class="tt-kick">${u.group}${u.badge ? ` · palier ${u.badge}` : ''}</div>
       <div class="tt-head"><b>${u.name}</b><span class="rp ${state.rp < u.cost ? 'red' : ''}">${pr(u.cost)}</span></div>
@@ -285,7 +323,6 @@ function renderHud() {
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
 
   const p = phaseInfo();
-  $('#phase-chip').innerHTML = `<em>Phase ${p.num}</em><b>${p.name}</b>`;
   const goal = $('#goal');
   $('#goal-pct').textContent = `${(p.progress * 100).toFixed(1).replace('.', ',')} %`;
   if (p.ready && p.lastPlayable) {
@@ -297,7 +334,7 @@ function renderHud() {
     $('#expand').hidden = true;
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
-    $('#goal-title').textContent = 'Objectif de phase';
+    $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
     $('#goal-label').textContent = p.ready ? `${cap(p.next)} est à portée` : `Atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
     $('#goal-num').textContent = `Production ${fmt(p.rate)} AM/s sur ${fmt(p.goal)} AM/s requis`;
@@ -315,7 +352,6 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export function refresh() {
   renderHud();
   renderTree();
-  renderUpgrades();
   renderTabs();
   renderList();
   checkUnlocks();
