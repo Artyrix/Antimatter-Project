@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.12.0';
+export const VERSION = '0.12.1';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -118,18 +118,18 @@ export const BUILDINGS = [
       ['Étoile domestiquée', 'L\'étoile travaille pour vous.'],
     ] },
   { id: 'gate', phase: 2, icon: '◯', color: '#9fd8ff', cost: 5e9, prod: 2e6,
-    name: 'Stabilisateurs', unit: 'stabilisateur', units: 'stabilisateurs',
-    desc: "Des satellites en orbite serrée autour du germe de trou de ver le tiennent en place. Chacun récupère au passage une part de l'énergie qui s'en échappe.",
+    name: 'Émetteurs de l\'anneau', unit: 'émetteur', units: 'émetteurs',
+    desc: "Un grand anneau encercle la graine, avec sa station. Chaque émetteur posé sur l'anneau tire des impulsions dans la graine pour forcer l'espace à s'ouvrir, et récupère au passage l'énergie qui en jaillit.",
     tiers: [
-      ['Orbites serrées', 'Les stabilisateurs se rapprochent du germe.'],
-      ['Champs de confinement', 'Le germe ne s\'échappe plus.'],
-      ['Synchronisation', 'Les stabilisateurs tournent en phase.'],
+      ['Visée fine', 'Les impulsions frappent le cœur de la graine.'],
+      ['Champs de confinement', 'La graine ne s\'échappe plus.'],
+      ['Tir synchronisé', 'Les émetteurs tirent en phase.'],
       ['Géométrie exotique', 'L\'espace se courbe autour du germe.'],
       ['Seuil', 'Le germe touche l\'autre côté.'],
     ] },
   { id: 'cond', phase: 2, icon: 'ϟ', color: '#c6a8ff', cost: 8e10, prod: 2.5e7,
     name: 'Injecteurs de matière exotique', unit: 'injecteur', units: 'injecteurs',
-    desc: "De la matière à énergie négative, injectée dans le germe. Plus il y en a, plus le germe s'agite et brille.",
+    desc: "De la matière à énergie négative, envoyée par la station. Plus il y en a, plus les émetteurs tirent vite et plus la graine brille.",
     tiers: [
       ['Effet Casimir', 'Les premières gouttes d\'énergie négative.'],
       ['Stockage en antimatière', 'L\'énergie se garde sous forme de paires.'],

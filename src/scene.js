@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 13, min: 4, max: 1800 },
+  porte: { dist: 22, min: 5, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -321,16 +321,16 @@ export function init(container, { onClick, asteroid, onView }) {
         vec2 d = vUv - uC; d.x *= uAsp; float r = length(d);
         float ring = 0.;
         if (uK > 0. && uRs > 0. && r > uRs * 1.002) {
-          float fall = 1. - smoothstep(uRs * 3., uRs * 7., r);
+          float fall = 1. - smoothstep(uRs * 1.3, uRs * 2.1, r);   // courbure forte au bord, l'anneau reste net
           float Rb = uRs * 1.02;
           float b = r - uRs * uRs / r;               // lentille ponctuelle
-          if (b < Rb) b = 2. * Rb - b;                // ce qui passerait derrière la gorge : image retournée
+          if (b < Rb) b = min(2. * Rb - b, uRs * 1.45); // ce qui passerait derrière la gorge : image retournée (sans aller chercher l'anneau)
           b = mix(r, b, uK * fall);
           float sw = uK * .35 * pow(uRs / r, 3.);     // entraînement de l'espace autour de la gorge
           vec2 n = d / r; n = vec2(n.x * cos(sw) - n.y * sin(sw), n.x * sin(sw) + n.y * cos(sw));
           vec2 nd = n * b; nd.x /= uAsp;
           uv = uC + nd;
-          ring = exp(-pow((r - uRs * 1.01) / (uRs * .025), 2.)) * uK;
+          ring = exp(-pow((r - uRs * 1.01) / (uRs * .02), 2.)) * smoothstep(.4, .9, uK);
         }
         vec4 c = texture2D(tDiffuse, uv);
         c.rgb += vec3(.55, .65, .9) * ring * .6;
