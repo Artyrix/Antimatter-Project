@@ -45,6 +45,7 @@ Scene.setView(state.view, true);
 let dbgWorm = null;
 UI.init({
   onTree: (open) => Scene.setPaused(open),
+  bodyOnScreen: Scene.bodyOnScreen,
   sky: { start: Scene.skyStart, finish: Scene.skyFinish },
   onView: (v) => changeView(v),
   debugGate: (k) => {

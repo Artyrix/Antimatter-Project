@@ -14,7 +14,7 @@ export function makeFloat(el, id, opts = {}) {
     el.style.maxHeight = 'none'; // hauteur naturelle, pour la faire remonter plutôt que l'écraser
     const W = area.clientWidth, H = area.clientHeight, w = el.offsetWidth;
     const def = saved.x === undefined;
-    const x0 = def ? (opts.at === 'center' ? (W - w) / 2 : opts.at === 'left' ? 96 : W - w - 16) : saved.x, y0 = def ? 76 : saved.y;
+    const x0 = def ? (opts.x ?? (opts.at === 'center' ? (W - w) / 2 : opts.at === 'left' ? 96 : W - w - 16)) : saved.x, y0 = def ? (opts.y ?? 76) : saved.y;
     const x = Math.max(M, Math.min(W - w - M, x0));
     const y = Math.max(TOP, Math.min(H - Math.min(el.offsetHeight, H - TOP - M) - M, y0));
     el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.right = 'auto';

@@ -24,7 +24,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
-    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], guide: { done: [], v: {}, off: false }, ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
+    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], guide: { done: [], v: {}, off: false }, pins: [], ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -487,8 +487,9 @@ export function load() {
   sanitizeDyson(state);
   sanitizeAuto(state, hasEffect);
   // Guide : une ancienne partie déjà lancée ne revoit pas les tout premiers pas.
-  if (!state.guide || typeof state.guide !== 'object') state.guide = { done: state.techs.length >= 3 ? ['click', 'am', 'buy', 'qty', 'tier', 'moon', 'labo', 'rp', 'tree', 'rows', 'pick', 'go', 'obj'] : [], v: {}, off: false };
+  if (!state.guide || typeof state.guide !== 'object') state.guide = { done: state.techs.length >= 3 || state.total > 1e4 ? ['click', 'am', 'buy', 'qty', 'tier', 'moon', 'labo', 'rp', 'tree', 'rows', 'pick', 'go', 'obj'] : [], v: {}, off: false };
   if (!Array.isArray(state.guide.done)) state.guide.done = [];
+  if (!Array.isArray(state.pins)) state.pins = [];
   if (!state.guide.v || typeof state.guide.v !== 'object') state.guide.v = {};
   refundForge();
   state.ups = state.ups.filter((id) => U[id]);

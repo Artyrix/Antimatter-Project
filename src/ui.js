@@ -64,13 +64,17 @@ export function init(callbacks) {
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
   $('#inst').addEventListener('click', onInstClick);
-  $('#inst').addEventListener('input', (e) => {
+  const instInput = (e) => {
     const t = e.target;
     if (t.dataset.freq) state.lfreq = +t.value;
     else if (t.dataset.coil) { setCoil(state, +t.dataset.coil, +t.value); state.coilFix = (state.coilFix || 0) + 1; }
     else return;
     invalidate();
-  });
+  };
+  $('#inst').addEventListener('input', instInput);
+  $('#pins').addEventListener('input', instInput);
+  $('#pins').addEventListener('click', onPinClick);
+  $('#pins').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
   $('#inst').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
   window.addEventListener('pointerup', () => { if (instDrag) { instDrag = null; save(); } });
   startAtoms();
@@ -1112,6 +1116,7 @@ export function refresh() {
   renderObjectives();
   renderTopParts();
   renderInst();
+  renderPins();
   renderSys();
   renderYard();
   drainGameEvents();
@@ -1178,7 +1183,7 @@ function guidePlace() {
   const box = $('#gd');
   if (box.hidden || !gdTarget) return;
   let r;
-  if (gdTarget === 'planet') { const W = innerWidth, H = innerHeight, s = Math.min(W, H) * 0.32; r = { left: W / 2 - s, top: H / 2 - s, right: W / 2 + s, bottom: H / 2 + s }; }
+  if (gdTarget === 'planet') { const o = cb.bodyOnScreen && cb.bodyOnScreen(state.view === 'moon' ? 'moon' : 'planet'); if (!o) return; const k = o.r * 1.04; r = { left: o.x - k, top: o.y - k, right: o.x + k, bottom: o.y + k }; }
   else { if (!document.body.contains(gdTarget)) return; r = gdTarget.getBoundingClientRect(); }
   const ring = $('#gd-ring'), P = 5;
   Object.assign(ring.style, { left: `${r.left - P}px`, top: `${r.top - P}px`, width: `${r.right - r.left + 2 * P}px`, height: `${r.bottom - r.top + 2 * P}px` });
@@ -1643,18 +1648,8 @@ function drawDyson(fit) {
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
   label(x, `${state.owned.dyson} panneau${state.owned.dyson > 1 ? 'x' : ''} sur ${NCELL} · ${am(modProd('dyson'))}/s · réseau ${x2(dysonMult(state))}`, 12, 20, '#eef1ff');
 }
-function drawInst() {
-  if ($('#inst').hidden) return;
-  const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
-  const now = performance.now();
-  if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); } }
-  const mdt = Math.min(0.1, (now - (drawInst.last || now)) / 1000); drawInst.last = now;
-  if (instTab === 'dyson') drawDyson(fit);
-  else { const mc = $('#md-cv'); if (mc && mc.clientWidth) { const [x, W, H] = fit(mc); drawModule(instTab, x, W, H, mdt); } }
-  drawSpark(instTab);
-  let cv = $('#lz-cv');
-  if (cv && cv.clientWidth) {
-    const [x, W, H] = fit(cv), pk = laserPeak(state), b = H - 18;
+function drawSpectrum(f) {
+  const [x, W, H] = f, pk = laserPeak(state), b = H - 18;
     x.strokeStyle = 'rgba(140,190,255,.15)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
     // spectre visible en fond, très discret
     const g = x.createLinearGradient(0, 0, W, 0); ['#7a3cff', '#3c7aff', '#3cffb0', '#e8ff3c', '#ff9c3c', '#ff3c3c'].forEach((c, i) => g.addColorStop(i / 5, c));
@@ -1666,9 +1661,8 @@ function drawInst() {
     x.strokeStyle = ok > 0.6 ? '#7fffd4' : '#ffffff'; x.lineWidth = 2; x.beginPath(); x.moveTo(fx, 4); x.lineTo(fx, b); x.stroke();
     x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('400 nm', 4, H - 4); x.textAlign = 'right'; x.fillText('1 000 nm', W - 4, H - 4); x.textAlign = 'left';
   }
-  cv = null;
-  if (cv && cv.clientWidth) {
-    const [x, W, H] = fit(cv), cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.38, t = state.playTime || 0, a = PACK_W * t;
+function drawRing(f) {
+  const [x, W, H] = f, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.38, t = state.playTime || 0, a = PACK_W * t;
     x.strokeStyle = '#b48cff'; x.lineWidth = 3; x.globalAlpha = 0.5; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); x.globalAlpha = 1;
     const near = Math.abs(packPhase(state)) <= PACK_WIN;
     for (const d of [0, Math.PI]) { // détecteurs
@@ -1679,6 +1673,18 @@ function drawInst() {
     pack(a, ['#6fe8ff', 1]); pack(-a, ['#ff9c7a', -1]);
     if (state.accBoost > 0) { x.strokeStyle = '#7fffd4'; x.lineWidth = 1; x.globalAlpha = 0.25 + 0.2 * Math.sin(t * 8); x.beginPath(); x.arc(cx, cy, R + 8, 0, Math.PI * 2); x.stroke(); x.globalAlpha = 1; }
   }
+function drawInst() {
+  const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
+  if (!page) drawPins(fit);
+  if ($('#inst').hidden) return;
+  const now = performance.now();
+  if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); } }
+  const mdt = Math.min(0.1, (now - (drawInst.last || now)) / 1000); drawInst.last = now;
+  if (instTab === 'dyson') drawDyson(fit);
+  else { const mc = $('#md-cv'); if (mc && mc.clientWidth) { const [x, W, H] = fit(mc); drawModule(instTab, x, W, H, mdt); } }
+  drawSpark(instTab);
+  let cv = $('#lz-cv');
+  if (cv && cv.clientWidth) drawSpectrum(fit(cv));
   cv = $('#camp-cv');
   if (cv && cv.clientWidth) {
     const [x, W, H] = fit(cv), b = H - 16, T0 = 3600, y = (tt) => b - (0.9 * (1 - Math.exp(-tt / 900))) / 0.9 * (b - 10);
@@ -1764,6 +1770,83 @@ function cmdSummary(id) {
   if (id === 'dyson') return `réseau ${x2(dysonMult(state))}${state.dyson.pend ? ` · ${state.dyson.pend} à poser` : ''}`;
   return '';
 }
+// ---------- Épingles : le réglage d'un module dans une petite fenêtre sur la vue 3D ----------
+// Rien d'autre que le réglage et le rendement : on règle sans quitter la scène, on ferme une fois automatisé.
+const PIN_AUTO = { laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' };
+let pinSig = '';
+function pinBody(id) {
+  if (id === 'laser') return `<canvas class="pin-cv" data-pcv="lz"></canvas><input type="range" class="ic-rg" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">`;
+  if (id === 'magneto') return `<div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>B${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-pl="coil:${k}"></em></div>`).join('')}</div>`;
+  if (id === 'accel') return `<canvas class="pin-cv ring" data-pcv="ring"></canvas><button class="ic-go big" data-hit="1">Collision !</button>`;
+  if (id === 'vide') return `<div class="pin-row">${PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => `<button class="pin-b${state.vfocus === k ? ' on' : ''}" data-focus="${k}" style="--pc:${PARTS[k].c}">${PARTS[k].icon} ${PARTS[k].name}</button>`).join('')}</div>`;
+  if (id === 'labo') return Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('') + `<div class="pin-s">Chercheurs ${crewUsed(state)} / ${crewMax(state)}</div>`;
+  if (id === 'catapulte') return Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.icon} ${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('') + `<div class="pin-s">${catSlots(state, hasEffect)} soutes par cargo</div>`;
+  if (id === 'collune') return `<div class="pin-row col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="pin-b${state.recipe.collune === r.id ? ' on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name} <em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
+  if (id === 'dyson') return `<button class="ic-go big" data-dbest="1">Poser sur la meilleure case</button>`;
+  return '';
+}
+function pinLive(id) {
+  const auto = PIN_AUTO[id] && autoOn(PIN_AUTO[id]) ? ' · <b class="ok">automatique</b>' : '';
+  if (id === 'laser') return `${(400 + state.lfreq * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : 'ok'}">${x2(laserMult(state))}</b>${auto}`;
+  if (id === 'magneto') return `écart ${Math.round(coilImb(state) * 100)} % · rendement <b class="${coilMult(state) < 1 ? 'red' : 'ok'}">${x2(coilMult(state))}</b>${auto}`;
+  if (id === 'accel') return (state.accBoost > 0 ? `<b class="ok">×2 encore ${Math.ceil(state.accBoost)} s</b>` : state.accLock > 0 ? `<span class="red">bloqué ${state.accLock.toFixed(1)} s</span>` : state.autoSync ? `synchroniseur ${x2(state.autoSync)}` : 'attendez le détecteur') + auto;
+  if (id === 'collune') return `campagne ${dur(state.camp || 0)} · rendement <b>${x2(campMult(state))}</b>${auto}`;
+  if (id === 'dyson') return `<b>${state.dyson.pend}</b> sonde${state.dyson.pend > 1 ? 's' : ''} à poser · réseau ${x2(dysonMult(state))}${auto}`;
+  return `${B[id].res === 'rp' ? pr(modProd(id)) : am(modProd(id))}/s${auto}`;
+}
+function renderPins() {
+  const box = $('#pins');
+  const ids = (state.pins || []).filter((id) => CMD_IDS.includes(id) && bOpen(id));
+  const sig = JSON.stringify([ids, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state)]);
+  if (sig !== pinSig) {
+    pinSig = sig;
+    for (const el of [...box.children]) if (!ids.includes(el.dataset.pinw)) el.remove();
+    ids.forEach((id, k) => {
+      let el = box.querySelector(`[data-pinw="${id}"]`);
+      const fresh = !el;
+      if (fresh) {
+        el = document.createElement('aside'); el.className = 'fw pin'; el.dataset.pinw = id; el.style.setProperty('--c', B[id].color);
+        el.innerHTML = `<div class="fw-head" title="Glisser pour déplacer"><i class="pin-i">${B[id].icon}</i><span class="fw-t">${TAB_NAME[id]}</span><button class="pin-h" data-pingo="${id}" title="Ouvrir le module">⤢</button><button class="pin-h" data-pinx="${id}" title="Fermer le raccourci">✕</button></div><div class="fw-body"><div class="pin-in"></div><div class="pin-st" data-pl="st"></div></div>`;
+        el.style.top = `${120 + k * 40}px`;
+        box.appendChild(el);
+        makeFloat(el, `pin-${id}`, { at: 'left', x: 96 + (k % 4) * 282, y: 300 + Math.floor(k / 4) * 60 });
+      }
+      if (!(instDrag && el.contains(instDrag))) el.querySelector('.pin-in').innerHTML = pinBody(id);
+    });
+  }
+  for (const el of box.children) {
+    const id = el.dataset.pinw, st = el.querySelector('[data-pl="st"]'), h = pinLive(id);
+    if (st.innerHTML !== h) st.innerHTML = h;
+    for (const inp of el.querySelectorAll('input[type=range]')) {
+      if (inp === instDrag) continue;
+      const v = inp.dataset.freq ? state.lfreq : state.coils[+inp.dataset.coil];
+      if (Math.abs(+inp.value - v) > 0.0005) inp.value = v;
+    }
+    for (const c of el.querySelectorAll('[data-pl^="coil:"]')) { const i = +c.dataset.pl.split(':')[1], d = Math.abs(state.coils[i] - 0.5); c.textContent = d <= COIL_OK ? 'stable' : state.coils[i] > 0.5 ? 'fort' : 'faible'; c.className = d <= COIL_OK ? 'ok' : 'red'; }
+  }
+}
+function togglePin(id) {
+  state.pins = state.pins || [];
+  const i = state.pins.indexOf(id);
+  if (i >= 0) state.pins.splice(i, 1); else state.pins.push(id);
+  pinSig = ''; instSig = ''; save(); renderPins();
+}
+function onPinClick(e) {
+  const b = e.target.closest('[data-pinx], [data-pingo], [data-dbest]');
+  if (b && b.dataset.pinx) { togglePin(b.dataset.pinx); Sfx.tick(); renderInst(); return; }
+  if (b && b.dataset.pingo) { instTab = b.dataset.pingo; instSig = ''; openPage('inst'); return; }
+  if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
+  onInstClick(e); pinSig = '';
+}
+// Dessins des épingles : le spectre des lasers, l'anneau des accélérateurs.
+function drawPins(fit) {
+  for (const cv of document.querySelectorAll('#pins canvas[data-pcv]')) {
+    if (!cv.clientWidth) continue;
+    if (cv.dataset.pcv === 'lz') drawSpectrum(fit(cv));
+    else drawRing(fit(cv));
+  }
+}
+
 // ---------- Bloc d'automatisation, sur chaque module ----------
 // Une recherche débloque l'automatisation ; une équipe la fait tourner ; une seconde recherche l'améliore.
 const TECH_OF = (eff) => ALL_TECHS.find((t) => t.effect === eff);
@@ -1799,7 +1882,7 @@ function modCard(id, help, side) {
   const b = B[id];
   if (!bOpen(id)) return `<div class="md lock" style="--c:${b.color}"><div class="md-h"><i>${b.icon}</i><b>${b.name}</b></div><p class="md-lock">À débloquer : ${b.tech ? `recherche « ${T[b.tech].name} »` : 'continuez à produire'}.</p></div>`;
   return `<div class="md" style="--c:${b.color}">
-    <div class="md-h"><i>${b.icon}</i><b>${b.name}</b><span class="md-n">×${state.owned[id]}</span><div class="md-k" data-live="head:${id}"></div></div>
+    <div class="md-h"><i>${b.icon}</i><b>${b.name}</b><span class="md-n">×${state.owned[id]}</span><div class="md-k" data-live="head:${id}"></div><button class="md-pin${(state.pins || []).includes(id) ? ' on' : ''}" data-pin="${id}" title="Afficher ce réglage dans une petite fenêtre sur la vue 3D">${(state.pins || []).includes(id) ? '◆ Épinglé sur la vue 3D' : '◇ Épingler sur la vue 3D'}</button></div>
     <div class="md-b"><div class="md-a"><canvas id="md-cv"></canvas></div>
       <div class="md-s"><p class="md-help">${help}</p>${side}<div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div></div></div></div>`;
 }
@@ -1807,7 +1890,7 @@ function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
   const w = $('#inst');
   if (w.hidden) return;
-  const sig = JSON.stringify([instTab, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), state.owned[instTab]]);
+  const sig = JSON.stringify([instTab, state.pins, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), state.owned[instTab]]);
   if (sig !== instSig) {
     instSig = sig;
     if (!CMD_IDS.includes(instTab)) instTab = 'laser';
@@ -1931,6 +2014,7 @@ function onInstClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
+  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) toast('Réglage épinglé : il vous attend sur la vue 3D (bouton Scène).', 3); renderInst(); return; }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
   else if ((b = g('[data-hit]'))) { const r0 = hitPackets(state); if (r0 === 'hit') { Sfx.capture(); toast('<b>Collision !</b> Accélérateurs ×2 pendant 10 s', 2); } else if (r0 === 'miss') Sfx.tick(); invalidate(); save(); return; }

@@ -53,8 +53,8 @@ const DEFS = [
 
 const VIEWS = {
   // Vues locales : le recul est limité, pour ne jamais voir le système entier depuis un astre (l'échelle casserait).
-  planet: { dist: 4.9, min: 1.12, max: 28 },
-  moon: { dist: 1.5, min: 0.31, max: 12 },
+  planet: { dist: 4.9, min: 1.12, max: 120 }, // assez de recul pour voir d'en haut toute l'orbite de la Lune (rayon 30)
+  moon: { dist: 1.5, min: 0.31, max: 60 },
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
   sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
@@ -712,7 +712,8 @@ export function update(dt, vis, extra = {}) {
   if (view !== 'system' && !(trans && trans.from === 'system')) viewBlend = 0;
   // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
-  moonOrbit.material.opacity = 0; // aucune orbite hors de la carte du système
+  // Orbite de la Lune : dessinée dès qu'on recule depuis Berceau ou la Lune.
+  moonOrbit.material.opacity = (view === 'planet' || view === 'moon' || (trans && (trans.from === 'planet' || trans.from === 'moon'))) ? 0.6 * localBlend : 0;
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
   if (beltPts) { beltPts.material.opacity = 0.55 * viewBlend; beltPts.visible = viewBlend > 0.01; beltPts.rotation.y = -orbitTime * 0.0012; }
   grid.material.opacity = 0.3 * viewBlend;
@@ -903,4 +904,14 @@ export function wormAudio() {
   const d = camera.position.distanceTo(GATE_POS);
   const near = on ? Math.max(0, Math.min(1, (130 - d) / 100)) : 0;
   return { events: gate.drain(), near, level: on ? (gate.stage === 'open' ? 0.45 : gate.stage === 'collapse' ? 1 : 0.25 + 0.75 * (gate.size - 0.5) / 2.2) : 0 };
+}
+// Où est la planète (ou la Lune) à l'écran : centre et rayon apparent, pour le guide.
+export function bodyOnScreen(which = 'planet') {
+  if (!camera || !home) return null;
+  const b = which === 'moon' ? moon : home, p = b.group.getWorldPosition(new THREE.Vector3());
+  const r0 = which === 'moon' ? 0.27 : 1, cv = renderer.domElement.getBoundingClientRect();
+  const d = p.distanceTo(camera.position), q = p.clone().project(camera);
+  if (q.z > 1) return null;
+  const rad = (r0 / (d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))) * (cv.height / 2);
+  return { x: cv.left + ((q.x + 1) / 2) * cv.width, y: cv.top + ((1 - q.y) / 2) * cv.height, r: Math.max(18, rad) };
 }
