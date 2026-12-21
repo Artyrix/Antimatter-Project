@@ -40,23 +40,24 @@ const DEFS = [
 ];
 
 const VIEWS = {
-  planet: { dist: 4.9, min: 1.12, max: 100 },
-  moon: { dist: 1.5, min: 0.31, max: 40 },
+  // Vues locales : le recul est limité, pour ne jamais voir le système entier depuis un astre (l'échelle casserait).
+  planet: { dist: 4.9, min: 1.12, max: 28 },
+  moon: { dist: 1.5, min: 0.31, max: 12 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 52, min: 5, max: 1800 },
+  porte: { dist: 52, min: 5, max: 120 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
   if (d.home) continue;
   const rw = d.r * BODY_SCALE * (d.ring ? 1.6 : 1);
-  VIEWS[d.id] = { dist: rw * 5.2, min: rw * 1.6, max: 100 };
+  VIEWS[d.id] = { dist: rw * 5.2, min: rw * 1.6, max: Math.max(rw * 18, 4) };
 }
 const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
 let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overlayCam, bloomPass, flashEl;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
-let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker;
+let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
@@ -262,6 +263,8 @@ function buildFx() {
   scene.add(gateMarker.group);
   makeMarker(gateMarker, false);
   gateMarker.label.innerHTML = 'Trou de ver<span>Phase III</span>';
+  gateBeacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.6, 1.9, 2.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, sizeAttenuation: false }));
+  gateBeacon.position.copy(GATE_POS); scene.add(gateBeacon);
   // Colonies : installations en orbite (points) et lumières de surface, à la couleur du type de planète.
   for (const b of Object.values(bodies)) {
     if (b.def.home) continue;
@@ -577,6 +580,11 @@ export function update(dt, vis, extra = {}) {
   // Fondu des éléments de carte selon la distance.
   viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(110)) / (Math.log(700) - Math.log(110)), 0, 1);
   // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
+  // Vu depuis un astre, le Soleil paraît bien plus petit : il est très loin. Taille normale sur la carte.
+  const sunK = 0.22 + 0.78 * viewBlend;
+  sun.scale.setScalar(sunK);
+  dyson.mesh.scale.setScalar(SUN_R * 1.75 * sunK);
+  sunGlow.scale.setScalar(SUN_R * 6 * (0.35 + 0.65 * viewBlend));
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
   moonOrbit.material.opacity = 0.55 * localBlend;
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
@@ -623,6 +631,9 @@ export function update(dt, vis, extra = {}) {
   const worm = extra.worm || { on: false };
   gate.update(dt, time, worm);
   gateMarker.marker.material.opacity = worm.on && view !== 'porte' ? 0.85 * viewBlend : 0;
+  // Sur la carte du système : un point très lumineux qui pulse, pour repérer le trou de ver de loin.
+  gateBeacon.material.opacity = worm.on ? viewBlend * (0.75 + 0.25 * Math.sin(time * 2.2)) : 0;
+  gateBeacon.scale.setScalar(0.035 * (1 + 0.15 * Math.sin(time * 2.2)));
   tmp.copy(GATE_POS).project(camera);
   const gshow = worm.on && view !== 'porte' && viewBlend > 0.05 && tmp.z < 1;
   gateMarker.label.style.opacity = gshow ? viewBlend : 0;

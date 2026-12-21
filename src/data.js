@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.12.8';
+export const VERSION = '0.12.9';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
