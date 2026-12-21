@@ -1,4 +1,5 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, injRate } from './game.js';
+import { PHASES } from './data.js';
 import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
@@ -82,7 +83,7 @@ function frame(now) {
   last = now;
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
-      stab: state.owned.gate, open: !!state.wormOpen },
+      stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 ? Math.min(1, injRate() / PHASES[2].goal) : 0 },
     moisson: state.owned['colosse-moisson'] });
   const wa = Scene.wormAudio();
   Sfx.rumble(wa.near * wa.level);

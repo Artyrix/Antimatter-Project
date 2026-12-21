@@ -2,7 +2,7 @@
 import { BUILDINGS, PHASES, VERSION, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
-  phaseInfo, expand, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
+  phaseInfo, expand, netRate, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine,
 } from './game.js';
 import { duration, fmt, am, pr, unitOf } from './format.js';
@@ -107,6 +107,7 @@ export function init(callbacks) {
     const v = e.target.closest('button')?.dataset.v;
     if (v) cb.onView(v);
   });
+  $('#inj-range').addEventListener('input', (e) => { state.inject = e.target.value / 100; refresh(); });
   $('#expand').addEventListener('click', () => {
     if (expand()) { cb.onExpand(); refresh(true); }
   });
@@ -483,7 +484,7 @@ function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
 function renderHud() {
   $('#am').textContent = fmt(state.am, true);
   const r = rate();
-  $('#rate').textContent = `+${fmt(r)} par seconde`;
+  $('#rate').textContent = `+${fmt(netRate())} par seconde`;
   const rr = rpRate();
   $('#rp').hidden = state.rp <= 0 && rr <= 0;
   $('#rp-v').textContent = fmt(state.rp);
@@ -505,11 +506,17 @@ function renderHud() {
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
     $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
+    const locked = p.lastPlayable && !hasTech('w-germe');
     $('#goal-label').textContent = p.lastPlayable
-      ? (!hasTech('w-germe') ? 'Recherchez le germe de trou de ver (branche de l\'étoile)' : p.ready ? 'Le germe est mûr : faites-le imploser' : 'Objectif : faire mûrir le germe (record de production)')
-      : p.ready ? `${cap(p.next)} est à portée` : `Objectif : atteindre ${p.next}`;
+      ? (locked ? 'Recherchez le germe de trou de ver (branche de l\'étoile)' : p.ready ? 'Masse critique atteinte : faites imploser le germe' : 'Injectez de l\'antimatière dans le germe')
+      : p.ready ? `Masse critique atteinte : ${p.next} est à portée` : `Injectez de l'antimatière pour atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
-    $('#goal-num').textContent = `Requis : ${fmt(p.goal)} AM/s · actuel : ${fmt(p.rate)} AM/s`;
+    $('#inject').hidden = locked || p.ready;
+    if (document.activeElement !== $('#inj-range')) $('#inj-range').value = Math.round((state.inject || 0) * 100);
+    $('#inj-val').textContent = `${Math.round((state.inject || 0) * 100)} %`;
+    const eta = p.speed > 0 ? Math.ceil((1 - p.progress) / p.speed) : 0;
+    $('#goal-num').innerHTML = `Masse critique · injection ${fmt(p.inj)} AM/s · ${p.ready ? 'prête' : p.speed > 0 ? `pleine dans ${eta < 120 ? eta + ' s' : Math.ceil(eta / 60) + ' min'}` : p.inj > 0 ? 'trop faible, elle retombe' : 'à l\'arrêt'}`
+      + `<br>Recommandé : au moins ${fmt(p.goal / 4)} AM/s injectés${p.up > 0 ? ` · entretien des phases : −${fmt(p.up)} AM/s` : ''}`;
     $('#expand').hidden = !p.ready || (p.lastPlayable && !hasTech('w-germe'));
     $('#expand').textContent = p.cta;
   }

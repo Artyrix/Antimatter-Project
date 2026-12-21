@@ -708,3 +708,9 @@ body.tree-open #shop { visibility: hidden; }
 .bld .name { min-height: 0; word-break: normal; overflow-wrap: anywhere; }
 .bld.unknown { padding-left: 12px; } .bld.unknown .cost { white-space: normal; }
 #dbg-gate { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; } #dbg-gate span { font-size: 11px; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }
+
+/* Injection d'antimatière dans la masse critique de la phase. */
+#inject { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--dim); }
+#inject input { flex: 1; accent-color: var(--accent); }
+#inject b { width: 42px; text-align: right; color: var(--accent); font-weight: 600; }
+#goal-num { line-height: 1.45; }

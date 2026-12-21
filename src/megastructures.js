@@ -555,7 +555,8 @@ export class Wormhole {
     this.spin.rotation.z += dt * (0.05 + 0.1 * w.power + 0.25 * tension);
     // Impulsions : l'anneau tire d'un point au hasard ; la cadence suit ce qu'on lui donne
     // (émetteurs et injecteurs achetés), et s'emballe quand la graine est prête.
-    const feed = Math.min(1, (w.stab || 0) / 40) * 0.6 + w.power * 0.4;
+    // les paquets suivent l'antimatière injectée (sinon, en débogage, les bâtiments)
+    const feed = w.feed !== undefined ? Math.sqrt(w.feed) : Math.min(1, (w.stab || 0) / 40) * 0.6 + w.power * 0.4;
     this.pulseAcc = (this.pulseAcc || 0) + (firing ? dt * (0.3 + 7 * feed) * (1 + 2.5 * tension) : 0);
     while (this.pulseAcc >= 1) {
       this.pulseAcc -= 0.6 + Math.random() * 0.8;

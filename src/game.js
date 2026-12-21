@@ -16,7 +16,7 @@ function fresh() {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
-    wormPeak: 0, wormOpen: false,
+    wormPeak: 0, wormOpen: false, inject: 0, crit: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -164,28 +164,48 @@ export function addBuff(kind, x, secs, name) {
   state.buffs.push({ kind, x, name, until: Date.now() + secs * 1000, secs });
 }
 
+// Entretien : chaque phase passée coûte en continu 10 % de la production qu'elle exigeait
+// (le trou de ver ouvert aussi). Un coût fixe, jamais plus que la production.
+export const UPKEEP_K = 0.1;
+export function upkeep() {
+  let u = 0;
+  for (let i = 0; i < state.phase; i++) u += PHASES[i].goal * UPKEEP_K;
+  if (state.wormOpen) u += PHASES[MAX_PHASE].goal * UPKEEP_K;
+  return Math.min(u, rate());
+}
+// Injection : la part choisie de ce qui reste, envoyée dans la masse critique de la phase.
+export const canInject = () => !(state.phase >= MAX_PHASE && (state.wormOpen || !hasTech('w-germe')));
+export const injRate = () => canInject() ? (state.inject || 0) * Math.max(0, rate() - upkeep()) : 0;
+export const netRate = () => Math.max(0, rate() - upkeep() - injRate());
+// Masse critique : à l'objectif de la phase injecté en continu, elle se remplit en ~80 s ;
+// elle fuit doucement, il faut donc injecter au moins un quart de l'objectif pour progresser.
+export const CRIT_FILL = 60, CRIT_LEAK = 0.004;
+export const critSpeed = () => injRate() / PHASES[state.phase].goal / CRIT_FILL - CRIT_LEAK;
+
 export function tick(dt) {
-  const g = rate() * dt;
-  state.am += g; state.total += g;
+  state.total += rate() * dt;
+  state.am += netRate() * dt;
+  if (canInject()) state.crit = Math.max(0, Math.min(1, (state.crit || 0) + critSpeed() * dt));
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
 }
-// Taille du germe (0 à 1) : du début de la phase III (1e7 AM/s) à l'objectif (1e10 AM/s), en échelle logarithmique.
-export const wormGrow = () => hasTech('w-germe') ? Math.max(0, Math.min(1, Math.log10(Math.max(1, state.wormPeak || 0) / 1e7) / 3)) : 0;
+// Taille du germe (0 à 1) : la masse critique injectée.
+export const wormGrow = () => hasTech('w-germe') ? (state.wormOpen ? 1 : state.crit || 0) : 0;
 
 export function phaseInfo() {
   const p = PHASES[state.phase];
-  // La jauge suit la production par seconde (sans les bonus temporaires).
-  const r = rateBase();
-  return { ...p, rate: r, progress: Math.min(1, r / p.goal), ready: r >= p.goal, lastPlayable: state.phase >= MAX_PHASE };
+  // La jauge est la masse critique : l'antimatière injectée.
+  const c = state.crit || 0;
+  return { ...p, rate: rate(), inj: injRate(), up: upkeep(), speed: critSpeed(), progress: c, ready: c >= 1, lastPlayable: state.phase >= MAX_PHASE };
 }
 
 export function expand() {
   const p = PHASES[state.phase];
-  if (rateBase() < p.goal) return false;
+  if ((state.crit || 0) < 1) return false;
+  state.crit = 0; state.inject = 0;
   if (state.phase >= MAX_PHASE) {
     // Fin de la phase III : le germe implose et s'ouvre en vrai trou de ver.
     if (state.wormOpen || !hasTech('w-germe')) return false;
@@ -241,7 +261,7 @@ export function load() {
   }
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
-  const gain = rateBase() * secs;
+  const gain = Math.max(0, rateBase() - upkeep()) * secs; // hors ligne : pas d'injection, l'entretien court
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   return { secs, gain };
