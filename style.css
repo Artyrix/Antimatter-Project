@@ -1753,3 +1753,6 @@ body.tree-open #pins { display: none; }
 .psl-z { left: 32%; width: 36%; top: 6px; height: 14px; box-shadow: none;
   background: linear-gradient(90deg, rgba(127, 255, 212, 0), rgba(127, 255, 212, .45) 50%, rgba(127, 255, 212, 0)); }
 .psl-z::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #7fffd4; box-shadow: 0 0 6px #7fffd4; }
+/* v0.37.2 : zone des bobines en dégradé centré (page Modules aussi) */
+.ic-cw i { left: 32%; width: 36%; box-shadow: none; background: linear-gradient(90deg, rgba(127, 255, 212, 0), rgba(127, 255, 212, .4) 50%, rgba(127, 255, 212, 0)); }
+.ic-cw i::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #7fffd4; }

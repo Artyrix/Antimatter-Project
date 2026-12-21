@@ -1458,20 +1458,22 @@ function drawModule(id, x, W, H, dt) {
     label(x, `faisceau ${nm.toFixed(0)} nm · absorption ${Math.round(ab * 100)} %`, 12, 38, rgba(col, 1));
     label(x, `énergie déposée ≈ ${fmt(n * 1.2e12 * ab)} J/s`, 12, 56);
   } else if (id === 'magneto') {
-    const imb = coilImb(state), leak = Math.max(0, imb - COIL_OK), cx = W / 2, cy = H * 0.52, rx = W * 0.36, ry = H * 0.26;
+    const leak = (1 - coilCenter(state)) * 0.35, cx = W / 2, cy = H * 0.52, rx = W * 0.36, ry = H * 0.26;
     for (let k = 1; k <= 5; k++) { x.strokeStyle = `rgba(159,180,255,${0.05 + k * 0.025})`; x.lineWidth = 1; x.beginPath(); x.ellipse(cx, cy, rx * (0.35 + k * 0.16), ry * (0.5 + k * 0.12), 0, 0, Math.PI * 2); x.stroke(); }
     [0, 1, 2].forEach((k) => {
-      const v = state.coils[k], ok = Math.abs(v - 0.5) <= COIL_OK, px = cx + (k - 1) * rx * 0.95;
-      x.strokeStyle = ok ? `rgba(127,255,212,${0.4 + v * 0.5})` : `rgba(255,122,122,${0.4 + v * 0.5})`; x.lineWidth = 3 + v * 4;
-      x.beginPath(); x.ellipse(px, cy, 10, ry * 1.25, 0, 0, Math.PI * 2); x.stroke();
-      label(x, `B${k + 1} ${Math.round(v * 100)} %`, px - 18, cy + ry * 1.25 + 18, ok ? '#7fffd4' : '#ff9c9c');
+      // Couleur continue : rouge loin du centre, de plus en plus vert en s'en approchant ; halo quand c'est parfait.
+      const v = state.coils[k], q = coilQ(state, k), px = cx + (k - 1) * rx * 0.95;
+      const rc = [Math.round(255 + (127 - 255) * q), Math.round(122 + (255 - 122) * q), Math.round(122 + (212 - 122) * q)].join(',');
+      x.shadowColor = `rgba(${rc},1)`; x.shadowBlur = 4 + 12 * q * q; x.strokeStyle = `rgba(${rc},${0.55 + 0.4 * q})`; x.lineWidth = 3 + v * 4;
+      x.beginPath(); x.ellipse(px, cy, 10, ry * 1.25, 0, 0, Math.PI * 2); x.stroke(); x.shadowBlur = 0;
+      label(x, `B${k + 1} · centrage ${Math.round(q * 100)} %`, px - 34, cy + ry * 1.25 + 18, `rgb(${rc})`);
     });
     const want = Math.min(160, 14 + n * 3);
     while (a.p.length < want) a.p.push({ ph: rnd(0, 6.28), r: rnd(0.15, 1), w: rnd(0.8, 1.6) * (Math.random() < 0.5 ? 1 : -1), z: rnd(0, 6.28) });
     a.p.length = Math.min(a.p.length, want);
     for (const p of a.p) {
       p.ph += p.w * dt * 1.4;
-      const wob = 1 + leak * 3 * Math.sin(t * 3 + p.z);
+      const wob = (0.8 + leak * 0.8) * (1 + leak * 3 * Math.sin(t * 3 + p.z));
       const px = cx + Math.cos(p.ph) * rx * p.r * wob, py = cy + Math.sin(p.ph) * ry * p.r * 0.8 * wob;
       x.fillStyle = 'rgba(255,140,230,.85)'; x.beginPath(); x.arc(px, py, 1.8, 0, Math.PI * 2); x.fill();
     }
@@ -1911,7 +1913,7 @@ function drawPins() {
       // Mini-scène : la même animation que le module, en petit, avec des traînées.
       x.save(); x.beginPath(); x.rect(0, 14, W, H - 14); x.clip(); x.translate(0, 7);
       pinSmall = true; drawModule(id, x, W, H - 10, dt); pinSmall = false; x.restore();
-      if (id === 'magneto') { const lk = Math.max(0, coilImb(state) - COIL_OK); L = lk ? `FUITE ${Math.round(lk * 300)} %` : 'NUAGE STABLE'; R = x2(coilMult(state)); rcol = lk ? '#ff9c9c' : '#7fffd4'; }
+      if (id === 'magneto') { const cc = coilCenter(state); L = `CONFINEMENT ${Math.round(cc * 100)} %`; R = x2(coilMult(state)); rcol = cc >= 0.9 ? '#7fffd4' : cc < 0.5 ? '#ff9c9c' : '#e8d27a'; }
       else if (id === 'accel') { L = state.accBoost > 0 ? `COLLISION ×2 · ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? 'FAISCEAU BLOQUÉ' : Math.abs(packPhase(state)) <= PACK_WIN ? 'DANS LE DÉTECTEUR' : 'ATTENDRE LE DÉTECTEUR'; R = recipeOf(state, 'accel').name.slice(0, 22).toUpperCase(); rcol = state.accLock > 0 ? '#ff9c9c' : Math.abs(packPhase(state)) <= PACK_WIN || state.accBoost > 0 ? '#7fffd4' : rc(1); }
       else if (id === 'vide') { L = `PRIORITÉ ${PARTS[state.vfocus].name.toUpperCase()}`; R = `${fmt(Object.values(partRates(state, hasTech)).reduce((a0, v) => a0 + v, 0))} /s`; }
       else if (id === 'catapulte') { L = `${state.cargo.reg} RÉG · ${state.cargo.he3} HE3 · ${state.cargo.ice} GLACE`; R = am(modProd('catapulte')) + '/s'; }
@@ -2029,8 +2031,8 @@ function renderInst() {
     let html = null;
     if (k === 'head') html = modHead(v);
     else if (k === 'lz') html = `Fréquence <b>${(400 + state.lfreq * 600).toFixed(0)} nm</b> · pic à ${(400 + laserPeak(state) * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : ''}">${x2(laserMult(state))}</b>`;
-    else if (k === 'coil') { const d = Math.abs(state.coils[v] - 0.5); el.textContent = d <= COIL_OK ? 'stable' : state.coils[v] > 0.5 ? 'trop fort' : 'trop faible'; el.className = d <= COIL_OK ? 'ok' : 'red'; continue; }
-    else if (k === 'coils') html = `Écart maximal <b>${Math.round(coilImb(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
+    else if (k === 'coil') { const q = coilQ(state, v); el.textContent = `${q < 0.97 ? (state.coils[v] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; el.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; continue; }
+    else if (k === 'coils') html = `Confinement <b>${Math.round(coilCenter(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
     else if (k === 'acc') html = state.accBoost > 0 ? `<b class="ok">Collision réussie : ×2</b> encore ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `<span class="red">Faisceau bloqué ${state.accLock.toFixed(1)} s</span>` : `${state.autoSync ? `Synchroniseur : ${x2(state.autoSync)} en continu · ` : ''}prochain croisement dans ${(((Math.PI / PACK_W) - ((state.playTime || 0) % (Math.PI / PACK_W)))).toFixed(1)} s`;
     else if (k === 'dy') { const d = state.dyson, dm = d.cells.filter((c) => c === CELL.DMG).length;
       html = `<b class="${d.pend ? 'ok' : ''}">${d.pend}</b> sonde${d.pend > 1 ? 's' : ''} à poser · ${state.owned.dyson} panneaux sur ${NCELL}${dm ? ` · <b class="red">${dm} endommagé${dm > 1 ? 's' : ''}</b>` : ''}<br>Réseau : chaque panneau rend en moyenne <b>${x2(dysonMult(state))}</b> · prochaine éruption dans ${dur(Math.max(0, d.nextFl))} environ`; }

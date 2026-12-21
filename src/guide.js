@@ -3,7 +3,7 @@
 // ou d'un clic sur « Compris » (ok). lead : l'étape guide jusqu'à sa page (bouton du menu, onglet).
 // sel : sélecteur de l'élément ; '@planet' = la planète au centre de la scène.
 import { state, hasTech, nextTier, tierOf, yardOpen } from './game.js';
-import { laserMult, coilImb, COIL_OK, crewUsed } from './systems.js';
+import { laserMult, coilCenter, crewUsed } from './systems.js';
 
 const own = (id) => state.owned[id] || 0;
 const y = () => state.yard;
@@ -51,7 +51,7 @@ export const GUIDE_STEPS = [
   { id: 'abl', page: 'inst', sel: '#in-cards .ab.lock', t: 'Automatiser plus tard', ok: true,
     x: 'Ce bloc indique la recherche (ligne <b>Automatisation</b> de l\'arbre) qui permettra au module de se régler seul.' },
   { id: 'mag', page: 'inst', tab: 'magneto', sel: '#in-cards .ic-coils', when: () => own('magneto') >= 1, lead: true, t: 'Les bobines',
-    x: 'Les trois bobines dérivent. Ramenez chaque curseur <b>au plus près du centre</b> : plus elles sont centrées, plus les pièges rendent ; déséquilibré, le nuage fuit. Ce réglage aussi peut s\'épingler sur la vue 3D.', until: () => coilImb(state) <= COIL_OK || (state.coilFix || 0) >= 1 },
+    x: 'Les trois bobines dérivent. Ramenez chaque curseur <b>au plus près du centre</b> : plus elles sont centrées, plus les pièges rendent ; déséquilibré, le nuage fuit. Ce réglage aussi peut s\'épingler sur la vue 3D.', until: () => coilCenter(state) >= 0.9 || (state.coilFix || 0) >= 1 },
   { id: 'acc', page: 'inst', tab: 'accel', sel: '#in-cards [data-hit]', when: () => own('accel') >= 1, lead: true, t: 'Faire collisionner',
     x: 'Le gros paquet tourne dans l\'anneau. Cliquez <b>Collision</b> quand il passe dans un détecteur (rectangle vert) : ×2 pendant 10 s. Raté, le faisceau se bloque un moment. Épinglé, le bouton reste sous la main sur la vue 3D.', until: () => state.accBoost > 0 },
   { id: 'rec', page: 'inst', tab: 'accel', sel: '#in-cards .ic-rs', when: () => own('vide') >= 1 || Object.values(state.part || {}).some((v) => v > 0), t: 'Les recettes', ok: true,
