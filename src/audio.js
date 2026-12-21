@@ -159,7 +159,8 @@ export function update(lasers, prodRate = 0) {
   if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime;
   // Seul le sursaut de puissance s'entend : plus de bourdonnement continu.
-  if (lasers > 0 && t >= nextSurge) { surge(Math.min(1, 0.4 + lasers / 60)); nextSurge = t + rand(2, 4); }
+  // (v0.20.1) Plus de sursaut périodique des lasers : ce souffle revenait toutes les 2-4 s partout, c'était pénible.
+  void t; void lasers;
 }
 // Un cliquetis du compteur : déclenché par l'affichage, quand un chiffre change réellement.
 // speed : 0 (lent) .. 1 (très rapide) — le déclic devient plus vif et plus aigu quand ça s'emballe.

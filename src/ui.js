@@ -78,7 +78,6 @@ export function init(callbacks) {
   });
   // Arbre de recherche : fenêtre libre. Échap ou un clic ailleurs la ferme.
   $('#tree-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTree(); });
-  $('#rt-close').addEventListener('click', () => toggleTree(false));
   makeFloat($('#rt-cardw'), 'rtcard');
   $('#rt-cardx').addEventListener('click', () => { $('#rt-cardw').hidden = true; Sfx.tick(); });
   makeFloat($('#rwid'), 'rwid', { at: 'left' });
@@ -90,7 +89,7 @@ export function init(callbacks) {
   });
   window.addEventListener('pointerdown', (e) => {
     if ($('#rtree').hidden || !$('#modal').hidden) return;
-    if (e.target.closest('#rtree, #tree-btn, #rwid, #opts, #scene')) return;
+    if (e.target.closest('#rtree, #tree-btn, #rwid, #opts, #scene, #rail')) return;
     toggleTree(false);
   }, true);
   // Glisser pour se déplacer, molette pour zoomer (autour du pointeur).
@@ -113,7 +112,6 @@ export function init(callbacks) {
     treeView.z = z1;
     applyTreeView();
   }, { passive: false });
-  $('#rt-fit').addEventListener('click', () => { fitTree(true); applyTreeView(); });
   $('#rt-grid').addEventListener('click', (e) => {
     if (drag && drag.moved) return;
     const n = e.target.closest('.rn[data-id]');
@@ -368,36 +366,49 @@ function toggleTree(on) {
   if (open) { treeView = null; $('#rt-cardw').hidden = false; renderTree(); }
 }
 
-// Rangé par catégorie : chaque domaine a son secteur ; la profondeur dans le domaine éloigne du centre.
-// Berceau au centre (5 domaines), le système autour (6 domaines), chacun près du domaine dont il prolonge la recherche.
-const LANE_ANG = [-54, -126, 18, 162, 90];          // Optique, Magnétisme, Particules, Astéroïdes, Lune (degrés)
-const SYS_ANG = [-50, 150, -100, -158, 12, 82];       // Ardentes, Rocheuses, Gazeuses, Glacées, Étoile, Logistique
-const TR = { R0: 210, ST: 125, GAP: 118 };           // premier anneau, pas entre anneaux, écart minimal entre deux nœuds
+// Rangé par catégorie, en lignes : une ligne par domaine de Berceau, de gauche à droite selon l'avancée.
+// Les branches du système prolongent, à droite de la séparation « Système solaire », la ligne du domaine
+// dont elles partent. L'ordre des lignes met côte à côte les domaines qui dépendent l'un de l'autre.
+const BANDS = [
+  { lane: 0, h: 180, sys: [[0, 0]] },              // Optique → Ardentes
+  { lane: 1, h: 290, sys: [[2, -75], [3, 75]] },   // Magnétisme → Gazeuses, Glacées
+  { lane: 2, h: 200, sys: [[4, 0]] },              // Particules → Étoile
+  { lane: 4, h: 200, sys: [[5, 0]] },              // Lune → Logistique
+  { lane: 3, h: 180, sys: [[1, 0]] },              // Astéroïdes → Rocheuses
+];
+const TR = { X0: 340, CW: 205, SYS: 5.5, SPREAD: 100 };
 let LAYOUT = null;
 function treeLayout() {
   if (LAYOUT) return LAYOUT;
   const ALL = [...TECHS, ...SYS_TECHS];
   const P = new Map();
-  const RS0 = TR.R0 + 5.3 * TR.ST;
-  const groups = new Map(); // domaine + anneau → nœuds
+  const total = BANDS.reduce((a, b) => a + b.h, 0);
+  let y = -total / 2;
+  const bandY = new Map(), sysY = new Map(), bands = [];
+  for (const b of BANDS) {
+    const cy = y + b.h / 2;
+    bandY.set(b.lane, cy);
+    for (const [sl, dy] of b.sys) sysY.set(sl, cy + dy);
+    bands.push({ ...b, y0: y, y1: y + b.h, cy });
+    y += b.h;
+  }
+  const xSys = TR.X0 + TR.SYS * TR.CW;
   for (const t of ALL) {
-    const k = `${t.sys ? 's' : 'b'}${t.lane}|${t.col}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(t);
+    const x = t.sys ? xSys + 60 + t.col * TR.CW : TR.X0 + t.col * TR.CW;
+    const cy = t.sys ? sysY.get(t.lane) : bandY.get(t.lane);
+    const sub = t.sys && BANDS.some((b) => b.sys.length > 1 && b.sys.some(([l]) => l === t.lane)) ? 0.62 : 1;
+    P.set(t.id, [x, cy + (t.off || 0) * TR.SPREAD * sub]);
   }
-  for (const [, ts] of groups) {
-    ts.sort((a, b) => (a.off || 0) - (b.off || 0));
-    const t0 = ts[0];
-    const r = t0.sys ? RS0 + t0.col * TR.ST : TR.R0 + t0.col * TR.ST;
-    const width = ((t0.sys ? 46 : 62) * Math.PI) / 180; // largeur utile du secteur
-    const step = ts.length > 1 ? Math.max(TR.GAP / r, Math.min(width / (ts.length - 1), (1.5 * TR.GAP) / r)) : 0;
-    const c = ((t0.sys ? SYS_ANG : LANE_ANG)[t0.lane] * Math.PI) / 180;
-    ts.forEach((t, i) => {
-      const a = ts.length === 1 ? c + (t.off || 0) * 0.25 * (width / 2) : c + (i - (ts.length - 1) / 2) * step;
-      P.set(t.id, [Math.cos(a) * r, Math.sin(a) * r]);
-    });
+  // Deux recherches à la même place : on les écarte verticalement.
+  for (let it = 0; it < 40; it++) for (let i = 0; i < ALL.length; i++) for (let j = i + 1; j < ALL.length; j++) {
+    const a = P.get(ALL[i].id), b = P.get(ALL[j].id);
+    if (Math.abs(a[0] - b[0]) < 150 && Math.abs(a[1] - b[1]) < 84) {
+      const d = (84 - Math.abs(a[1] - b[1])) / 2, sg = a[1] <= b[1] ? 1 : -1;
+      a[1] -= d * sg; b[1] += d * sg;
+    }
   }
-  LAYOUT = { ALL, P, RS0 };
+  const xs = [...P.values()].map((p) => p[0]);
+  LAYOUT = { ALL, P, bands, xSys, x1: Math.max(...xs) + 140, y0: -total / 2, y1: total / 2 };
   return LAYOUT;
 }
 const laneOf = (t) => (t.sys ? SYS_LANES : LANES)[t.lane];
@@ -418,8 +429,11 @@ function fitTree(force) {
   const vis = ALL.filter((t) => nodeState(t) !== 'hidden').map((t) => P.get(t.id)).concat([[0, 0]]);
   const x0 = Math.min(...vis.map((p) => p[0])) - 100, x1 = Math.max(...vis.map((p) => p[0])) + 100;
   const y0 = Math.min(...vis.map((p) => p[1])) - 70, y1 = Math.max(...vis.map((p) => p[1])) + 80;
-  const z = Math.max(0.78, Math.min(1.15, W / (x1 - x0), H / (y1 - y0))); // jamais trop petit pour être lu
-  treeView = { x: W / 2 - ((x0 + x1) / 2) * z, y: H / 2 - ((y0 + y1) / 2) * z, z };
+  const RAIL = 90; // la barre d'outils de gauche passe par-dessus l'arbre : on cadre à sa droite
+  const z = Math.max(0.78, Math.min(1.15, (W - RAIL) / (x1 - x0), H / (y1 - y0))); // jamais trop petit pour être lu
+  // Trop large : on cale le centre à gauche (on découvre la suite en glissant vers la droite).
+  const fitsX = (x1 - x0) * z <= W - RAIL;
+  treeView = { x: fitsX ? RAIL + (W - RAIL) / 2 - ((x0 + x1) / 2) * z : RAIL + 20 - x0 * z, y: H / 2 - ((y0 + y1) / 2) * z, z };
 }
 function applyTreeView() {
   const w = $('#rt-world');
@@ -427,37 +441,38 @@ function applyTreeView() {
 }
 
 // Brouillard : nébuleuse sombre, percée autour de ce qui est connu (calculée une fois par changement).
-const FOG_EXT = 1900, FOG_STEP = 7; // demi-taille du monde couvert, pixels du monde par pixel de brouillard
+const FOG_STEP = 7;
+let FOG_B = null; // { x, y, w, h } : rectangle du monde couvert par le brouillard // demi-taille du monde couvert, pixels du monde par pixel de brouillard
 let fogNoise = null;
 function drawFog(canvas, holes) {
-  const N = Math.round((FOG_EXT * 2) / FOG_STEP);
-  canvas.width = canvas.height = N;
-  if (!fogNoise) {
+  const B = FOG_B, NX = Math.round(B.w / FOG_STEP), NY = Math.round(B.h / FOG_STEP);
+  canvas.width = NX; canvas.height = NY;
+  if (!fogNoise || fogNoise.length !== NX * NY) {
     const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
     const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
       return (hash(xi, yi) * (1 - u) + hash(xi + 1, yi) * u) * (1 - v) + (hash(xi, yi + 1) * (1 - u) + hash(xi + 1, yi + 1) * u) * v; };
-    fogNoise = new Float32Array(N * N);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    fogNoise = new Float32Array(NX * NY);
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
       let s0 = 0, a = 0.5, fx = (x * FOG_STEP) / 150, fy = (y * FOG_STEP) / 150;
       for (let o = 0; o < 5; o++) { s0 += a * vn(fx, fy); fx *= 2.03; fy *= 2.03; a *= 0.5; }
-      fogNoise[y * N + x] = s0;
+      fogNoise[y * NX + x] = s0;
     }
   }
-  const clear = new Float32Array(N * N);
+  const clear = new Float32Array(NX * NY);
   for (const h of holes) {
-    const cx = (h.x + FOG_EXT) / FOG_STEP, cy = (h.y + FOG_EXT) / FOG_STEP, R = (h.r * 1.6) / FOG_STEP;
-    for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(N, Math.ceil(cy + R)); y++) {
-      for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(N, Math.ceil(cx + R)); x++) {
+    const cx = (h.x - B.x) / FOG_STEP, cy = (h.y - B.y) / FOG_STEP, R = (h.r * 1.6) / FOG_STEP;
+    for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(NY, Math.ceil(cy + R)); y++) {
+      for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(NX, Math.ceil(cx + R)); x++) {
         const d = (Math.hypot(x - cx, y - cy) * FOG_STEP) / h.r;
         const c = 1 - Math.max(0, (d - 0.55) / 1.05);
-        if (c > clear[y * N + x]) clear[y * N + x] = c;
+        if (c > clear[y * NX + x]) clear[y * NX + x] = c;
       }
     }
   }
-  const g = canvas.getContext('2d'), img = g.createImageData(N, N), D = img.data;
-  for (let i = 0; i < N * N; i++) {
+  const g = canvas.getContext('2d'), img = g.createImageData(NX, NY), D = img.data;
+  for (let i = 0; i < NX * NY; i++) {
     const n = fogNoise[i], edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
-    D[i * 4] = 10 + 22 * n; D[i * 4 + 1] = 9 + 14 * n; D[i * 4 + 2] = 22 + 30 * n; D[i * 4 + 3] = (1 - edge) * (0.62 + 0.2 * n) * 255;
+    D[i * 4] = 10 + 22 * n; D[i * 4 + 1] = 9 + 14 * n; D[i * 4 + 2] = 22 + 30 * n; D[i * 4 + 3] = (1 - edge) * (0.9 + 0.1 * n) * 255;
   }
   g.putImageData(img, 0, 0);
 }
@@ -471,7 +486,6 @@ function renderTree() {
   $('#tree-hint').textContent = can ? '!' : '';
   renderResearchWidget();
   if ($('#rtree').hidden) return;
-  $('#rt-rp').innerHTML = `${fmt(state.rp)} <small>PR · +${fmt(rpRate())}/s</small>`;
   const { ALL, P } = treeLayout();
   fitTree(false);
   const st = new Map(ALL.map((t) => [t.id, nodeState(t)]));
@@ -501,20 +515,22 @@ function renderTree() {
         svg.push(`<line class="rl ${ps === 'done' ? 'on' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="--c:${c}"/>`);
       }
     }
-    // Catégories : un nom au bord intérieur de chaque secteur, seulement là où l'on voit déjà quelque chose.
-    const { RS0 } = treeLayout();
-    const names = [...LANES.map((L, i) => [L, LANE_ANG[i], TR.R0 - 62, ALL.filter((t) => !t.sys && t.lane === i)]),
-      ...SYS_LANES.map((L, i) => [L, SYS_ANG[i], RS0 - 66, ALL.filter((t) => t.sys && t.lane === i)])]
-      .map(([L, deg, r, ts]) => {
-        if (!ts.some((t) => st.get(t.id) !== 'hidden')) return '';
-        const a = (deg * Math.PI) / 180;
-        return `<div class="rt-lane" style="left:${Math.cos(a) * r}px;top:${Math.sin(a) * r - 7}px;--c:${L.color}">${L.name}</div>`;
-      }).join('');
-    // Séparations entre secteurs (le brouillard les cache là où rien n'est exploré).
-    const sepA = (arr) => { const v = [...arr].sort((a, b) => a - b); return v.map((x, i) => { const y = i + 1 < v.length ? v[i + 1] : v[0] + 360; return (x + y) / 2; }); };
-    for (const d of sepA(LANE_ANG)) { const a = (d * Math.PI) / 180; svg.unshift(`<line class="rsep" x1="${Math.cos(a) * 120}" y1="${Math.sin(a) * 120}" x2="${Math.cos(a) * (RS0 - 90)}" y2="${Math.sin(a) * (RS0 - 90)}"/>`); }
-    for (const d of sepA(SYS_ANG)) { const a = (d * Math.PI) / 180; svg.unshift(`<line class="rsep" x1="${Math.cos(a) * (RS0 - 40)}" y1="${Math.sin(a) * (RS0 - 40)}" x2="${Math.cos(a) * (RS0 + 3.6 * TR.ST)}" y2="${Math.sin(a) * (RS0 + 3.6 * TR.ST)}"/>`); }
-    svg.unshift(`<circle class="rsep" cx="0" cy="0" r="${RS0 - 70}" fill="none"/>`);
+    // Catégories : bandes horizontales, nom à gauche ; noms des branches du système au début de leur ligne.
+    const Lb = treeLayout();
+    const seenLane = (sys, l) => ALL.some((t) => !!t.sys === sys && t.lane === l && st.get(t.id) !== 'hidden');
+    let names = '';
+    Lb.bands.forEach((b, k) => {
+      if (k) svg.unshift(`<line class="rsep" x1="${TR.X0 - 120}" y1="${b.y0}" x2="${Lb.x1}" y2="${b.y0}"/>`);
+      if (seenLane(false, b.lane)) names += `<div class="rt-lane band" style="left:${TR.X0 - 78}px;top:${b.cy - 9}px;--c:${LANES[b.lane].color}">${LANES[b.lane].name}</div>`;
+      for (const [sl] of b.sys) {
+        if (!seenLane(true, sl)) continue;
+        const ts = ALL.filter((t) => t.sys && t.lane === sl).map((t) => pos(t));
+        const yy = Math.min(...ts.map((p) => p[1]));
+        names += `<div class="rt-lane" style="left:${Lb.xSys + 60}px;top:${yy - 52}px;--c:${SYS_LANES[sl].color}">${SYS_LANES[sl].name}</div>`;
+      }
+    });
+    svg.unshift(`<line class="rsep sys" x1="${Lb.xSys - 40}" y1="${Lb.y0}" x2="${Lb.xSys - 40}" y2="${Lb.y1}"/>`);
+    if (state.phase >= 1 || ALL.some((t) => t.sys && st.get(t.id) !== 'hidden')) names += `<div class="rt-zone" style="left:${Lb.xSys - 40}px;top:${Lb.y1 + 14}px">Système solaire →</div>`;
     const nodes = ALL.filter((t) => st.get(t.id) !== 'hidden').map((t) => {
       const [x, y] = pos(t), s0 = st.get(t.id), seen = s0 === 'seen';
       return `<div class="rn ${s0}${t.id === pickTech ? ' pick' : ''}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${laneOf(t).color}">
@@ -526,17 +542,19 @@ function renderTree() {
       <div class="rt-core"><b>✺</b><span>Antimatière</span></div>${nodes}`;
     if (!fog || refog) {
       fog = document.createElement('canvas');
-      const holes = [{ x: 0, y: 0, r: 170 }];
+      const holes = [{ x: 0, y: 0, r: 190 }];
       for (const t of ALL) {
         const s0 = st.get(t.id), [x, y] = pos(t);
         if (s0 === 'done') holes.push({ x, y, r: 135 });
         else if (s0 === 'open' || s0 === 'run') holes.push({ x, y, r: 85 });
         else if (s0 === 'seen') holes.push({ x, y, r: 62 });
       }
+      const Lf = treeLayout();
+      FOG_B = { x: -500, y: Lf.y0 - 500, w: Lf.x1 + 1000, h: Lf.y1 - Lf.y0 + 1000 };
       drawFog(fog, holes);
     }
     fog.className = 'rt-fog';
-    fog.style.cssText = `left:${-FOG_EXT}px;top:${-FOG_EXT}px;width:${FOG_EXT * 2}px;height:${FOG_EXT * 2}px`;
+    fog.style.cssText = `left:${FOG_B.x}px;top:${FOG_B.y}px;width:${FOG_B.w}px;height:${FOG_B.h}px`;
     world.insertBefore(fog, world.querySelector('.rt-lane') || world.querySelector('.rt-core'));
   }
   applyTreeView();
@@ -590,7 +608,7 @@ function renderCard(st) {
 // Jauge de la recherche en cours, sur la vue principale (fenêtre déplaçable).
 function renderResearchWidget() {
   const w = $('#rwid');
-  w.hidden = state.phase === 0 && !state.techs.length && !state.res && state.rp < 5;
+  w.hidden = !state.res; // seulement pendant une recherche
   if (w.hidden) return;
   $('#rw-rp').textContent = `${fmt(state.rp)} PR`;
   const r = state.res;

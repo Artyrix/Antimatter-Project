@@ -985,4 +985,13 @@ body.tree-open #shop { visibility: hidden; }
 #rt-card { border-left: 0; background: none; max-height: calc(100vh - 220px); }
 #rt-cardw #rt-card { padding: 12px 14px 14px; }
 .rn .rnm { font-size: 13px; }
-body.tree-open #scene .labels, body.tree-open #rwid, body.tree-open #goal, body.tree-open #views { visibility: hidden; }
+body.tree-open #scene .labels, body.tree-open #rwid, body.tree-open #goal, body.tree-open #boss { visibility: hidden; }
+
+/* v0.20.1 : arbre opaque, sans bandeau ; la barre d'outils de gauche reste par-dessus. */
+#rtree { top: 64px; background: #06060f; backdrop-filter: none; }
+#rt-grid { background: radial-gradient(ellipse at 30% 50%, #0d0b20, #05040c 80%); }
+#rail { z-index: 20; background: rgba(5, 5, 14, .92); }
+.rsep { stroke: rgba(150, 140, 200, .14); stroke-width: 1; stroke-dasharray: 3 7; }
+.rsep.sys { stroke: rgba(255, 224, 140, .3); stroke-dasharray: 6 6; stroke-width: 1.4; }
+.rt-lane.band { transform: translate(-100%, 0); font-size: 13px; letter-spacing: .32em; }
+.rt-zone { position: absolute; transform: translateX(-50%); font-size: 11.5px; font-weight: 700; letter-spacing: .34em; text-transform: uppercase; color: #ffe08c; opacity: .75; white-space: nowrap; }
