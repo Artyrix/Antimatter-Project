@@ -256,13 +256,12 @@ function prodHtml(loc, rows) {
     }
     return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
       <div class="ico">${b.icon}<em></em></div>
-      <div class="mid"><div class="nm">${b.name}${state.auto[b.id] && canAuto(b) ? ' <i class="ab" title="Achat automatique">⚙</i>' : ''}</div><div class="sb">${pips(tier)}<span class="pr"></span></div></div>
+      <div class="mid"><div class="nm">${b.name}${state.auto[b.id] && canAuto(b) ? ' <i class="ab" title="Achat automatique">⚙</i>' : ''}</div><div class="sb"><span class="pr"></span></div><div class="shr">${pips(tier)}<s><i></i></s><em></em></div></div>
       ${b.id === 'dyson' ? '<button class="buy yardbtn" data-page="yard"><span>Par sondes</span><b>Au chantier</b></button>' : `<button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>`}${more}</div>`;
   }).join('');
   if (loc === 'system') {
-    html += `<div class="sec">Planètes</div>${PLANETS.map((p) => `<div class="plc" data-go="${p.id}" style="--c:${state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695'}"><i></i><div><b>${p.name}</b><span>${state.explored.includes(p.id) ? PTYPES[p.type].name : 'Monde inexploré'}</span></div><div class="pls" data-pl="${p.id}"></div></div>`).join('')}`;
+    html += PLANETS.filter((p) => !colonized(p.id)).map((p) => `<div class="plc${openPl === p.id ? ' on' : ''}" data-plo="${p.id}" style="--c:${state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695'}"><i></i><div><b>${p.name}</b><span>${state.explored.includes(p.id) ? PTYPES[p.type].name : 'Monde inexploré'}</span></div><div class="pls" data-pl="${p.id}"></div></div>${openPl === p.id ? colonyCard(p) : ''}`).join('');
   }
-  if (!rows.length && !(L.colony && !colonized(loc)) && loc !== 'system') html += '<div class="empty">Rien à construire ici pour l\'instant.</div>';
   return html;
 }
 function colonyCard(p) {
@@ -296,21 +295,16 @@ function shares() {
   return { out: out.sort((a, c) => c.v - a.v), sum };
 }
 
+// Production : une seule fenêtre pour tout le système, une section repliable par astre, rangées en deux colonnes.
+let openPl = null;
+const LOC_RATE = (loc) => locRows(loc).reduce((a, { b, known }) => a + (known && b.res !== 'rp' ? (prodEach(b.id) || 0) * (state.owned[b.id] || 0) : 0), 0);
 function renderList() {
-  const loc = curLoc();
-  // Onglets
-  const tabs = LOCS.filter(locOpen);
-  const tsig = tabs.map((l) => l.id).join(',') + '|' + loc;
-  const te = $('#pr-tabs');
-  if (te.dataset.sig !== tsig) {
-    te.dataset.sig = tsig;
-    te.innerHTML = tabs.map((l) => `<button data-loc="${l.id}" class="${l.id === loc ? 'on' : ''}" style="--c:${l.color}"><i>${l.icon}</i>${l.name}</button>`).join('');
-    te.hidden = tabs.length < 2;
-  }
+  const groups = LOCS.filter(locOpen).filter((l) => l.id === 'system' || locRows(l.id).length);
+  state.fold = state.fold || {};
   // Total et parts
   const sh = shares();
   $('#pr-tot').innerHTML = `+${fmt(netRate())}<i>AM/s</i>`;
-  const top = sh.out.slice(0, 3).map((x) => `${x.b.name} ${Math.round((x.v / sh.sum) * 100)} %`).join(' · ');
+  const top = groups.filter((l) => l.id !== 'system').map((l) => { const v = LOC_RATE(l.id); return v > 0 && sh.sum ? `${l.name} ${Math.round((v / sh.sum) * 100)} %` : ''; }).filter(Boolean).join(' · ');
   if ($('#pr-sh').textContent !== top) $('#pr-sh').textContent = top || 'Construisez une première méthode.';
   const barSig = sh.out.map((x) => `${x.b.id}:${Math.round((x.v / sh.sum) * 200)}`).join(',');
   const bar = $('#pr-bar');
@@ -320,18 +314,29 @@ function renderList() {
     bar.innerHTML = t6.map((x) => `<i style="flex:${x.v / sh.sum};background:${x.b.color}" title="${x.b.name} · ${Math.round((x.v / sh.sum) * 100)} %"></i>`).join('')
       + (rest > 0 ? `<i style="flex:${rest / sh.sum};background:#4a4660" title="Autres"></i>` : '');
   }
-  // Lignes
-  const rows = locRows(loc);
-  const sig = `${loc}|${openRow}|${colonized(loc)}|${canColonizeType(PL[loc] ? PL[loc].type : '')}|${hasEffect('autotier')}|`
-    + rows.map(({ b, known }) => { const nt = nextTier(b.id); return `${b.id}${known}${tierOf(b.id)}${nt ? nt.ready : ''}${canAuto(b)}${state.auto[b.id] ? 1 : 0}`; }).join(',');
+  // Sections
+  const sig = `${openRow}|${openPl}|${JSON.stringify(state.fold)}|${hasEffect('autotier')}|${state.explored.length}|${state.colonies.length}|${Object.keys(state.survey).length}|${state.yard.flights.length}|`
+    + groups.map((l) => l.id + ':' + locRows(l.id).map(({ b, known }) => { const nt = nextTier(b.id); return `${b.id}${known}${tierOf(b.id)}${nt ? nt.ready : ''}${canAuto(b)}${state.auto[b.id] ? 1 : 0}`; }).join(',')).join('|')
+    + PLANETS.map((p) => canColonizeType(p.type)).join('');
   const list = $('#pr-list');
-  if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.innerHTML = prodHtml(loc, rows); }
+  if (list.dataset.sig !== sig) {
+    list.dataset.sig = sig;
+    list.innerHTML = groups.map((l) => { const shut = !!state.fold[l.id];
+      return `<section class="grp${shut ? ' shut' : ''}" style="--c:${l.color}"><div class="grp-h" data-fold="${l.id}"><span class="ar">${shut ? '▸' : '▾'}</span><i>${l.icon}</i>${l.name}<em data-gt="${l.id}"></em></div>${shut ? '' : prodHtml(l.id, locRows(l.id))}</section>`; }).join('');
+  }
+  for (const e of list.querySelectorAll('[data-gt]')) {
+    const id = e.dataset.gt, v = id === 'system' ? null : LOC_RATE(id), rp = locRows(id).find(({ b }) => b.res === 'rp');
+    const h = id === 'system' ? `${PLANETS.filter((p) => !colonized(p.id)).length} mondes` : `${fmt(v)} AM/s${rp && state.owned[rp.b.id] ? ` · ${fmt(prodEach(rp.b.id) * state.owned[rp.b.id])} PR/s` : ''}`;
+    if (e.textContent !== h) e.textContent = h;
+  }
   for (const it of list.querySelectorAll('.it[data-id]')) {
     const b = B[it.dataset.id], n = state.owned[b.id], each = prodEach(b.id), u = unitOf(b);
     it.querySelector('.ico em').textContent = n || '';
     it.querySelector('.ico em').hidden = !n;
     const p = n ? `<b>${fmt(each * n)}</b> ${u}/s` : `${fmt(each)} ${u}/s par ${b.unit}`;
     const pe = it.querySelector('.pr'); if (pe.innerHTML !== p) pe.innerHTML = p;
+    { const part = b.res === 'rp' || !sh.sum ? 0 : (each * n) / sh.sum, se = it.querySelector('.shr');
+      if (se) { se.querySelector('s i').style.width = `${Math.min(100, part * 100).toFixed(1)}%`; const t = b.res === 'rp' ? 'recherche' : `${(part * 100).toLocaleString('fr-FR', { maximumFractionDigits: part < 0.1 ? 1 : 0 })} %`; const em = se.querySelector('em'); if (em.textContent !== t) em.textContent = t; } }
     const q = qtyOf(b), c = costOf(b, q), ok = state.am >= c;
     const bt = it.querySelector('.buy');
     if (b.id === 'magneto') it.classList.toggle('alert', coilMult(state) < 0.85);
@@ -352,10 +357,8 @@ function renderList() {
   }
   for (const el of list.querySelectorAll('[data-pl]')) { const h = planetStatus(PL[el.dataset.pl]); if (el.dataset.sig !== h) { el.innerHTML = h; el.dataset.sig = h; } }
   const cc = list.querySelector('.colo-c');
-  if (cc) { const p = PL[loc]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
-  const anyAct = rows.some(({ b, known }) => known && state.am >= costOf(b, 1));
-  $('#pr-hint').textContent = rows.some((r) => r.known) ? 'Cliquez une ligne pour le détail, les paliers et l\'achat automatique.' : '';
-  void anyAct;
+  if (cc && openPl) { const p = PL[openPl]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
+  $('#pr-hint').textContent = 'Un titre replie son astre ; une ligne montre le détail, les paliers et l\'achat automatique.';
 }
 
 function bindProd() {
@@ -368,16 +371,16 @@ function bindProd() {
     for (const x of $('#pr-qty').children) x.classList.toggle('on', x === q);
     Sfx.tick(); refresh();
   });
-  $('#pr-tabs').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-loc]');
-    if (t) { Sfx.tick(); cb.onView(t.dataset.loc); }
-  });
   $('#pr-list').addEventListener('click', (e) => {
+    const fo = e.target.closest('[data-fold]');
+    if (fo) { state.fold = state.fold || {}; state.fold[fo.dataset.fold] = !state.fold[fo.dataset.fold]; Sfx.tick(); save(); refresh(); return; }
+    const plo = e.target.closest('[data-plo]');
+    if (plo) { openPl = openPl === plo.dataset.plo ? null : plo.dataset.plo; Sfx.tick(); refresh(); return; }
     const col = e.target.closest('[data-col]');
     if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
     const pg = e.target.closest('[data-page]');
-    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && PL[curLoc()]) { sysSel = curLoc(); sysSig = ''; } openPage(pg.dataset.page); return; }
+    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && openPl) { sysSel = openPl; sysSig = ''; } openPage(pg.dataset.page); return; }
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     const bb = e.target.closest('[data-buy]');
@@ -1428,7 +1431,7 @@ function nmColor(nm) {
   return [150, 20, 40];
 }
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-function label(x, txt, X, Y, c = '#9aa4c4') { x.fillStyle = c; x.font = '600 12px Rajdhani'; x.fillText(txt, X, Y); }
+function label(x, txt, X, Y, c = '#9aa4c4') { if (pinSmall) return; x.fillStyle = c; x.font = '600 12px Rajdhani'; x.fillText(txt, X, Y); }
 function drawModule(id, x, W, H, dt) {
   const t = performance.now() / 1000, n = state.owned[id] || 0, a = AN(id);
   if (id === 'laser') {
@@ -1675,10 +1678,10 @@ function drawRing(f) {
   }
 function drawInst() {
   const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
-  if (!page) drawPins(fit);
-  if ($('#inst').hidden) return;
   const now = performance.now();
   if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); } }
+  if (!page) drawPins();
+  if ($('#inst').hidden) return;
   const mdt = Math.min(0.1, (now - (drawInst.last || now)) / 1000); drawInst.last = now;
   if (instTab === 'dyson') drawDyson(fit);
   else { const mc = $('#md-cv'); if (mc && mc.clientWidth) { const [x, W, H] = fit(mc); drawModule(instTab, x, W, H, mdt); } }
@@ -1775,14 +1778,15 @@ function cmdSummary(id) {
 const PIN_AUTO = { laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' };
 let pinSig = '';
 function pinBody(id) {
-  if (id === 'laser') return `<canvas class="pin-cv" data-pcv="lz"></canvas><input type="range" class="ic-rg" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">`;
-  if (id === 'magneto') return `<div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>B${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-pl="coil:${k}"></em></div>`).join('')}</div>`;
-  if (id === 'accel') return `<canvas class="pin-cv ring" data-pcv="ring"></canvas><button class="ic-go big" data-hit="1">Collision !</button>`;
-  if (id === 'vide') return `<div class="pin-row">${PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => `<button class="pin-b${state.vfocus === k ? ' on' : ''}" data-focus="${k}" style="--pc:${PARTS[k].c}">${PARTS[k].icon} ${PARTS[k].name}</button>`).join('')}</div>`;
-  if (id === 'labo') return Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('') + `<div class="pin-s">Chercheurs ${crewUsed(state)} / ${crewMax(state)}</div>`;
-  if (id === 'catapulte') return Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.icon} ${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('') + `<div class="pin-s">${catSlots(state, hasEffect)} soutes par cargo</div>`;
-  if (id === 'collune') return `<div class="pin-row col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="pin-b${state.recipe.collune === r.id ? ' on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name} <em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
-  if (id === 'dyson') return `<button class="ic-go big" data-dbest="1">Poser sur la meilleure case</button>`;
+  const cv = `<canvas class="pin-cv" data-pcv="${id}"></canvas>`;
+  if (id === 'laser') return `${cv}<input type="range" class="ic-rg pin-spec" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">`;
+  if (id === 'magneto') return `${cv}<div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>B${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-pl="coil:${k}"></em></div>`).join('')}</div>`;
+  if (id === 'accel') return `${cv}<button class="ic-go big" data-hit="1">Collision !</button>`;
+  if (id === 'vide') return `${cv}<div class="pin-row">${PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => `<button class="pin-b${state.vfocus === k ? ' on' : ''}" data-focus="${k}" style="--pc:${PARTS[k].c}">${PARTS[k].icon} ${PARTS[k].name}</button>`).join('')}</div>`;
+  if (id === 'labo') return cv + Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('') + `<div class="pin-s">Chercheurs ${crewUsed(state)} / ${crewMax(state)}</div>`;
+  if (id === 'catapulte') return cv + Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.icon} ${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('') + `<div class="pin-s">${catSlots(state, hasEffect)} soutes par cargo</div>`;
+  if (id === 'collune') return `${cv}<div class="pin-row col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="pin-b${state.recipe.collune === r.id ? ' on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name} <em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
+  if (id === 'dyson') return `${cv}<button class="ic-go big" data-dbest="1">Poser sur la meilleure case</button>`;
   return '';
 }
 function pinLive(id) {
@@ -1807,9 +1811,15 @@ function renderPins() {
       if (fresh) {
         el = document.createElement('aside'); el.className = 'fw pin'; el.dataset.pinw = id; el.style.setProperty('--c', B[id].color);
         el.innerHTML = `<div class="fw-head" title="Glisser pour déplacer"><i class="pin-i">${B[id].icon}</i><span class="fw-t">${TAB_NAME[id]}</span><button class="pin-h" data-pingo="${id}" title="Ouvrir le module">⤢</button><button class="pin-h" data-pinx="${id}" title="Fermer le raccourci">✕</button></div><div class="fw-body"><div class="pin-in"></div><div class="pin-st" data-pl="st"></div></div>`;
-        el.style.top = `${120 + k * 40}px`;
         box.appendChild(el);
-        makeFloat(el, `pin-${id}`, { at: 'left', x: 96 + (k % 4) * 282, y: 300 + Math.floor(k / 4) * 60 });
+        el.querySelector('.pin-in').innerHTML = pinBody(id);
+        // Place par défaut : la première case libre (de gauche à droite, puis en dessous), sans chevaucher les autres épingles.
+        const others = [...box.children].filter((o) => o !== el).map((o) => o.getBoundingClientRect()), bw = 276, bh = el.offsetHeight || 260, A = box.getBoundingClientRect();
+        let px = 96, py = 300, found = false;
+        for (let yy = 90; yy + bh <= A.height - 8 && !found; yy += 20) for (let xx = 96; xx + bw <= A.width * 0.62 && !found; xx += 20) {
+          if (others.every((o) => xx + bw <= o.left - A.left - 6 || xx >= o.right - A.left + 6 || yy + bh <= o.top - A.top - 6 || yy >= o.bottom - A.top + 6)) { px = xx; py = yy; found = true; }
+        }
+        makeFloat(el, `pin-${id}`, { at: 'left', x: px, y: py });
       }
       if (!(instDrag && el.contains(instDrag))) el.querySelector('.pin-in').innerHTML = pinBody(id);
     });
@@ -1838,12 +1848,67 @@ function onPinClick(e) {
   if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
   onInstClick(e); pinSig = '';
 }
-// Dessins des épingles : le spectre des lasers, l'anneau des accélérateurs.
-function drawPins(fit) {
+// Réglages épinglés : mi-oscilloscope (tracé à persistance, graduations, valeurs en tête), mi-scène vivante,
+// toujours aux couleurs du module. Oscilloscope pour les réglages « courbe » (lasers, labos, collisionneur),
+// mini-scène pour ce qui se voit (pièges, accélérateurs, vide, catapulte, Dyson).
+const PIN_SCOPE = new Set(['laser', 'labo', 'collune']);
+let pinSmall = false, pinLast = 0;
+const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function drawPins() {
+  const now = performance.now(), dt = Math.min(0.1, (now - (pinLast || now)) / 1000); pinLast = now;
   for (const cv of document.querySelectorAll('#pins canvas[data-pcv]')) {
     if (!cv.clientWidth) continue;
-    if (cv.dataset.pcv === 'lz') drawSpectrum(fit(cv));
-    else drawRing(fit(cv));
+    const id = cv.dataset.pcv, W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
+    const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0);
+    const col = hexRGB(B[id].color), rc = (a) => `rgba(${col[0]},${col[1]},${col[2]},${a})`;
+    // Persistance : l'image précédente s'efface lentement (traînées), sur un fond teinté du module.
+    x.globalCompositeOperation = 'source-over';
+    x.fillStyle = `rgba(${Math.round(col[0] * 0.03)},${Math.round(col[1] * 0.03 + 4)},${Math.round(col[2] * 0.04 + 8)},${PIN_SCOPE.has(id) ? 0.38 : 0.45})`; x.fillRect(0, 0, W, H);
+    // Graduations d'oscilloscope.
+    x.strokeStyle = rc(0.07); x.lineWidth = 1;
+    for (let i = 1; i < 10; i++) { x.beginPath(); x.moveTo(i * W / 10, 14); x.lineTo(i * W / 10, H); x.stroke(); }
+    for (let j = 1; j < 5; j++) { x.beginPath(); x.moveTo(0, 14 + j * (H - 14) / 5); x.lineTo(W, 14 + j * (H - 14) / 5); x.stroke(); }
+    let L = '', R = '', rcol = rc(1);
+    if (id === 'laser') {
+      const pk = laserPeak(state), b = H - 6, a = absorb(state.lfreq, pk), nmv = 400 + state.lfreq * 600, wc = nmColor(nmv);
+      x.shadowColor = rc(1); x.shadowBlur = 8; x.strokeStyle = rc(0.95); x.lineWidth = 1.6; x.beginPath();
+      for (let i = 0; i <= W; i += 2) { const y = b - absorb(i / W, pk) * (b - 22) + Math.sin(i * 0.7 + performance.now() / 33) * 0.4; i ? x.lineTo(i, y) : x.moveTo(i, y); }
+      x.stroke(); x.shadowBlur = 0;
+      const fx = state.lfreq * W, y = b - a * (b - 22);
+      x.strokeStyle = rgba(wc, 0.85); x.setLineDash([3, 3]); x.beginPath(); x.moveTo(fx, 14); x.lineTo(fx, H); x.stroke(); x.setLineDash([]);
+      x.shadowColor = rgba(wc, 1); x.shadowBlur = 6 + 10 * a; x.fillStyle = a > 0.6 ? '#ffffff' : rgba(wc, 1); x.beginPath(); x.arc(fx, y, 3 + 1.5 * Math.sin(performance.now() / 160), 0, 7); x.fill(); x.shadowBlur = 0;
+      L = `λ ${nmv.toFixed(0)} nm`; R = `ABS ${Math.round(a * 100)} %`; rcol = a > 0.6 ? '#7fffd4' : rc(1);
+    } else if (id === 'labo') {
+      const h = modHist.labo || [], mx = Math.max(1e-9, ...h);
+      x.shadowColor = rc(1); x.shadowBlur = 8; x.strokeStyle = rc(0.95); x.lineWidth = 1.6; x.beginPath();
+      h.forEach((v, i) => { const px = W - (h.length - 1 - i) * (W / 119), py = H - 6 - (v / mx) * (H - 28); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); x.shadowBlur = 0;
+      if (state.res) { x.fillStyle = rc(0.25); x.fillRect(0, H - 3, W, 3); x.fillStyle = rc(1); x.fillRect(0, H - 3, W * researchProgress(), 3); }
+      L = `${pr(modProd('labo'))} PR/s`; R = state.res ? `${T[state.res.id].name.slice(0, 18)} ${Math.floor(researchProgress() * 100)} %` : 'AUCUNE RECHERCHE'; rcol = state.res ? rc(1) : '#ff9c9c';
+    } else if (id === 'collune') {
+      const T0 = 3600, b = H - 6, yv = (tt) => b - (1 - Math.exp(-tt / 900)) * (b - 22);
+      x.shadowColor = rc(1); x.shadowBlur = 8; x.strokeStyle = rc(0.9); x.lineWidth = 1.6; x.beginPath();
+      for (let i = 0; i <= W; i += 2) { const yy = yv(i / W * T0); i ? x.lineTo(i, yy) : x.moveTo(i, yy); } x.stroke(); x.shadowBlur = 0;
+      const c0 = Math.min(1, (state.camp || 0) / T0) * W; x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(c0, yv(Math.min(T0, state.camp || 0)), 3.5, 0, 7); x.fill(); x.shadowBlur = 0;
+      L = `CAMPAGNE ${dur(state.camp || 0)}`; R = x2(campMult(state));
+    } else if (id === 'dyson') {
+      const g = dyGeom(W, H - 14), dd = state.dyson;
+      for (let i = 0; i < NCELL; i++) { const [cx, cy] = dyCenter(g, i), c = dd.cells[i]; x.fillStyle = c === CELL.OK ? rc(0.55 + 0.15 * Math.sin(performance.now() / 400 + i)) : c === CELL.DMG ? 'rgba(255,90,90,.6)' : isFlare(dd, i) ? 'rgba(255,156,122,.18)' : rc(0.08);
+        x.beginPath(); x.arc(cx, cy + 14, g.s * 0.55, 0, 7); x.fill(); }
+      L = `${state.owned.dyson} / ${NCELL} PANNEAUX`; R = `RÉSEAU ${x2(dysonMult(state))}`;
+    } else {
+      // Mini-scène : la même animation que le module, en petit, avec des traînées.
+      x.save(); x.beginPath(); x.rect(0, 14, W, H - 14); x.clip(); x.translate(0, 7);
+      pinSmall = true; drawModule(id, x, W, H - 10, dt); pinSmall = false; x.restore();
+      if (id === 'magneto') { const lk = Math.max(0, coilImb(state) - COIL_OK); L = lk ? `FUITE ${Math.round(lk * 300)} %` : 'NUAGE STABLE'; R = x2(coilMult(state)); rcol = lk ? '#ff9c9c' : '#7fffd4'; }
+      else if (id === 'accel') { L = state.accBoost > 0 ? `COLLISION ×2 · ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? 'FAISCEAU BLOQUÉ' : Math.abs(packPhase(state)) <= PACK_WIN ? 'DANS LE DÉTECTEUR' : 'ATTENDRE LE DÉTECTEUR'; R = recipeOf(state, 'accel').name.slice(0, 22).toUpperCase(); rcol = state.accLock > 0 ? '#ff9c9c' : Math.abs(packPhase(state)) <= PACK_WIN || state.accBoost > 0 ? '#7fffd4' : rc(1); }
+      else if (id === 'vide') { L = `PRIORITÉ ${PARTS[state.vfocus].name.toUpperCase()}`; R = `${fmt(Object.values(partRates(state, hasTech)).reduce((a0, v) => a0 + v, 0))} /s`; }
+      else if (id === 'catapulte') { L = `${state.cargo.reg} RÉG · ${state.cargo.he3} HE3 · ${state.cargo.ice} GLACE`; R = am(modProd('catapulte')) + '/s'; }
+    }
+    // Bandeau de mesure en tête, comme sur un appareil.
+    x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, 14);
+    x.font = '700 10px Rajdhani'; x.textAlign = 'left'; x.fillStyle = id === 'laser' || id === 'labo' || id === 'collune' || id === 'dyson' || id === 'vide' || id === 'catapulte' ? rc(1) : rcol; x.fillText(L, 4, 10.5);
+    x.textAlign = 'right'; x.fillStyle = rcol; x.fillText(R, W - 4, 10.5); x.textAlign = 'left';
   }
 }
 

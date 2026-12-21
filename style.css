@@ -1674,3 +1674,33 @@ body.tree-open #pins { display: none; }
 .md-pin { margin-left: 14px; padding: 4px 10px; font-size: 12px; color: #9aa4c4; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
 .md-pin:hover { color: #eef1ff; } .md-pin.on { color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
 .pin-h { width: 26px; height: 26px; display: grid; place-items: center; color: var(--dim); font-weight: 700; } .pin-h:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+/* v0.36 : Production unifiée — une section repliable par astre, deux colonnes, stats du tableau */
+#prod { width: 600px; }
+#pr-list { display: block; column-count: 2; column-gap: 8px; overflow-y: auto; }
+#pr-list .grp { break-inside: avoid-column; display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+#pr-list .grp:has(.it.open) { break-inside: auto; }
+#pr-list .grp-h { display: flex; align-items: center; gap: 7px; padding: 3px 2px 5px; font-size: 11px; font-weight: 700; letter-spacing: .24em; text-transform: uppercase; color: var(--c);
+  border-bottom: 1px solid color-mix(in srgb, var(--c) 35%, transparent); cursor: pointer; }
+#pr-list .grp-h:hover { color: #eef1ff; }
+#pr-list .grp-h .ar { color: #8f9abb; width: 10px; } #pr-list .grp-h i { font-style: normal; letter-spacing: 0; }
+#pr-list .grp-h em { margin-left: auto; font-style: normal; letter-spacing: .03em; text-transform: none; font-size: 12.5px; color: #dfe6ff; }
+#pr-list .grp.shut .grp-h { opacity: .8; }
+#pr-list .it { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; padding: 6px 7px; border-radius: 0; clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 8%, #0b0c18), #0b0c18 80%); }
+#pr-list .ico { width: 32px; height: 32px; border-radius: 0; font-size: 15px; }
+#pr-list .ico em { right: -4px; bottom: -4px; min-width: 18px; height: 16px; border-radius: 0; font-size: 10.5px; padding: 0 3px; }
+#pr-list .nm { font-size: 13.5px; }
+#pr-list .sb { font-size: 11.5px; margin-top: 0; }
+#pr-list .shr { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 11px; color: #8f9abb; }
+#pr-list .shr s { flex: 1; height: 3px; background: rgba(255, 255, 255, .08); max-width: 60px; } #pr-list .shr s i { display: block; height: 100%; background: var(--c); }
+#pr-list .shr em { font-style: normal; min-width: 30px; }
+#pr-list .pips i { width: 5px; height: 4px; border-radius: 0; }
+#pr-list .buy { min-width: 74px; border-radius: 0; padding: 4px 7px; clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
+#pr-list .buy b { font-size: 13.5px; } #pr-list .buy span { font-size: 9px; letter-spacing: .12em; }
+#pr-list .it.open .more { grid-column: 1 / -1; }
+#pr-list .plc { cursor: pointer; } #pr-list .plc.on { box-shadow: inset 0 0 0 1px var(--c); }
+#pr-list .unk .ico { width: 32px; height: 32px; }
+.pin .pin-cv { height: 118px; background: #04060c; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent); }
+.pin .ic-go.big { background: var(--c); }
+.pin input.pin-spec::-moz-range-track { height: 5px; background: linear-gradient(90deg, #7a3cff, #3c7aff, #3cffb0, #e8ff3c, #ff9c3c, #ff3c3c, #5a1020); }
+.pin input.pin-spec::-webkit-slider-runnable-track { height: 5px; background: linear-gradient(90deg, #7a3cff, #3c7aff, #3cffb0, #e8ff3c, #ff9c3c, #ff3c3c, #5a1020); }
