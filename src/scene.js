@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 30, min: 5, max: 1800 },
+  porte: { dist: 52, min: 5, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -686,6 +686,6 @@ export function update(dt, vis, extra = {}) {
 export function wormAudio() {
   const on = gate.group.visible;
   const d = camera.position.distanceTo(GATE_POS);
-  const near = on ? Math.max(0, Math.min(1, (90 - d) / 70)) : 0;
+  const near = on ? Math.max(0, Math.min(1, (130 - d) / 100)) : 0;
   return { events: gate.drain(), near, level: on ? (gate.stage === 'open' ? 0.45 : gate.stage === 'collapse' ? 1 : 0.25 + 0.75 * (gate.size - 0.5) / 2.2) : 0 };
 }

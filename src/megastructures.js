@@ -384,11 +384,11 @@ export class Wormhole {
     this.fill = fill;
     // L'anneau, face à l'arrivée (orienté dans prepare()).
     this.ring = new THREE.Group(); this.group.add(this.ring);
-    const RR = this.RR = 4.4;
-    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR, 0.07, 10, 160), metal));
-    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR - 0.09, 0.012, 6, 160), this.lit));
-    for (let k = 0; k < 24; k++) {
-      const a = (k / 24) * TAU, b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.2), dark);
+    const RR = this.RR = 9.5; // loin de la gorge : son reflet tombe derrière elle
+    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR, 0.07, 10, 360), metal));
+    this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR - 0.09, 0.012, 6, 360), this.lit));
+    for (let k = 0; k < 48; k++) {
+      const a = (k / 48) * TAU, b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.2), dark);
       b.position.set(Math.cos(a) * RR, Math.sin(a) * RR, 0); b.rotation.z = a; this.ring.add(b);
     }
     const add = (o) => { this.ring.add(o); return o; };
@@ -589,7 +589,7 @@ export class Wormhole {
     });
     for (const p of this.pulses) {
       if (!p.live) { p.s.visible = false; continue; }
-      p.t += dt * 1.4 * (1 + tension);
+      p.t += dt * 1.4 * (4.4 / this.RR) * (1 + tension);
       const k = Math.min(1, p.t), end = this.germR / Math.max(0.01, p.from.length());
       p.s.visible = firing;
       p.s.position.copy(p.from).multiplyScalar(1 - k * (1 - end));
