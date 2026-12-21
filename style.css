@@ -1815,3 +1815,19 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .ck-l .cp { flex: 0 1 auto; overflow: hidden; } .ck-l .cp:last-child { flex: 1 1 auto; }
 .ck-l .ab-h b { display: none; } .ck-l .ab-h em { margin-left: 0; color: #dfe6ff; }
 .ck-l .md-help { font-size: 13px; }
+/* v0.40 : vide à trois ondes */
+.pin .pin-scr.spec .pin-cv { height: 70px; }
+.pin.tool .pin-scr.spec { flex: 0.55; }
+.psl.wv::before { background: color-mix(in srgb, var(--w) 18%, transparent); }
+.psl.wv input::-moz-range-thumb { background: var(--w); } .psl.wv input::-webkit-slider-thumb { background: var(--w); }
+.psl.wv input:disabled { cursor: not-allowed; } .psl.wv input:disabled::-moz-range-thumb { background: #59607a; box-shadow: 0 0 0 2px #0a0d18; }
+.pin-two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 6px; }
+.pin-go.ok { color: #7fffd4; background: transparent; box-shadow: inset 0 0 0 1px #7fffd4; } .pin-go:disabled { opacity: .35; cursor: default; filter: none; }
+.pin.tool[data-tool="vide"] .pin-scr { min-height: 110px; } .pin.tool[data-tool="vide"] .pin-scr.spec { flex: 0 0 96px; min-height: 0; }
+.pin.tool[data-tool="vide"] .pin-in { gap: 7px; } .pin.tool[data-tool="vide"] .psl { height: 28px; } .pin.tool[data-tool="vide"] .pin-go { padding: 10px; }
+.pin.tool .pin-in > :not(.pin-scr) { flex: none; } .pin.tool > .pin-k { flex: none; }
+.pin.tool[data-tool="vide"] .pin-scr { min-height: 70px; } .pin.tool[data-tool="vide"] .pin-scr.spec { flex: 0 0 84px; }
+.pin.tool[data-tool="vide"] > .pin-k { display: none; }
+.pin.tool[data-tool="vide"] .psl, .pin.tool[data-tool="vide"] .psl input { height: 24px; } .pin.tool[data-tool="vide"] .psl::before { top: 8px; height: 8px; }
+.pin.tool[data-tool="vide"] .psl input::-moz-range-thumb { height: 22px; } .pin.tool[data-tool="vide"] .psl input::-webkit-slider-thumb { height: 22px; }
+.pin.tool[data-tool="vide"] .pin-lab { margin-bottom: -6px; }

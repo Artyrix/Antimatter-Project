@@ -2,6 +2,7 @@
 // Usage : node tools/sim.mjs [heures max] [clics par seconde]
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const G = await import('../src/game.js');
+const V = await import('../src/vacuum.js');
 const D = await import('../src/data.js');
 const { state, tick, rate, rpRate, costOf, buy, prodEach, available, nextTier, buyUpgrade, techStatus, research, colonize,
   phaseInfo, expand, clickValue, doClick, hasTech, canColonizeType, colonized, T, researchSpeed } = G;
@@ -72,7 +73,7 @@ function chores() {
   }
   const use = S.partUse(state);
   const want = S.PART_IDS.filter((k) => use[k] > 0).sort((a, b) => use[b] - use[a])[0];
-  if (want) state.vfocus = want;
+  if (want && (want !== state.vac.want || !state.vac.sh)) { const ids = S.PART_IDS.filter((k) => !S.PARTS[k].tech || hasTech(S.PARTS[k].tech)); V.vacAuto(state.vac, ids, want, 0.85); state.vfocus = want; }
   // Chercheurs : tout en théorie ; soutes : tout en régolithe.
   while (S.setCrew(state, 'theo', 1));
   while (S.setCargo(state, 'reg', 1, S.catSlots(state, G.hasEffect)));

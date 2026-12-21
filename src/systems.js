@@ -1,3 +1,4 @@
+import { freshVac, vacYield, vacAuto } from './vacuum.js';
 // Commandes des méthodes (phase I) et Chantier stellaire : tout se règle à la main, puis s'automatise.
 // Fonctions pures sur l'état (pas d'import de game.js : il les appelle).
 //  - Extraction du vide : produit des particules, on choisit lesquelles favoriser.
@@ -124,7 +125,7 @@ export function placeStage(s, i) {
 
 export function freshSystems() {
   return {
-    part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
+    part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', vac: freshVac(), recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], acc: { z: 0, phi0: 2.4, pt0: 0, combo: 0, miss: 0, best: 0, cx: 0, ex: 0, n: 0, lz: 0, rec: '' }, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
     yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0, mine: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [], survey: {}, worlds: {},
@@ -134,7 +135,7 @@ export function sanitizeSystems(s) {
   const f = freshSystems();
   for (const k of Object.keys(f)) if (s[k] === undefined || s[k] === null || typeof s[k] !== typeof f[k]) s[k] = f[k];
   s.part = { ...f.part, ...s.part }; s.recipe = { ...f.recipe, ...s.recipe }; s.cargo = { ...f.cargo, ...s.cargo }; s.crew = { ...f.crew, ...s.crew };
-  s.acc = { ...f.acc, ...s.acc }; delete s.accBoost; delete s.accLock; delete s.autoSync;
+  s.acc = { ...f.acc, ...s.acc }; s.vac = { ...f.vac, ...s.vac }; delete s.accBoost; delete s.accLock; delete s.autoSync;
   if (!Array.isArray(s.coils) || s.coils.length !== 3) s.coils = f.coils.slice();
   if (!Array.isArray(s.coilV) || s.coilV.length !== 3) s.coilV = f.coilV.slice();
   s.yard = { ...f.yard, ...s.yard, hangar: { ...f.yard.hangar, ...(s.yard.hangar || {}) } };
@@ -165,9 +166,11 @@ export function partRates(s, hasTech) {
   const out = {};
   for (const k of PART_IDS) out[k] = 0;
   if (!ids.length || !tot) { out.d += (s.owned.catapulte || 0) * ICE_D * s.cargo.ice; return out; }
-  const focus = ids.includes(s.vfocus) ? s.vfocus : ids[0];
-  for (const k of ids) out[k] = tot * (k === focus ? 0.55 : 0.45 / (ids.length - 1 || 1));
-  if (ids.length === 1) out[focus] = tot;
+  // Répartition du dernier réglage validé (avant tout réglage : parts égales). Une particule débloquée depuis
+  // le réglage n'a rien tant qu'on n'a pas réamorcé une chambre.
+  const sh = s.vac && s.vac.sh, y = tot * vacYield(s.vac || {});
+  if (!sh) for (const k of ids) out[k] = y / ids.length;
+  else { let z = 0; for (const k of ids) z += sh[k] || 0; for (const k of ids) out[k] = y * (sh[k] || 0) / (z || 1); }
   out.d += (s.owned.catapulte || 0) * ICE_D * s.cargo.ice; // glace lunaire livrée par la catapulte
   return out;
 }
@@ -183,10 +186,12 @@ export function tickSystems(s, dt, ctx) {
   const { hasTech, auto } = ctx;
   // Particules : production, puis consommation par les recettes ; l'approvisionnement fixe le rendement.
   const prod = partRates(s, hasTech), use = partUse(s);
-  if (auto.focus) {
-    // Répartiteur : favorise la particule la plus demandée par rapport à ce qu'il en reste.
-    const want = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).sort((a, b) => (use[b] - s.part[b] / 60) - (use[a] - s.part[a] / 60))[0];
-    if (want && use[want] > 0) s.vfocus = want;
+  if (auto.focus && !s.vac.open) {
+    // Automate : quand la particule la plus demandée change (ou toutes les 2 min), il réamorce et règle, plafonné.
+    const ids = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
+    const want = ids.slice().sort((a, b) => (use[b] - s.part[b] / 60) - (use[a] - s.part[a] / 60))[0];
+    s.vac.autoAt = (s.vac.autoAt || 0) + dt;
+    if (want && use[want] > 0 && (want !== s.vac.want || s.vac.autoAt > 120 || !ids.every((k) => s.vac.sh && k in s.vac.sh))) { s.vac.autoAt = 0; vacAuto(s.vac, ids, want, auto.plusB ? 0.85 : 0.7); s.vfocus = want; }
   }
   for (const k of PART_IDS) s.part[k] += prod[k] * dt;
   let changed = false;
