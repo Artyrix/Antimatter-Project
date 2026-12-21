@@ -54,30 +54,19 @@ UI.init({
     changeView('porte');
   },
   onExpand: () => {
-    if (state.phase === 3) {
-      changeView('galaxie'); save();
-      setTimeout(() => UI.phasePopup(3, 'Vous avez traversé. Derrière vous, votre système n\'est plus qu\'un point dans un bras de la galaxie : deux cents milliards d\'étoiles, autant de sources. La suite arrive dans la prochaine version.'), 3600);
-      return;
-    }
     if (state.wormOpen) {
-      // Le germe implose : on regarde, puis on annonce.
+      // Le germe implose : on regarde, puis vient le message de fin de l'alpha.
       state.view = 'porte'; Scene.setView('porte'); UI.setTab(); save();
-      setTimeout(() => UI.phasePopup(2, 'Le germe a implosé. À sa place, une gorge stable : de l\'autre côté, un autre système, une autre étoile. La galaxie s\'ouvre devant vous.'), 6500);
+      setTimeout(() => UI.alphaEnd(), 7000);
       return;
     }
     if (state.phase >= 2) {
-      UI.phasePopup(2, 'Le système entier travaille pour vous. Au-delà de Ferrum, on va pincer l\'espace-temps jusqu\'à faire naître un germe de trou de ver. Recherchez-le au bout de la branche de l\'étoile : il grossira à chaque nouveau record de production.');
-      state.view = 'porte';
-      Scene.setView('porte');
-      UI.setTab();
-      save();
+      UI.phasePopup(2, 'Le système entier travaille pour vous, et chaque monde reste à faire grandir. Au-delà de Ferrum, le germe de trou de ver est né : il grossit avec votre stock d\'antimatière. Construisez l\'anneau, recherchez la suite au bout de la branche de l\'étoile.');
+      state.view = 'porte'; Scene.setView('porte'); UI.setTab(); save();
       return;
     }
-    UI.phasePopup(1, 'Berceau est achevé : sa production continue, mais tout se joue maintenant dans le système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
-    state.view = 'system';
-    Scene.setView('system');
-    UI.setTab();
-    save();
+    UI.phasePopup(1, 'Le système solaire s\'ouvre à vous. Berceau et la Lune continuent de produire et restent à développer : leurs méthodes nourrissent désormais celles du système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
+    state.view = 'system'; Scene.setView('system'); UI.setTab(); save();
   },
 });
 UI.offlineReport(offline);
@@ -94,7 +83,7 @@ function step(now) {
   const dt = Math.max(0, Math.min(0.1, gap / 1000));
   last = now;
   const p0 = performance.now();
-  Scene.setNav({ sys: state.phase >= 1, gal: state.phase >= 3 });
+  Scene.setNav({ sys: state.phase >= 1, gal: false }); // alpha : pas de galaxie
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },

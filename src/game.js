@@ -307,6 +307,7 @@ export function expand() {
     return true;
   }
   state.phase++;
+  if (state.phase === 1 && !state.phaseAt1) state.phaseAt1 = state.playTime || 0;
   return true;
 }
 

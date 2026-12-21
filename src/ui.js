@@ -1,19 +1,19 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
-import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES } from './data.js';
+import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES, FEEDS, TYPE_FEEDS } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
-  phaseInfo, expand, netRate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
-  PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine,
+  phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
+  PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
+  queueMax, enqueue, dequeue,
 } from './game.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
+import { FEATS, checkFeats } from './feats.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, listSig = '';
-let sel = null; // méthode affichée dans le détail de la fenêtre de production
-let shopTab = 'm'; // onglet de la fenêtre de production en vue système : méthodes ou planètes
 let cb = {};
 
 export function init(callbacks) {
@@ -43,45 +43,21 @@ export function init(callbacks) {
     $('#mute').classList.toggle('off', m);
   });
 
-  makeFloat($('#shop'), 'shop');
-  $('#ptabs').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-pt]');
-    if (!t) return;
-    shopTab = t.dataset.pt; Sfx.tick(); listSig = ''; refresh(true);
-  });
-  $('#tabs').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-go]');
-    if (t) { Sfx.tick(); cb.onView(t.dataset.go); }
-  });
-  $('#blist').addEventListener('click', (e) => {
-    const col = e.target.closest('[data-col]');
-    if (col) {
-      if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); listSig = ''; refresh(true); save(); }
-      return;
-    }
-    const go = e.target.closest('[data-go]');
-    if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
-    if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
-    const row = e.target.closest('.prow');
-    if (row && row.dataset.tree) { toggleTree(true); return; }
-    if (row && row.dataset.id && sel !== row.dataset.id) { sel = row.dataset.id; Sfx.tick(); detSig = ''; refresh(true); }
-  });
-  // Détail : construire (×1, ×10, ×100) et palier suivant.
-  $('#pdet').addEventListener('click', (e) => {
-    const q = e.target.closest('[data-q]');
-    if (q && sel && buy(sel, +q.dataset.q)) {
-      Sfx.buy(BUILDINGS.findIndex((b) => b.id === sel)); refresh(true); return;
-    }
-    const up = e.target.closest('[data-up]');
-    if (up && buyUpgrade(up.dataset.up)) { Sfx.upgrade(); detSig = ''; refresh(true); return; }
-    if (e.target.closest('[data-tree]')) toggleTree(true);
-  });
+  bindProd();
+  makeFloat($('#feats'), 'feats', { at: 'center' });
+  $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); $('#feats').hidden = !$('#feats').hidden; featSig = ''; Sfx.tick(); refresh(); });
+  $('#feats .fw-x').addEventListener('click', () => { $('#feats').hidden = true; Sfx.tick(); });
   // Arbre de recherche : fenêtre libre. Échap ou un clic ailleurs la ferme.
   $('#tree-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTree(); });
   makeFloat($('#rt-cardw'), 'rtcard');
   $('#rt-cardx').addEventListener('click', () => { $('#rt-cardw').hidden = true; Sfx.tick(); });
-  makeFloat($('#rwid'), 'rwid', { at: 'left' });
-  $('#rwid').addEventListener('click', (e) => { if (e.target.closest('.fw-body')) toggleTree(true); });
+  makeFloat($('#rwin'), 'rwin', { at: 'left' });
+  $('#rwin').addEventListener('click', (e) => {
+    const u = e.target.closest('[data-unq]');
+    if (u) { dequeue(u.dataset.unq); Sfx.tick(); refresh(); return; }
+    if (e.target.closest('#rw-x')) { if (cancelResearch()) { Sfx.tick(); toast('Recherche annulée : les points sont rendus.', 4); refresh(); } return; }
+    if (e.target.closest('.fw-body')) toggleTree(true);
+  });
   window.addEventListener('keydown', (e) => {
     if (!$('#modal').hidden || e.target.tagName === 'INPUT') return;
     if (e.key === 't' || e.key === 'T') toggleTree();
@@ -89,7 +65,7 @@ export function init(callbacks) {
   });
   window.addEventListener('pointerdown', (e) => {
     if ($('#rtree').hidden || !$('#modal').hidden) return;
-    if (e.target.closest('#rtree, #tree-btn, #rwid, #opts, #scene, #rail')) return;
+    if (e.target.closest('#rtree, #tree-btn, #rwin, #opts, #scene, #rail, #feats')) return;
     toggleTree(false);
   }, true);
   // Glisser pour se déplacer, molette pour zoomer (autour du pointeur).
@@ -122,14 +98,13 @@ export function init(callbacks) {
     if (!b) return;
     if (b.dataset.act === 'go' && research(pickTech)) { Sfx.upgrade(); }
     else if (b.dataset.act === 'cancel' && cancelResearch()) Sfx.tick();
+    else if (b.dataset.act === 'queue' && enqueue(pickTech)) Sfx.tick();
+    else if (b.dataset.act === 'unqueue') { dequeue(pickTech); Sfx.tick(); }
     cardSig = ''; treeSig = ''; refresh(true);
   });
   window.addEventListener('resize', () => { treeView = null; });
-  $('#views').addEventListener('click', (e) => {
-    const v = e.target.closest('button')?.dataset.v;
-    if (v) cb.onView(v);
-  });
   $('#expand').addEventListener('click', () => {
+    if (state.wormOpen) { alphaEnd(); return; }
     if (expand()) { cb.onExpand(); refresh(true); }
   });
   $('#more').addEventListener('click', (e) => { e.stopPropagation(); $('#more-menu').hidden = !$('#more-menu').hidden; });
@@ -146,203 +121,207 @@ export function init(callbacks) {
   refresh(true);
 }
 
-// ---------- Méthodes de production ----------
+// ---------- Fenêtre de production ----------
+// Un onglet par lieu (Berceau, Lune, Soleil, système, chaque colonie, trou de ver) : l'onglet suit la caméra,
+// et cliquer un onglet y emmène. Une ligne par méthode ; un clic l'ouvre sur place (détail, palier, achat auto).
 
-// Où l'on est : Berceau en phase I, puis le système, une planète, ou Berceau achevé.
-function ctx() {
-  if (state.phase < 1) return { kind: 'home' };
-  if (state.view === 'system' || state.view === 'porte' || state.view === 'sun' || state.view === 'galaxie') return { kind: 'system' };
-  if (PL[state.view]) return { kind: 'planet', p: PL[state.view] };
-  return { kind: 'home' }; // Berceau et la Lune restent constructibles à toutes les phases
+const LOCS = [
+  { id: 'planet', name: 'Berceau', icon: '◉', color: '#6fe8ff' },
+  { id: 'moon', name: 'Lune', icon: '☾', color: '#7fffd4' },
+  { id: 'sun', name: 'Soleil', icon: '☀', color: '#ffe08c' },
+  { id: 'system', name: 'Système', icon: '⊙', color: '#9fb4ff' },
+  ...PLANETS.map((p) => ({ id: p.id, name: p.name, icon: PTYPES[p.type].kinds[0].icon, color: PTYPES[p.type].color, colony: true })),
+  { id: 'porte', name: 'Trou de ver', icon: '◯', color: '#c6a8ff' },
+];
+const LOC = Object.fromEntries(LOCS.map((l) => [l.id, l]));
+function locOpen(l) {
+  if (l.id === 'planet' || l.id === 'moon') return true;
+  if (l.colony) return colonized(l.id);
+  if (l.id === 'porte') return state.phase >= 2 && hasTech('w-germe');
+  return state.phase >= 1;
 }
-
-// Une méthode est révélée quand on approche de son prix (ou si c'est la première de sa phase).
+// Lieu affiché : celui que regarde la caméra.
+function curLoc() {
+  const v = state.view === 'galaxie' ? 'system' : state.view;
+  return LOC[v] ? v : 'planet';
+}
+// Une méthode est connue quand elle est achetable (ou, sans recherche, quand on approche de son prix).
 function revealed(b) {
-  if (b.phase > state.phase) return false;
-  if (b.planet) return colonized(b.planet) && (b.ki === 0 || hasTech(b.tech));
-  if (b.tech) return T[b.tech] && state.techs.includes(b.tech);
+  if (!available(b)) return false;
+  if (b.tech || b.planet) return true;
   const first = BUILDINGS.find((x) => x.phase === b.phase) === b;
   return first || state.owned[b.id] > 0 || state.total >= b.cost * 0.4;
 }
-
-function visibleBuildings(c) {
+function locRows(loc) {
   const out = [];
-  const list = c.kind === 'home' ? BUILDINGS.filter((x) => x.phase === 0)
-    : c.kind === 'system' ? BUILDINGS.filter((x) => x.phase >= 1 && x.phase <= state.phase && !x.planet).sort((a, b) => b.phase - a.phase)
-      : c.kind === 'planet' && colonized(c.p.id) ? BUILDINGS.filter((x) => x.planet === c.p.id) : [];
-  for (const b of list) {
+  for (const b of BUILDINGS.filter((x) => x.loc === loc && x.phase <= state.phase)) {
     if (revealed(b)) out.push({ b, known: true });
-    else { out.push({ b, known: false }); break; }
+    else if (!out.some((x) => !x.known)) out.push({ b, known: false }); // une seule méthode inconnue à la fois
   }
   return out;
 }
-
 const pips = (n) => `<span class="pips">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
-
-// Cartes de planètes (vue système) et carte de colonisation (planète pas encore colonisée).
-function planetCard(p) {
-  const T0 = PTYPES[p.type];
-  const on = colonized(p.id);
-  return `<div class="pl ${on ? 'on' : ''}" data-go="${p.id}" style="--c:${T0.color}">
-    <div class="pl-dot"></div><div class="pl-i"><div class="pl-n">${p.name}</div><div class="pl-t">${T0.name}</div></div>
-    <div class="pl-s" data-pl="${p.id}"></div></div>`;
+const qtyOf = (b) => (qty === 'max' ? Math.max(1, maxAfford(b)) : qty);
+// Héritage : ce que la méthode donne à l'échelle suivante, et ce qu'elle reçoit des anciennes.
+function feedText(b) {
+  const out = [];
+  const f = FEEDS[b.id];
+  const tname = (t) => (t.startsWith('ptype:') ? `toutes les ${PTYPES[t.slice(6)].short.toLowerCase()}` : B[t].name);
+  if (f) out.push(`Nourrit ${tname(f[0])} : <b>+${fmtPct(f[1] * state.owned[b.id])}</b> <em>(+${fmtPct(f[1])} par ${b.unit})</em>`);
+  if (b.ptype && TYPE_FEEDS[b.ptype]) { const [t, pct] = TYPE_FEEDS[b.ptype]; out.push(`Chaque installation de ce type nourrit ${B[t].name} de +${fmtPct(pct)}`); }
+  const inc = [];
+  for (const [src, [t, pct]] of Object.entries(FEEDS)) if ((t === b.id || t === `ptype:${b.ptype}`) && state.owned[src]) inc.push(`${B[src].name} +${fmtPct(pct * state.owned[src])}`);
+  if (inc.length) out.push(`Reçoit : ${inc.join(' · ')}`);
+  return out;
 }
-function planetStatus(p) {
-  if (colonized(p.id)) return `<b>${fmt(planetRate(p.id))} AM/s</b>`;
-  if (!canColonizeType(p.type)) return `<em>À rechercher</em>`;
-  return `<span class="${state.am < p.col ? 'red' : ''}">${am(p.col)}</span>`;
+const fmtPct = (x) => `${(x * 100).toLocaleString('fr-FR', { maximumFractionDigits: x < 0.1 ? 1 : 0 })} %`;
+
+let openRow = null;
+function prodHtml(loc, rows) {
+  const L = LOC[loc];
+  let html = '';
+  if (L.colony && !colonized(loc)) html += colonyCard(PL[loc]);
+  html += rows.map(({ b, known }) => {
+    if (!known) return `<div class="it unk" ${b.tech ? 'data-tree="1"' : ''}><div class="ico">?</div>
+      <div><div class="nm">Méthode inconnue</div><div class="sb">${b.tech ? `Recherche : ${T[b.tech].name}` : `Apparaît vers ${am(b.cost * 0.4)} produits`}</div></div><div></div></div>`;
+    const op = openRow === b.id;
+    const nt = nextTier(b.id), tier = tierOf(b.id);
+    let more = '';
+    if (op) {
+      let tierBox;
+      if (!nt) tierBox = '<div class="tier done"><div><div class="a">Les cinq paliers sont acquis</div></div></div>';
+      else if (nt.ready) tierBox = `<div class="tier"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
+      else { const need = TIERS_N[tier]; tierBox = `<div class="tier off"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit}.</div></div></div>`; }
+      const auto = canAuto(b) ? `<label class="auto"><input type="checkbox" data-auto="${b.id}" ${state.auto[b.id] ? 'checked' : ''}><span></span>Achat automatique <em>${hasEffect('autotier') ? 'méthode et paliers · ' : ''}au plus 10 % du stock</em></label>` : '';
+      more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${tierBox}${auto}</div>`;
+    }
+    return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
+      <div class="ico">${b.icon}<em></em></div>
+      <div class="mid"><div class="nm">${b.name}${state.auto[b.id] && canAuto(b) ? ' <i class="ab" title="Achat automatique">⚙</i>' : ''}</div><div class="sb">${pips(tier)}<span class="pr"></span></div></div>
+      <button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>${more}</div>`;
+  }).join('');
+  if (loc === 'system') {
+    html += `<div class="sec">Planètes</div>${PLANETS.map((p) => `<div class="plc" data-go="${p.id}" style="--c:${PTYPES[p.type].color}"><i></i><div><b>${p.name}</b><span>${PTYPES[p.type].name}</span></div><div class="pls" data-pl="${p.id}"></div></div>`).join('')}`;
+  }
+  if (!rows.length && !(L.colony && !colonized(loc)) && loc !== 'system') html += '<div class="empty">Rien à construire ici pour l\'instant.</div>';
+  return html;
 }
 function colonyCard(p) {
   const T0 = PTYPES[p.type], tech = T[`x-${p.type}`];
   const can = canColonizeType(p.type);
-  return `<div class="colo" style="--c:${T0.color}">
-    <div class="colo-k">${T0.name}</div>
-    <p>${T0.desc}</p>
-    <div class="colo-m">Méthodes : ${T0.kinds.map((k) => `<span>${k.icon} ${k.name}</span>`).join('')}</div>
+  return `<div class="colo" style="--c:${T0.color}"><div class="colo-k">${T0.name}</div><p>${T0.desc}</p>
+    <div class="colo-m">${T0.kinds.map((k) => `<span>${k.icon} ${k.name}</span>`).join('')}</div>
     ${can ? `<button class="colo-b" data-col="${p.id}">Coloniser ${p.name} · <span class="colo-c"></span></button>`
-      : `<button class="colo-b off" data-tree="1">À rechercher d'abord : ${tech.name} · ${pr(tech.cost)}</button>`}
-  </div>`;
+      : `<button class="colo-b off" data-tree="1">À rechercher d'abord : ${tech.name} · ${pr(tech.cost)}</button>`}</div>`;
 }
-function originCard() {
-  return `<div class="colo" style="--c:#8fd8e8"><div class="colo-k">Monde d'origine</div>
-    <p>Berceau et sa Lune sont achevés : toutes leurs méthodes continuent de produire, mais l'expansion se joue désormais dans le système.</p>
-    <div class="colo-r">Production de Berceau : <b id="home-rate"></b></div>
-    <button class="colo-b" data-go="system">Retour au système</button></div>`;
+function planetStatus(p) {
+  if (colonized(p.id)) return `<b>${fmt(planetRate(p.id))} AM/s</b>`;
+  if (!canColonizeType(p.type)) return '<em>À rechercher</em>';
+  return `<span class="${state.am < p.col ? 'red' : 'ok'}">Coloniser · ${am(p.col)}</span>`;
 }
-
-function renderCtx(c) {
-  let html = '';
-  if (c.kind === 'system') html = `<div class="ctx-t"><b>${state.phase >= 2 ? 'III' : 'II'}</b>Système solaire</div><div class="ctx-s">Cliquez une planète sur la carte ou ci-dessous pour vous y rendre.</div>`;
-  else if (c.kind === 'planet') {
-    const T0 = PTYPES[c.p.type];
-    html = `<button class="back" data-go="system">◂ Système</button><div class="ctx-t" style="color:${T0.color}">${c.p.name}</div>
-      <div class="ctx-s">${T0.name}${colonized(c.p.id) ? ' · colonisée' : ''}</div>`;
-  } else if (c.kind === 'origin') html = `<button class="back" data-go="system">◂ Système</button><div class="ctx-t">Berceau</div><div class="ctx-s">Monde d'origine</div>`;
-  const el = $('#tabs');
-  if (el.dataset.sig !== html) { el.innerHTML = html; el.dataset.sig = html; el.hidden = !html; }
-}
-
-let detSig = '';
-// Part de chaque méthode dans la production d'antimatière (toutes méthodes confondues).
+// Part de chaque méthode dans la production d'antimatière.
 function shares() {
-  const out = [];
-  let sum = 0;
+  const out = []; let sum = 0;
   for (const b of BUILDINGS) {
     const n = state.owned[b.id];
     if (!n || b.res === 'rp') continue;
     const v = prodEach(b.id) * n;
     if (v > 0) { out.push({ b, v }); sum += v; }
   }
-  return { out: out.sort((a, b) => b.v - a.v), sum };
-}
-// Quelque chose à faire sur cette méthode : achat possible ou palier disponible.
-function actionable(b) {
-  if (state.am >= costOf(b, 1)) return true;
-  const nt = nextTier(b.id);
-  return !!(nt && nt.ready && state.rp >= nt.u.cost);
+  return { out: out.sort((a, c) => c.v - a.v), sum };
 }
 
 function renderList() {
-  const c = ctx();
-  renderCtx(c);
-  const vis = visibleBuildings(c);
-  const known = vis.filter((v) => v.known).map((v) => v.b);
-  if (!known.some((b) => b.id === sel)) { sel = known.length ? known[0].id : null; detSig = ''; }
-  const sys = c.kind === 'system';
-  const planetsTab = sys && shopTab === 'p';
-  const tail = c.kind === 'planet' && !colonized(c.p.id) ? colonyCard(c.p) : c.kind === 'origin' ? originCard() : '';
-  const extra = sys ? 'sys' : c.kind === 'planet' && !colonized(c.p.id) ? `colo-${c.p.id}-${canColonizeType(c.p.type)}` : c.kind;
-  const sig = `${extra}|${state.view}|${shopTab}|${vis.map((v) => v.b.id + v.known).join(',')}`;
-  if (sig !== listSig) {
-    listSig = sig; detSig = '';
-    $('#ptabs').hidden = !sys;
-    document.querySelectorAll('#ptabs button').forEach((b) => b.classList.toggle('on', b.dataset.pt === shopTab));
-    const full = planetsTab || (!known.length && tail);
-    $('#pwrap').classList.toggle('full', !!full);
-    $('#pdet').hidden = !!full;
-    if (planetsTab) {
-      $('#blist').innerHTML = `${PLANETS.map(planetCard).join('')}
-        <div class="pl on" data-go="planet" style="--c:#8fd8e8"><div class="pl-dot"></div><div class="pl-i"><div class="pl-n">Berceau</div>
-        <div class="pl-t">Monde d'origine</div></div><div class="pl-s" id="pl-home"></div></div>`;
-    } else {
-      $('#blist').innerHTML = vis.map(({ b, known: k }) => k
-        ? `<div class="prow" data-id="${b.id}" style="--c:${b.color}"><div class="ic">${b.icon}</div>
-             <div class="pr-i"><div class="n">${b.name}</div><div class="s"></div></div><div class="k"></div><i class="dot"></i></div>`
-        : `<div class="prow unk" ${b.tech ? 'data-tree="1"' : ''}><div class="ic">?</div>
-             <div class="pr-i"><div class="n">Méthode inconnue</div><div class="s">${b.tech ? `Recherche : ${T[b.tech].name}` : `Vers ${am(b.cost)}`}</div></div></div>`).join('') + (known.length ? '' : tail);
-    }
+  const loc = curLoc();
+  // Onglets
+  const tabs = LOCS.filter(locOpen);
+  const tsig = tabs.map((l) => l.id).join(',') + '|' + loc;
+  const te = $('#pr-tabs');
+  if (te.dataset.sig !== tsig) {
+    te.dataset.sig = tsig;
+    te.innerHTML = tabs.map((l) => `<button data-loc="${l.id}" class="${l.id === loc ? 'on' : ''}" style="--c:${l.color}"><i>${l.icon}</i>${l.name}</button>`).join('');
+    te.hidden = tabs.length < 2;
   }
-  // Résumé : production totale et part de chaque méthode.
+  // Total et parts
   const sh = shares();
-  $('#psum-v').innerHTML = `+${fmt(netRate())}<i>AM/s</i>`;
+  $('#pr-tot').innerHTML = `+${fmt(netRate())}<i>AM/s</i>`;
+  const top = sh.out.slice(0, 3).map((x) => `${x.b.name} ${Math.round((x.v / sh.sum) * 100)} %`).join(' · ');
+  if ($('#pr-sh').textContent !== top) $('#pr-sh').textContent = top || 'Construisez une première méthode.';
   const barSig = sh.out.map((x) => `${x.b.id}:${Math.round((x.v / sh.sum) * 200)}`).join(',');
-  const bar = $('#psum-bar');
+  const bar = $('#pr-bar');
   if (bar.dataset.sig !== barSig) {
     bar.dataset.sig = barSig;
-    const top = sh.out.slice(0, 6), rest = sh.out.slice(6).reduce((a, x) => a + x.v, 0);
-    bar.innerHTML = top.map((x) => `<i style="flex:${x.v / sh.sum};background:${x.b.color}" title="${x.b.name} · ${Math.round((x.v / sh.sum) * 100)} %"></i>`).join('')
-      + (rest > 0 ? `<i style="flex:${rest / sh.sum};background:#4a4660" title="Autres méthodes · ${Math.round((rest / sh.sum) * 100)} %"></i>` : '');
+    const t6 = sh.out.slice(0, 6), rest = sh.out.slice(6).reduce((a, x) => a + x.v, 0);
+    bar.innerHTML = t6.map((x) => `<i style="flex:${x.v / sh.sum};background:${x.b.color}" title="${x.b.name} · ${Math.round((x.v / sh.sum) * 100)} %"></i>`).join('')
+      + (rest > 0 ? `<i style="flex:${rest / sh.sum};background:#4a4660" title="Autres"></i>` : '');
   }
-  // Lignes : part de production, nombre possédé, signal d'action.
-  for (const row of document.querySelectorAll('#blist .prow[data-id]')) {
-    const b = B[row.dataset.id], n = state.owned[b.id] || 0;
-    row.classList.toggle('on', b.id === sel);
-    row.querySelector('.k').textContent = n || '';
-    const share = sh.out.find((x) => x.b === b);
-    const txt = b.res === 'rp' ? (n ? `+${fmt(prodEach(b.id) * n)} PR/s · recherche` : 'Recherche')
-      : share ? `${Math.max(1, Math.round((share.v / sh.sum) * 100))} % de la production` : 'Pas encore construite';
-    const s = row.querySelector('.s'); if (s.textContent !== txt) s.textContent = txt;
-    row.classList.toggle('act', actionable(b));
+  // Lignes
+  const rows = locRows(loc);
+  const sig = `${loc}|${openRow}|${colonized(loc)}|${canColonizeType(PL[loc] ? PL[loc].type : '')}|${hasEffect('autotier')}|`
+    + rows.map(({ b, known }) => { const nt = nextTier(b.id); return `${b.id}${known}${tierOf(b.id)}${nt ? nt.ready : ''}${canAuto(b)}${state.auto[b.id] ? 1 : 0}`; }).join(',');
+  const list = $('#pr-list');
+  if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.innerHTML = prodHtml(loc, rows); }
+  for (const it of list.querySelectorAll('.it[data-id]')) {
+    const b = B[it.dataset.id], n = state.owned[b.id], each = prodEach(b.id), u = unitOf(b);
+    it.querySelector('.ico em').textContent = n || '';
+    it.querySelector('.ico em').hidden = !n;
+    const p = n ? `<b>${fmt(each * n)}</b> ${u}/s` : `${fmt(each)} ${u}/s par ${b.unit}`;
+    const pe = it.querySelector('.pr'); if (pe.innerHTML !== p) pe.innerHTML = p;
+    const q = qtyOf(b), c = costOf(b, q), ok = state.am >= c;
+    const bt = it.querySelector('.buy');
+    bt.classList.toggle('ok', ok); bt.classList.toggle('no', !ok);
+    bt.querySelector('span').textContent = q > 1 ? `Construire ×${q}` : 'Construire';
+    bt.querySelector('b').textContent = am(c).replace(' AM', '');
+    bt.querySelector('i').style.width = ok ? '0' : `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
+    if (it.classList.contains('open')) {
+      const st = `Par ${b.unit} : <b>${fmt(each)} ${u}/s</b>${n ? ` · ${n} ${n > 1 ? b.units : b.unit} : <b>${fmt(each * n)} ${u}/s</b>` : ''}`;
+      const se = it.querySelector('.st'); if (se.innerHTML !== st) se.innerHTML = st;
+      const fd = feedText(b).map((x) => `<div>${x}</div>`).join('');
+      const fe = it.querySelector('.fd'); if (fe.innerHTML !== fd) fe.innerHTML = fd;
+      const ub = it.querySelector('[data-up]');
+      if (ub) { const uu = U[ub.dataset.up]; ub.textContent = pr(uu.cost); ub.classList.toggle('no', state.rp < uu.cost); }
+    }
   }
-  for (const el of document.querySelectorAll('#blist [data-pl]')) {
-    const h = planetStatus(PL[el.dataset.pl]);
-    if (el.dataset.sig !== h) { el.innerHTML = h; el.dataset.sig = h; }
-  }
-  const ph = $('#pl-home') || $('#home-rate');
-  if (ph) ph.innerHTML = `<b>${fmt(homeRate())} AM/s</b>`;
-  const cc = $('#shop .colo-c');
-  if (cc) { const p = PL[state.view]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
-  renderDetail(sh);
+  for (const el of list.querySelectorAll('[data-pl]')) { const h = planetStatus(PL[el.dataset.pl]); if (el.dataset.sig !== h) { el.innerHTML = h; el.dataset.sig = h; } }
+  const cc = list.querySelector('.colo-c');
+  if (cc) { const p = PL[loc]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
+  const anyAct = rows.some(({ b, known }) => known && state.am >= costOf(b, 1));
+  $('#pr-hint').textContent = rows.some((r) => r.known) ? 'Cliquez une ligne pour le détail, les paliers et l\'achat automatique.' : '';
+  void anyAct;
 }
 
-// Détail de la méthode choisie : ce qu'elle fait, ce qu'elle rapporte, construire, paliers.
-function renderDetail(sh) {
-  const det = $('#pdet');
-  if (det.hidden) return;
-  if (!sel) { if (detSig !== 'none') { det.innerHTML = '<div class="pd-empty">Aucune méthode disponible ici pour l\'instant.</div>'; detSig = 'none'; } return; }
-  const b = B[sel], n = state.owned[b.id] || 0, tier = tierOf(b.id), nt = nextTier(b.id);
-  const sig = `${sel}|${tier}|${nt ? nt.u.id + nt.ready : ''}`;
-  if (sig !== detSig) {
-    detSig = sig;
-    const tierName = tier ? `Palier ${ROMAN[tier - 1]} · ${b.tiers[tier - 1][0]}` : 'Palier de base';
-    const tl = ['I', 'II', 'III', 'IV', 'V'].map((_, i) => `<i class="${i < tier ? 'd' : nt && i === tier ? 'nx' : ''}"></i>`).join('');
-    let tierBox;
-    if (!nt) tierBox = '<div class="tup done"><div><div class="a">Tous les paliers sont acquis</div></div></div>';
-    else if (nt.ready) tierBox = `<div class="tup"><div><div class="a">${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
-    else {
-      const need = TIERS_N[tier];
-      tierBox = `<div class="tup off"><div><div class="a">${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit} (vous en avez ${'<span class="pd-n"></span>'}).</div></div></div>`;
-    }
-    det.innerHTML = `
-      <div class="pd-h" style="--c:${b.color}"><div class="ic">${b.icon}</div><div><div class="n">${b.name}</div><div class="t">${tierName}</div></div></div>
-      <div class="pd-desc">${b.desc}</div>
-      <div class="pd-stats"><div><span>${cap(b.units)}</span><b class="pd-n"></b></div><div><span>Par ${b.unit}</span><b class="pd-each"></b></div><div><span>Total</span><b class="pd-tot"></b></div></div>
-      <div><div class="pd-k">Construire</div><div class="pd-buy">${[1, 10, 100].map((q) => `<button data-q="${q}"><span>×${q}</span><b></b><i></i></button>`).join('')}</div></div>
-      <div><div class="pd-k">Paliers <em>chacun double la ${b.res === 'rp' ? 'recherche' : 'production'}</em></div><div class="pd-tiers">${tl}</div>${tierBox}</div>
-`;
-  }
-  const u = unitOf(b), each = prodEach(b.id);
-  for (const el of det.querySelectorAll('.pd-n')) el.textContent = n;
-  det.querySelector('.pd-each').textContent = `${fmt(each)} ${u}/s`;
-  det.querySelector('.pd-tot').textContent = `${fmt(each * n)} ${u}/s`;
-  for (const bt of det.querySelectorAll('[data-q]')) {
-    const c = costOf(b, +bt.dataset.q), ok = state.am >= c;
-    bt.querySelector('b').textContent = am(c).replace(' AM', '');
-    bt.className = ok ? 'ok' : 'no';
-    bt.querySelector('i').style.width = ok ? '0' : `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
-  }
-  const ub = det.querySelector('[data-up]');
-  if (ub) { const uu = U[ub.dataset.up]; ub.textContent = pr(uu.cost); ub.classList.toggle('no', state.rp < uu.cost); }
+function bindProd() {
+  const w = $('#prod');
+  makeFloat(w, 'prod');
+  $('#pr-qty').addEventListener('click', (e) => {
+    const q = e.target.closest('[data-q]');
+    if (!q) return;
+    qty = q.dataset.q === 'max' ? 'max' : +q.dataset.q;
+    for (const x of $('#pr-qty').children) x.classList.toggle('on', x === q);
+    Sfx.tick(); refresh();
+  });
+  $('#pr-tabs').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-loc]');
+    if (t) { Sfx.tick(); cb.onView(t.dataset.loc); }
+  });
+  $('#pr-list').addEventListener('click', (e) => {
+    const col = e.target.closest('[data-col]');
+    if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
+    if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
+    const go = e.target.closest('[data-go]');
+    if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
+    const bb = e.target.closest('[data-buy]');
+    if (bb) { const b = B[bb.dataset.buy]; if (buy(b.id, qtyOf(b))) { Sfx.buy(BUILDINGS.indexOf(b)); refresh(); } return; }
+    const up = e.target.closest('[data-up]');
+    if (up) { if (buyUpgrade(up.dataset.up)) { Sfx.upgrade(); refresh(); } return; }
+    if (e.target.closest('.auto, .more')) return;
+    const it = e.target.closest('.it[data-id]');
+    if (it) { openRow = openRow === it.dataset.id ? null : it.dataset.id; Sfx.tick(); refresh(); }
+  });
+  $('#pr-list').addEventListener('change', (e) => {
+    const a = e.target.closest('[data-auto]');
+    if (a) { state.auto[a.dataset.auto] = a.checked; Sfx.tick(); save(); refresh(); }
+  });
 }
 const TIERS_N = [1, 5, 25, 50, 100];
 
@@ -611,7 +590,7 @@ function renderCard(st) {
   const s0 = st.get(t.id), L = laneOf(t), seen = s0 === 'seen';
   const runOther = state.res && state.res.id !== t.id;
   const phaseLock = gatePhase(t) > state.phase;
-  const sig = `${t.id}|${s0}|${runOther}|${phaseLock}|${state.techs.length}`;
+  const sig = `${t.id}|${s0}|${runOther}|${phaseLock}|${state.techs.length}|${state.rq.join(',')}`;
   if (sig !== cardSig) {
     cardSig = sig;
     const what = t.unlock ? `<div class="rc-un">Débloque : <b>${BUILDINGS.find((b) => b.id === t.unlock).name}</b></div>` : '';
@@ -623,7 +602,9 @@ function renderCard(st) {
     else if (s0 === 'run') act = `<div class="rc-run"><div class="rc-bar"><i></i></div><div class="rc-left"></div><button data-act="cancel">Annuler (points rendus)</button></div>`;
     else if (phaseLock) act = `<div class="rc-lock">Disponible en phase ${PHASES[gatePhase(t)].num}</div>`;
     else if (seen) act = '<div class="rc-lock">Prérequis manquant</div>';
-    else if (runOther) act = `<div class="rc-lock">Une recherche est déjà en cours : ${T[state.res.id].name}</div>`;
+    else if (runOther && state.rq.includes(t.id)) act = `<div class="rc-run"><div class="rc-left">Dans la file d'attente (${state.rq.indexOf(t.id) + 1}/${queueMax()})</div><button data-act="unqueue">Retirer de la file</button></div>`;
+    else if (runOther && queueMax() && state.rq.length < queueMax()) act = `<button class="rc-go" data-act="queue"><span>Ajouter à la file (${state.rq.length}/${queueMax()})</span><b></b></button>`;
+    else if (runOther) act = `<div class="rc-lock">Une recherche est déjà en cours : ${T[state.res.id].name}${queueMax() ? ' · file pleine' : ''}</div>`;
     else act = '<button class="rc-go" data-act="go"><span>Lancer la recherche</span><b></b></button>';
     el.innerHTML = `<div class="rc-k" style="color:${L.color}">${L.name} · ${{ done: 'acquise', run: 'en cours', open: 'disponible', seen: 'entrevue' }[s0]}</div>
       <div class="rc-h" style="--c:${L.color}"><div class="ri">${seen ? '?' : t.icon}</div><div class="rc-n">${seen ? 'Recherche inconnue' : t.name}</div></div>
@@ -640,26 +621,24 @@ function renderCard(st) {
   }
 }
 
-// Jauge de la recherche en cours, sur la vue principale (fenêtre déplaçable).
+// Recherche en cours, sur la vue principale (fenêtre déplaçable) : anneau de progression et file d'attente.
 function renderResearchWidget() {
-  const w = $('#rwid');
-  w.hidden = !state.res; // seulement pendant une recherche
+  const w = $('#rwin');
+  w.hidden = !state.res;
   if (w.hidden) return;
-  $('#rw-rp').textContent = `${fmt(state.rp)} PR`;
-  const r = state.res;
-  w.classList.toggle('idle', !r);
-  if (r) {
-    const t = T[r.id];
-    const n = `<span style="color:${laneOf(t).color}">${t.icon}</span> ${t.name}`;
-    if ($('#rw-name').dataset.sig !== n) { $('#rw-name').innerHTML = n; $('#rw-name').dataset.sig = n; }
-    $('#rw-bar i').style.width = `${(researchProgress() * 100).toFixed(1)}%`;
-    $('#rw-time').textContent = `${Math.floor(researchProgress() * 100)} % · reste ${dur(r.left / researchSpeed())}`;
-  } else {
-    const n = 'Aucune recherche en cours';
-    if ($('#rw-name').dataset.sig !== n) { $('#rw-name').textContent = n; $('#rw-name').dataset.sig = n; }
-    $('#rw-bar i').style.width = '0';
-    $('#rw-time').textContent = 'Ouvrir l\'arbre : clic ici ou touche T';
+  const r = state.res, t = T[r.id], L = laneOf(t);
+  const sig = `${r.id}|${state.rq.join(',')}`;
+  if (w.dataset.sig !== sig) {
+    w.dataset.sig = sig;
+    $('#rw-ic').textContent = t.icon; $('#rw-ic').style.color = L.color;
+    $('#rw-k').textContent = L.name; $('#rw-k').style.color = L.color;
+    $('#rw-n').textContent = t.name;
+    $('#rw-q').innerHTML = state.rq.map((id, k) => `<div><span>${k + 1}</span>${T[id].icon} ${T[id].name}<button data-unq="${id}" title="Retirer de la file">✕</button></div>`).join('');
+    $('#rw-q').hidden = !state.rq.length;
   }
+  const p = researchProgress();
+  $('#rw-ring').style.setProperty('--p', (p * 100).toFixed(1));
+  $('#rw-tm').innerHTML = `<b>${Math.floor(p * 100)} %</b> · reste ${dur(r.left / researchSpeed())}`;
 }
 
 // Fin d'une recherche : annonce.
@@ -699,7 +678,7 @@ function showTip(t) {
   }
   tip.style.display = 'block';
   const r = t.getBoundingClientRect();
-  const shop = $('#shop').getBoundingClientRect();
+  const shop = $('#prod').getBoundingClientRect();
   const y = Math.min(window.innerHeight - tip.offsetHeight - 8, Math.max(8, r.top + r.height / 2 - tip.offsetHeight / 2));
   // à gauche de la fenêtre de production, ou à droite si elle est collée au bord gauche
   tip.style.left = `${shop.left > tip.offsetWidth + 20 ? shop.left - tip.offsetWidth - 12 : shop.right + 12}px`;
@@ -720,43 +699,21 @@ function renderHud() {
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
 
-  const p = phaseInfo();
-  const goal = $('#goal');
-  $('#goal-pct').textContent = `${(p.progress * 100).toFixed(1).replace('.', ',')} %`;
-  if (p.lastPlayable && state.wormOpen) {
-    goal.className = 'frame done';
-    const inGal = state.phase > 2;
-    $('#goal-title').textContent = inGal ? `Phase ${p.num} · ${p.name}` : 'Trou de ver ouvert';
-    $('#goal-label').textContent = inGal ? 'Votre système n\'est plus qu\'un point parmi des centaines de milliards d\'étoiles. Les méthodes galactiques arrivent dans la prochaine version.' : 'L\'autre côté est là : traversez pour découvrir la galaxie.';
-    $('#goal-fill').style.width = '100%';
-    $('#goal-num').textContent = '';
-    $('#inject').hidden = true;
-    $('#expand').hidden = inGal;
-    $('#expand').textContent = 'Traverser le trou de ver';
-    const boss = $('#boss');
-    boss.hidden = inGal; boss.classList.remove('gated'); boss.classList.add('ready');
-    $('#boss-title').textContent = 'Trou de ver ouvert';
+  // Jauge de phase, en haut : masse critique à accumuler, bouton de passage quand elle est en stock.
+  const p = phaseInfo(), boss = $('#boss');
+  if (state.wormOpen) {
+    boss.hidden = false; boss.classList.remove('gated'); boss.classList.add('ready', 'end');
+    $('#boss-title').textContent = 'Trou de ver ouvert · fin de l\'alpha';
     $('#boss-num').textContent = '';
     $('#boss-fill').style.width = '100%';
-    $('#boss-sub').textContent = 'L\'autre côté est là : traversez pour découvrir la galaxie.';
+    $('#boss-sub').textContent = 'Merci d\'avoir joué ! Vous pouvez continuer à faire grandir votre système.';
+    $('#expand').hidden = false;
+    $('#expand').textContent = 'Revoir le message de fin';
   } else {
-    goal.className = `frame${p.ready ? ' ready' : ''}`;
-    $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
-    $('#inject').hidden = true;
+    boss.classList.remove('end');
     const gateT = p.gate && T[p.gate];
-    // Passer la phase consomme la masse critique, prise sur le stock d'antimatière.
-    $('#goal-label').textContent = gateT
-      ? `Prochaine étape inconnue : recherchez « ${gateT.name} » (${laneOf(gateT).name})`
-      : p.lastPlayable
-        ? (p.ready ? 'Masse critique en stock : faites imploser le germe' : 'Le germe grossit avec votre stock d\'antimatière')
-        : p.ready ? `Masse critique en stock : ${p.next} est à portée` : `Accumulez la masse critique pour atteindre ${p.next}`;
-    $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
     const net = netRate(), eta = net > 0 ? Math.max(0, (p.mass - state.am) / net) : 0;
-    const etaS = eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : Math.ceil(eta / 3600) + ' h';
-    $('#goal-num').innerHTML = (gateT ? '' : `Stock : ${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM · ${p.ready ? 'prêt' : net > 0 ? `atteint dans ${etaS}` : 'production à l\'arrêt'}`)
-      + (p.up > 0 ? `${gateT ? '' : '<br>'}Entretien des phases : −${fmt(p.up)} AM/s` : '');
-    // Barre de masse critique, en haut, visible partout (seulement quand la prochaine étape est connue).
-    const boss = $('#boss');
+    const etaS = eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : (eta / 3600).toFixed(1).replace('.', ',') + ' h';
     boss.hidden = false;
     boss.classList.toggle('gated', !!gateT);
     if (gateT) {
@@ -775,15 +732,6 @@ function renderHud() {
     $('#expand').hidden = !p.ready;
     $('#expand').textContent = `${p.cta} · −${fmt(p.mass)} AM`;
   }
-  // Phase I : Planète et Lune ; phase II : le système seul, la planète visitée en fil d'Ariane.
-  document.querySelectorAll('#views button').forEach((b) => {
-    const v = b.dataset.v;
-    b.hidden = v === 'galaxie' ? state.phase < 3 : v === 'porte' ? state.phase < 2 : v === 'system' || v === 'sun' ? state.phase < 1 : false;
-    b.classList.toggle('on', v === state.view || (v === 'system' && (PL[state.view] || false) !== false));
-  });
-  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Trou de ver' : state.view === 'sun' ? 'Soleil' : state.view === 'galaxie' ? 'Galaxie' : 'Berceau') : '';
-  if ($('#crumb').textContent !== crumb) $('#crumb').textContent = crumb;
-  $('#crumb').hidden = !crumb;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 // Nombre court pour le menu de gauche : 1,12 M, 3,4 Md…
@@ -794,6 +742,9 @@ function short(n) {
 }
 
 export function refresh() {
+  tickEvents();
+  tickFeats();
+  renderFeats();
   announceResearch();
   renderHud();
   renderTree();
@@ -954,4 +905,108 @@ export function counter(shown, net) {
   const sp = Math.min(1, Math.log10(1 + net) / 12);
   if (liveStep != null && k !== liveStep && now - lastTickAt > 55) { Sfx.counterStep(0.6 + 0.4 * sp, sp); lastTickAt = now; }
   liveStep = k;
+}
+
+// ---------- Anomalies du ciel (à attraper) ----------
+// Toutes les deux à quatre minutes, une lueur apparaît quelque part à l'écran ; un clic dessus donne un bonus.
+// Leur nature change avec l'échelle atteinte.
+const EVENTS = [
+  [{ name: 'Rayon cosmique', c: '#9fd8ff' }, { name: 'Sursaut gamma', c: '#e8dcff' }],
+  [{ name: 'Éruption solaire', c: '#ffcf7a' }, { name: 'Comète', c: '#bff4ff' }],
+  [{ name: 'Fluctuation du vide', c: '#c6a8ff' }, { name: 'Écho du germe', c: '#8fe3d0' }],
+];
+let evNext = Date.now() + 90e3, evEl = null;
+function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1); }
+function spawnEvent() {
+  const kinds = EVENTS[Math.min(2, state.phase)], k = kinds[Math.floor(Math.random() * kinds.length)];
+  const el = document.createElement('button');
+  el.className = 'skyev';
+  el.style.setProperty('--c', k.c);
+  el.title = k.name;
+  el.innerHTML = `<i></i><span>${k.name}</span>`;
+  const W = window.innerWidth, H = window.innerHeight;
+  el.style.left = `${120 + Math.random() * (W * 0.55)}px`;
+  el.style.top = `${140 + Math.random() * (H - 300)}px`;
+  document.body.appendChild(el);
+  Sfx.anomaly();
+  const life = hasEffect('veille') ? 18000 : 12000;
+  const t = setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 600); evEl = null; }, life);
+  el.addEventListener('click', (e) => {
+    clearTimeout(t); el.remove(); evEl = null;
+    state.events = (state.events || 0) + 1;
+    eventReward(k, e.clientX, e.clientY);
+  });
+  evEl = el;
+}
+function eventReward(k, x, y) {
+  Sfx.capture();
+  const r = Math.random(), rr = rate();
+  if (r < 0.35 && rr > 0) { addBuff('prod', 5, 60, `${k.name} · production ×5`); toast(`<b>${k.name}</b><br>Production ×5 pendant 60 s.`); }
+  else if (r < 0.55) { addBuff('click', 25, 20, `${k.name} · tirs ×25`); toast(`<b>${k.name}</b><br>Chaque tir manuel rapporte ×25 pendant 20 s : cliquez la planète !`); }
+  else if (r < 0.75 && state.res) {
+    const cut = state.res.left * 0.35; state.res.left -= cut;
+    toast(`<b>${k.name}</b><br>Une intuition soudaine : la recherche en cours avance de ${dur(cut / researchSpeed())}.`);
+  } else {
+    const g = Math.max(20, Math.min(state.am * 0.12, rr * 600) + 20);
+    state.am += g; state.total += g;
+    const rp = Math.max(5, rpRate() * 90); state.rp += rp; state.rpTotal += rp;
+    toast(`<b>${k.name}</b><br>Énergie captée : +${am(g)} et +${pr(rp)}.`);
+    floatText(x, y, g);
+  }
+  save();
+}
+function tickEvents() {
+  if (evEl || document.hidden || !$('#modal').hidden || !$('#rtree').hidden) { if (!evEl) evNext = Math.max(evNext, Date.now() + 5000); return; }
+  if (Date.now() >= evNext) { spawnEvent(); evNext = Date.now() + evDelay(); }
+}
+
+// ---------- Hauts faits ----------
+let featSig = '';
+function renderFeats() {
+  const w = $('#feats');
+  $('#feat-n').textContent = `${state.ach.length}/${FEATS.length}`;
+  if (w.hidden) return;
+  const sig = state.ach.join(',');
+  if (sig === featSig) return;
+  featSig = sig;
+  const cats = [...new Set(FEATS.map((f) => f.cat))];
+  $('#ft-sum').innerHTML = `<b>${state.ach.length}</b> sur ${FEATS.length} · bonus de production <b>+${state.ach.length} %</b>`;
+  $('#ft-list').innerHTML = cats.map((c) => `<div class="ft-c">${c}</div><div class="ft-g">${FEATS.filter((f) => f.cat === c).map((f) => {
+    const on = state.ach.includes(f.id);
+    return `<div class="ft ${on ? 'on' : ''}" title="${on || !f.secret ? f.desc : 'Haut fait secret'}"><i>${on ? '★' : f.secret ? '?' : '☆'}</i><div><b>${on || !f.secret ? f.name : 'Secret'}</b><span>${on || !f.secret ? f.desc : 'À découvrir en jouant.'}</span></div></div>`;
+  }).join('')}</div>`).join('');
+}
+let featAt = 0;
+function tickFeats() {
+  if (Date.now() - featAt < 1000) return;
+  featAt = Date.now();
+  const got = checkFeats();
+  if (got.length) {
+    invalidate();
+    if (got.length <= 2) for (const f of got) toast(`<b>★ Haut fait : ${f.name}</b><br>${f.desc} Production +1 %.`, 7);
+    else toast(`<b>★ ${got.length} hauts faits obtenus</b><br>${got.map((f) => f.name).join(' · ')}<br>Production +${got.length} %.`, 9);
+    Sfx.unlock(true);
+    save();
+  }
+}
+
+// ---------- Fin de l'alpha ----------
+export function alphaEnd() {
+  state.alphaDone = true;
+  const h = (state.playTime || 0) / 3600;
+  const time = h >= 1 ? `${Math.floor(h)} h ${String(Math.floor((h % 1) * 60)).padStart(2, '0')}` : `${Math.round(h * 60)} min`;
+  openModal('#c6a8ff', `
+    <div class="m-kick">Fin de l'alpha</div>
+    <div class="hex"><span>◉</span></div>
+    <div class="m-name">Merci d'avoir joué !</div>
+    <div class="m-sub">Le trou de ver est ouvert</div>
+    <p class="m-desc">Vous êtes allé au bout de ce que contient cette version d'Antimatière. De l'autre côté du trou de ver, une galaxie entière attend : elle arrive dans les prochaines versions.<br><br>Merci du fond du cœur d'avoir testé l'alpha. Chaque remarque compte : ce qui vous a plu, ce qui vous a ennuyé, là où vous avez bloqué.</p>
+    <div class="m-stats">
+      <div><label>Temps de jeu</label><b>${time}</b></div>
+      <div><label>Antimatière produite</label><b>${fmt(state.total)}</b></div>
+      <div><label>Hauts faits</label><b>${state.ach.length}/${FEATS.length}</b></div>
+    </div>
+    <button class="cta">Continuer à jouer</button>`);
+  Sfx.unlock(true);
+  save();
 }

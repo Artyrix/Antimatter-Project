@@ -25,7 +25,7 @@ export function makeFloat(el, id, opts = {}) {
   window.addEventListener('resize', place);
   new ResizeObserver(() => place()).observe(el);
   head.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, input')) return;
+    if (e.target.closest('button, input, .seg')) return;
     const r = el.getBoundingClientRect(), a = area.getBoundingClientRect();
     const ox = e.clientX - r.left, oy = e.clientY - r.top;
     el.classList.add('dragging');
@@ -36,7 +36,7 @@ export function makeFloat(el, id, opts = {}) {
   });
   // Double-clic sur la barre : retour à la place d'origine.
   head.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button, input')) return;
+    if (e.target.closest('button, input, .seg')) return;
     saved = { min: saved.min }; place(); save();
   });
   const min = el.querySelector('.fw-min');
