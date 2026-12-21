@@ -426,11 +426,21 @@ void main(){
   float dust=smoothstep(0.48,0.72,fbm(d*7.0+vec3(fbm(d*3.0,3)),7)*0.5+0.5);
   float lane=exp(-pow((b-0.006+fbm(d*5.0,4)*0.035)/(width*0.28),2.0));
   glow*=1.0-clamp(dust*band*0.85+lane*0.6*(0.4+0.6*mot),0.0,0.94);
-  vec3 col=mix(vec3(0.62,0.66,0.78),vec3(1.0,0.86,0.66),core*0.8+bulge*0.2)*glow*0.045;
-  float neb=pow(max(fbm(d*5.0+11.0,6),0.0),3.0)*band;
-  col+=vec3(0.85,0.18,0.22)*neb*0.04;
-  float neb2=pow(max(fbm(d*3.5+31.0,6)-0.1,0.0),3.0)*(0.2+band);
-  col+=vec3(0.12,0.35,0.45)*neb2*0.015;
+  // Teinte de la bande : bleus et violets froids sur les bras, or chaud vers le centre.
+  float hue=fbm(d*2.2+7.0,4)*0.5+0.5, hue2=fbm(d*4.5+19.0,3)*0.5+0.5;
+  vec3 cool=mix(vec3(0.38,0.48,1.0),vec3(0.72,0.44,1.0),smoothstep(0.35,0.7,hue));
+  cool=mix(cool,vec3(0.32,0.82,0.95),smoothstep(0.6,0.85,hue2)*0.6);
+  vec3 tint=mix(cool,vec3(1.0,0.74,0.46),clamp(core*0.85+bulge*0.4,0.0,1.0));
+  vec3 col=tint*glow*0.065;
+  // Régions d'hydrogène ionisé : petits amas roses le long de la bande.
+  float hii=pow(max(fbm(d*8.0+11.0,5),0.0),2.5)*band*(0.5+mot);
+  col+=vec3(1.0,0.22,0.48)*hii*0.12;
+  // Nébuleuses par réflexion : voiles bleus plus diffus.
+  float refl=pow(max(fbm(d*4.0+31.0,5)-0.05,0.0),2.0)*(0.25+band);
+  col+=vec3(0.25,0.5,1.0)*refl*0.05;
+  // Quelques voiles très faibles hors de la bande, pour que le fond ne soit pas uniformément gris.
+  float wisp=pow(max(fbm(d*1.6+53.0,5),0.0),2.0);
+  col+=mix(vec3(0.35,0.2,0.6),vec3(0.1,0.45,0.5),hue2)*wisp*0.012;
   col+=vec3(0.0006,0.0007,0.0012);
   gl_FragColor=vec4(col,1.0);
 }`;
