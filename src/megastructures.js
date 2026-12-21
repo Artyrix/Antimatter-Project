@@ -221,26 +221,28 @@ float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
 float fbm(vec3 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++){ s += a * n3(p); p *= 2.03; a *= .5; } return s; }`;
-// Germe : un plasma tourbillonnant aux couleurs changeantes, bord déchiqueté, cœur brillant.
+// Graine : un cœur sombre, un liseré bleu-blanc, une couronne pâle.
+// uUnst : instabilité (interférences) — le bord se déforme et papillote quand la graine est prête.
 const GERM_FS = /* glsl */`
-uniform float uTime, uPow, uHot, uKick;
+uniform float uTime, uPow, uHot, uKick, uUnst;
 varying vec2 vUv;
 ${WNOISE}
 void main(){
   float r = length(vUv), a = atan(vUv.y, vUv.x);
-  float Rc = .3;
-  // cœur : un trou sombre, presque noir
+  float wob = uUnst * (.035 * (n3(vec3(cos(a) * 4., sin(a) * 4., uTime * 5.)) - .5) + .012 * sin(a * 11. + uTime * 23.));
+  float Rc = .3 + wob;
   float core = smoothstep(Rc + .015, Rc - .015, r);
-  // bord : un liseré bleu-blanc qui frémit, plus vif à chaque impulsion
-  float n = fbm(vec3(cos(a) * 2., sin(a) * 2., uTime * .25));
-  float rim = exp(-pow((r - Rc - .006) / (.006 + .006 * n), 2.)) * (.6 + .5 * n);
-  // couronne : un voile pâle, des filaments qui tournent lentement
+  float n = fbm(vec3(cos(a) * 2., sin(a) * 2., uTime * (.25 + 2. * uUnst)));
+  float flick = 1. + uUnst * .8 * (n3(vec3(a * 6., uTime * 18., 1.)) - .4);
+  float rim = exp(-pow((r - Rc - .006) / (.006 + .006 * n + .01 * uUnst), 2.)) * (.6 + .5 * n) * flick;
   float fil = fbm(vec3(a * 2.5 + uTime * .1 - r * 4., r * 6., uTime * .08));
   float cor = smoothstep(1., Rc, r) * (1. - core) * pow(Rc / max(r, Rc), 2.2) * (.35 + .65 * fil);
+  // éclats d'instabilité : de petites langues de lumière qui partent du bord
+  float tongues = uUnst * smoothstep(.62, .95, n3(vec3(a * 9., uTime * 3., 4.))) * exp(-(r - Rc) * 9.) * step(Rc, r);
   vec3 tint = vec3(.62, .74, 1.);
-  float boost = 1. + uKick * 1.5 + uHot * 2.;
-  vec3 col = tint * (rim * .55 + cor * (.22 + .25 * uPow)) * boost;
-  float al = clamp(core + rim + cor * .8, 0., 1.);
+  float boost = 1. + uKick * 1.5 + uHot * 3.;
+  vec3 col = tint * (rim * .6 + cor * (.22 + .25 * uPow) + tongues * .9) * boost;
+  float al = clamp(core + rim + cor * .8 + tongues, 0., 1.);
   gl_FragColor = vec4(col, al);
 }`;
 // Fumée aspirée : un grand voile en spirale qui s'enroule et tombe vers la graine, discret.
@@ -276,9 +278,10 @@ uniform float uT;
 varying vec2 vUv;
 void main(){
   float r = length(vUv), R = uT;
-  float ring = exp(-pow((r - R) / (.015 + .03 * uT), 2.)) * (1. - uT) * .8;
-  vec3 col = mix(vec3(1.4, 1.2, 2.), vec3(.5, .8, 2.), uT) * ring;
-  gl_FragColor = vec4(col, ring);
+  float ring = exp(-pow((r - R) / (.008 + .04 * uT), 2.)) * pow(1. - uT, 1.5) * 1.6;
+  float inner = pow(1. - uT, 3.) * smoothstep(R, 0., r) * .35;
+  vec3 col = mix(vec3(1.6, 1.5, 2.2), vec3(.5, .75, 1.8), uT) * (ring + inner);
+  gl_FragColor = vec4(col, clamp(ring + inner, 0., 1.));
 }`;
 // Gorge du trou de ver : vue « fisheye » de l'autre côté. Le centre montre ce qui est droit devant,
 // les bords tout le ciel de l'autre côté, de plus en plus comprimé, jusqu'à l'arrière.
@@ -293,15 +296,17 @@ void main(){
   vec3 e = vW - uC; e -= dot(e, F) * F;
   float rho = clamp(length(e) / uR, 0., 1.);
   vec3 E = length(e) > 1e-5 ? normalize(e) : vec3(0., 1., 0.);
-  float psi = 3.1416 * pow(rho, 1.7) * .985;
-  // léger entraînement de l'espace : la vue tourne un peu plus vers le bord
+  // le centre agrandit ce qui est en face ; les bords compriment tout le reste du ciel
+  float psi = 3.1416 * pow(rho, 2.1) * .985;
   vec3 Q = normalize(cross(F, E));
-  float sw = .5 * pow(rho, 3.) * sin(uTime * .05 + 1.);
+  float sw = .6 * pow(rho, 3.) + .04 * sin(uTime * .7 + rho * 9.) * rho; // l'espace tourne et ondule près du bord
   vec3 dir = F * cos(psi) + (E * cos(sw) + Q * sin(sw)) * sin(psi);
-  vec3 col = textureCube(uCube, dir).rgb;
-  // l'anneau de photons au bord, et l'assombrissement juste avant
-  col *= .75 + .25 * smoothstep(.98, .7, rho);
-  col += vec3(.6, .7, 1.) * exp(-pow((rho - .997) / .006, 2.)) * .35;
+  vec3 col = textureCube(uCube, dir).rgb * 1.25;
+  // bord : une couronne qui miroite (la lumière qui s'enroule autour de la gorge)
+  float ang = atan(dot(e, Q), dot(e, E));
+  float shim = .7 + .3 * sin(atan(e.y, e.x) * 7. + uTime * 2.1) * sin(atan(e.y, e.x) * 3. - uTime * 1.3);
+  col += vec3(.75, .85, 1.1) * exp(-pow((rho - .985) / .03, 2.)) * .9 * shim;
+  col *= .8 + .2 * smoothstep(.99, .75, rho);
   gl_FragColor = vec4(col * uOpen, 1.);
 }`;
 
@@ -311,33 +316,38 @@ export class Wormhole {
     this.group.position.copy(pos);
     parent.add(this.group);
     this.pos = pos.clone();
-    this.R = 2.2; // rayon de la gorge ouverte (Colosse ≈ 2,1)
+    this.R = 3.0; // rayon de la gorge ouverte
     this.glow = glow;
     const metal = new THREE.MeshStandardMaterial({ color: '#a3aab5', metalness: 0.55, roughness: 0.42, emissive: '#1c2029' });
     const dark = new THREE.MeshStandardMaterial({ color: '#4a505b', metalness: 0.55, roughness: 0.5, emissive: '#0e1117' });
     const panel = new THREE.MeshStandardMaterial({ color: '#1f3358', metalness: 0.35, roughness: 0.35, emissive: '#081226' });
     this.lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 0.9, 1.3) });
     const fill = new THREE.PointLight(0xdfe8ff, 25, 40, 1); fill.position.set(3, 4, 5); this.group.add(fill);
-    // L'anneau : il encercle la graine, face à l'arrivée ; on l'oriente dans prepare().
+    this.fill = fill;
+    // L'anneau, face à l'arrivée (orienté dans prepare()).
     this.ring = new THREE.Group(); this.group.add(this.ring);
     const RR = this.RR = 4.4;
     this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR, 0.07, 10, 160), metal));
     this.ring.add(new THREE.Mesh(new THREE.TorusGeometry(RR - 0.09, 0.012, 6, 160), this.lit));
-    for (let k = 0; k < 24; k++) { // renforts réguliers
+    for (let k = 0; k < 24; k++) {
       const a = (k / 24) * TAU, b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.2), dark);
       b.position.set(Math.cos(a) * RR, Math.sin(a) * RR, 0); b.rotation.z = a; this.ring.add(b);
     }
-    // Émetteurs : sur la face intérieure, pointés vers la graine. Le nombre allumé suit les achats.
+    const add = (o) => { this.ring.add(o); return o; };
+    const beamMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.2, 2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
+    // Émetteurs + faisceaux de maintien (une fois le trou ouvert).
     this.emit = [];
     for (let k = 0; k < 12; k++) {
       const a = (k / 12) * TAU + TAU / 24, g = new THREE.Group();
       g.position.set(Math.cos(a) * (RR - 0.12), Math.sin(a) * (RR - 0.12), 0); g.rotation.z = a;
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.22, 10), dark); body.rotation.z = Math.PI / 2; body.position.x = -0.06; g.add(body);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), this.lit); tip.position.x = -0.19; g.add(tip);
-      tip.visible = false;
-      this.ring.add(g); this.emit.push({ g, tip, a, cd: Math.random() });
+      tip.visible = false; add(g);
+      const hold = add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 6, 1, true), beamMat()));
+      hold.rotation.z = a + Math.PI / 2;
+      this.emit.push({ g, tip, a, cd: Math.random(), hold });
     }
-    // La station, rattachée en haut de l'anneau : modules, panneaux solaires, antenne.
+    // La station.
     const st = new THREE.Group(); st.position.set(0, RR + 0.36, 0); st.scale.setScalar(1.3); this.ring.add(st);
     const cyl = (r, l, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 16), m); c.rotation.z = Math.PI / 2; return c; };
     st.add(cyl(0.16, 0.9, metal));
@@ -353,131 +363,176 @@ export class Wormhole {
     }
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.5, 4), dark); ant.position.set(0.2, 0.35, 0); st.add(ant);
     for (const x of [-0.25, 0, 0.25]) { const w = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.01), this.lit); w.position.set(x, 0.06, 0.162); st.add(w); }
-    // Impulsions : des éclats qui filent d'un émetteur jusqu'à la graine.
+    // Impulsions.
     this.pulses = [];
-    for (let k = 0; k < 16; k++) {
+    for (let k = 0; k < 24; k++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(0.8, 1.1, 1.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       s.scale.setScalar(0.4); s.visible = false; this.ring.add(s);
       this.pulses.push({ s, live: false, t: 0, from: new THREE.Vector3() });
     }
+    // Éclairs entre l'anneau et la graine (interférences).
+    this.bolts = [];
+    const boltMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.6, 2.0, 3.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (let k = 0; k < 10; k++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18 * 3), 3));
+      const l = new THREE.Line(geo, boltMat.clone()); l.visible = false; this.ring.add(l);
+      this.bolts.push({ l, t: 0, life: 0 });
+    }
     this.kick = 0;
-    const bb = (fs, uniforms, size, blend) => {
+    const bb = (fs, uniforms, size, blend, parent = this.group) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({ vertexShader: BB_VS, fragmentShader: fs, uniforms,
         transparent: true, depthWrite: false, blending: blend }));
-      m.frustumCulled = false; this.group.add(m); return m;
+      m.frustumCulled = false; parent.add(m); return m;
     };
     this.swirlR = 4.1;
     this.swirl = bb(SWIRL_FS, { uTime: { value: 0 }, uCore: { value: 0.05 }, uOn: { value: 1 } }, 2, THREE.AdditiveBlending);
     this.swirl.scale.setScalar(this.swirlR); this.swirl.renderOrder = -1;
-    this.germ = bb(GERM_FS, { uTime: { value: 0 }, uPow: { value: 0 }, uHot: { value: 0 }, uKick: { value: 0 } }, 2, THREE.NormalBlending);
+    this.germ = bb(GERM_FS, { uTime: { value: 0 }, uPow: { value: 0 }, uHot: { value: 0 }, uKick: { value: 0 }, uUnst: { value: 0 } }, 2, THREE.NormalBlending);
     this.shock = bb(SHOCK_FS, { uT: { value: 0 } }, 2, THREE.AdditiveBlending); this.shock.visible = false;
-    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(2.2, 2.3, 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(3, 3, 3.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
     this.group.add(this.flash);
+    // Lumière de l'autre côté qui déborde de la gorge (courbée par la lentille comme le reste).
+    this.spill = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(0.55, 0.7, 1.1), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    this.group.add(this.spill);
     this.throat = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.ShaderMaterial({ vertexShader: THROAT_VS, fragmentShader: THROAT_FS,
       uniforms: { uCube: { value: null }, uC: { value: this.pos }, uR: { value: 1 }, uOpen: { value: 0 }, uTime: { value: 0 } } }));
     this.throat.visible = false; this.group.add(this.throat);
     this.stage = 'germ'; this.t = 0; this.open = 0; this.size = 0; this.germR = 0;
-    // Seuls le cœur (graine, gorge) et l'éclair de l'implosion se dessinent par-dessus la lentille :
-    // tout le reste, station et anneau compris, est courbé par elle.
+    this.screenFlash = 0; this.shake = 0;
+    // Seuls le cœur (graine, gorge) et l'éclair de l'implosion se dessinent par-dessus la lentille.
     for (const o of [this.germ, this.shock, this.flash, this.throat]) o.traverse((c) => c.layers.set(2));
     fill.layers.enable(2);
   }
 
-  // L'autre côté : un autre système (étoile, planète annelée, nébuleuse), rendu une fois dans un cube.
+  // L'autre côté : un autre système, rendu une fois dans un cube.
   prepare(renderer, forward) {
     const other = new THREE.Scene();
     const F = forward.clone().normalize();
     const Up = new THREE.Vector3(0, 1, 0), Sd = new THREE.Vector3().crossVectors(F, Up).normalize(), U2 = new THREE.Vector3().crossVectors(Sd, F);
     const at = (f, s, u) => F.clone().multiplyScalar(f).addScaledVector(Sd, s).addScaledVector(U2, u);
-    // étoiles
-    const n = 2500, P = new Float32Array(n * 3), Cc = new Float32Array(n * 3);
+    // ciel : une nébuleuse peinte (poussière ambrée, gaz bleu-vert), très douce
+    other.add(new THREE.Mesh(new THREE.SphereGeometry(8000, 64, 32), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: `varying vec3 vD; ${WNOISE}
+        void main(){
+          float n = fbm(vD * 2.2 + 3.), m = fbm(vD * 4.5 - 2.), d = fbm(vD * 9. + 7.);
+          float band = exp(-pow(dot(vD, normalize(vec3(.2, 1., .3))) / .35, 2.));
+          vec3 gas = vec3(.10, .32, .36) * smoothstep(.45, .8, n) + vec3(.42, .22, .10) * smoothstep(.5, .85, m) * band;
+          gas *= .55 + .9 * band;
+          gas *= 1. - .7 * smoothstep(.55, .75, d) * band; // filaments sombres de poussière
+          gl_FragColor = vec4(gas * .55 + vec3(.012, .014, .03), 1.);
+        }`,
+    })));
+    const n = 3000, P = new Float32Array(n * 3), Cc = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const v = new THREE.Vector3().randomDirection().multiplyScalar(5000);
       P.set([v.x, v.y, v.z], i * 3);
-      const w = 0.25 + Math.pow(Math.random(), 3) * 0.9, t = Math.random();
-      Cc.set([w * (0.9 + 0.2 * t), w * 0.92, w * (1.15 - 0.3 * t)], i * 3);
+      const w = 0.3 + Math.pow(Math.random(), 3) * 1.1, t = Math.random();
+      Cc.set([w * (0.95 + 0.15 * t), w * 0.93, w * (1.1 - 0.25 * t)], i * 3);
     }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(P, 3)); sg.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
-    other.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.3, sizeAttenuation: false, vertexColors: true })));
-    // nébuleuse : de grands voiles colorés, autres teintes que chez nous
-    const neb = [['#2fb7a8', 0.4, 0.2, 2600], ['#e0702f', -0.5, 0.3, 2200], ['#b03fd0', 0.1, -0.45, 2400], ['#2f6fe0', -0.2, -0.1, 3000], ['#d9b44a', 0.6, -0.3, 1600]];
-    for (const [c, s, u, sz] of neb) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: c, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.5, depthWrite: false }));
-      sp.position.copy(at(1, s, u).normalize().multiplyScalar(4000)); sp.scale.setScalar(sz * 1.9); other.add(sp);
-    }
-    // l'étoile de l'autre côté
-    const starPos = at(0.35, -1, 0.45).normalize().multiplyScalar(3000); // de côté : la planète est éclairée à moitié
-    const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: new THREE.Color(1.6, 1.3, 0.9), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-    star.position.copy(starPos); star.scale.setScalar(900); other.add(star);
-    const star2 = star.clone(); star2.material = star.material.clone(); star2.material.color = new THREE.Color(3, 2.8, 2.4); star2.scale.setScalar(160); other.add(star2);
-    const sun = new THREE.DirectionalLight(0xfff0d8, 3); sun.position.copy(starPos); other.add(sun);
-    other.add(new THREE.AmbientLight(0x223344, 0.25));
-    // une planète annelée au premier plan
-    const pl = new THREE.Mesh(new THREE.SphereGeometry(70, 64, 32), new THREE.MeshStandardMaterial({ color: '#c79a6a', roughness: 0.9 }));
+    other.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.4, sizeAttenuation: false, vertexColors: true })));
+    // l'étoile de l'autre côté, blanc-bleu, un peu de côté
+    const starPos = at(0.15, -1, 0.3).normalize().multiplyScalar(3000); // sur le côté : la géante est vue en croissant
+    const sp = (c, s) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); o.position.copy(starPos); o.scale.setScalar(s); other.add(o); };
+    sp(new THREE.Color(0.7, 0.85, 1.4), 1400); sp(new THREE.Color(2.5, 2.7, 3.2), 220);
+    const sun = new THREE.DirectionalLight(0xe8f0ff, 2.2); sun.position.copy(starPos); other.add(sun);
+    other.add(new THREE.AmbientLight(0x30405a, 0.35));
+    // une géante annelée au premier plan, éclairée de côté (croissant)
     const tex = document.createElement('canvas'); tex.width = 4; tex.height = 256;
     const cx = tex.getContext('2d');
-    for (let y = 0; y < 256; y++) { const v = 0.6 + 0.4 * Math.sin(y * 0.21) * Math.sin(y * 0.047 + 1); cx.fillStyle = `rgb(${200 * v | 0},${150 * v | 0},${110 * v | 0})`; cx.fillRect(0, y, 4, 1); }
-    pl.material.map = new THREE.CanvasTexture(tex); pl.material.map.colorSpace = THREE.SRGBColorSpace;
-    pl.position.copy(at(300, 45, -28)); other.add(pl);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(95, 150, 96), new THREE.MeshStandardMaterial({ color: '#d8c4a0', side: THREE.DoubleSide, transparent: true, opacity: 0.6, roughness: 1 }));
-    ring.position.copy(pl.position); ring.lookAt(pl.position.clone().add(new THREE.Vector3(0.3, 1, 0.2))); other.add(ring);
-    const rt = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+    for (let y = 0; y < 256; y++) {
+      const v = 0.62 + 0.25 * Math.sin(y * 0.19) + 0.13 * Math.sin(y * 0.061 + 1.3);
+      cx.fillStyle = `rgb(${(150 * v) | 0},${(120 * v) | 0},${(85 * v) | 0})`; cx.fillRect(0, y, 4, 1);
+    }
+    const pm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: new THREE.CanvasTexture(tex) }); pm.map.colorSpace = THREE.SRGBColorSpace;
+    const pl = new THREE.Mesh(new THREE.SphereGeometry(95, 64, 32), pm);
+    pl.position.copy(at(330, 55, -25)); pl.rotation.z = 0.35; other.add(pl);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(125, 200, 128), new THREE.MeshStandardMaterial({ color: '#cfd8e6', side: THREE.DoubleSide, transparent: true, opacity: 0.55, roughness: 1 }));
+    ring.position.copy(pl.position); ring.lookAt(pl.position.clone().addScaledVector(U2, 0.55).addScaledVector(F, -1).addScaledVector(Sd, 0.2)); other.add(ring);
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 16), new THREE.MeshStandardMaterial({ color: '#b8b2a8', roughness: 1 }));
+    moon.position.copy(at(300, -110, 70)); other.add(moon);
+    const rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType });
     const cam = new THREE.CubeCamera(1, 20000, rt);
     cam.update(renderer, other);
     this.throat.material.uniforms.uCube.value = rt.texture;
-    // L'anneau se présente de face à qui arrive (sa station en haut).
     this.group.updateMatrixWorld(true);
-    // légèrement de biais : on devine l'épaisseur de l'anneau et le volume de la station
     this.ring.lookAt(this.pos.clone().sub(F).addScaledVector(Sd, 0.38).addScaledVector(U2, 0.22));
   }
 
   // w : { on, grow (0 à 1), power (0 à 1), stab (émetteurs achetés), open, instant }
   update(dt, time, w) {
     this.group.visible = !!w.on;
+    this.screenFlash = 0; this.shake = 0;
     if (!w.on) return;
     if (w.open && this.stage === 'germ') { this.stage = w.instant ? 'open' : 'collapse'; this.t = 0; if (w.instant) this.open = 1; }
     if (!w.open && this.stage !== 'germ') { this.stage = 'germ'; this.open = 0; }
     this.t += dt;
-    // Taille de la graine : suit la croissance, sans à-coups.
     const target = 0.5 + 2.2 * w.grow;
     this.size += (target - this.size) * Math.min(1, dt * 1.5);
+    // Tension : monte avec la croissance (quadratique : surtout vers la fin).
+    let tension = w.grow * w.grow;
     let germScale = this.size, hot = 0, shockT = -1, flash = 0;
+    const T = this.t;
     if (this.stage === 'collapse') {
-      // 0 à 1,6 s : la graine se contracte et s'illumine ; 1,6 s : flash ; ensuite la gorge s'ouvre.
-      const T = this.t;
-      if (T < 1.6) { const k = T / 1.6; germScale = this.size * (1 - k * k * 0.97) * (1 + 0.06 * Math.sin(T * 40)); hot = k * k; }
-      else { germScale = 0; shockT = Math.min(1, (T - 1.6) / 2.2); flash = Math.max(0, 1 - (T - 1.6) / 0.9); this.open = Math.min(1, Math.max(0, (T - 1.9) / 2.5)); }
-      if (T > 4.5) this.stage = 'open';
-    } else if (this.stage === 'open') { germScale = 0; this.open = Math.min(1, this.open + dt * 0.5); }
-    this.germR = germScale * 0.3; // rayon du cœur sombre
+      // 0–2,5 s : tempête (instabilité maximale, éclairs) ; 2,5–3,1 s : contraction ;
+      // 3,1 s : éclair aveuglant, secousse, onde de choc ; 3,3–6,3 s : ouverture.
+      tension = 1;
+      if (T < 2.5) { germScale = this.size * (1 + 0.15 * (T / 2.5)) * (1 + 0.03 * Math.sin(T * 50)); hot = 0.5 * T / 2.5; }
+      else if (T < 3.1) { const k = (T - 2.5) / 0.6; germScale = this.size * 1.15 * (1 - k * k * 0.99); hot = 0.5 + 0.5 * k; }
+      else {
+        germScale = 0; tension = 0;
+        const u = T - 3.1;
+        shockT = Math.min(1, u / 3);
+        flash = Math.max(0, 1 - u / 1.2);
+        this.screenFlash = u < 0.15 ? 1 : Math.max(0, 1 - (u - 0.15) / 1.6) ** 1.6;
+        this.shake = Math.max(0, 1 - u / 1.4);
+        this.open = Math.min(1, Math.max(0, (u - 0.2) / 3));
+      }
+      if (T > 6.5) this.stage = 'open';
+    } else if (this.stage === 'open') { germScale = 0; tension = 0; this.open = Math.min(1, this.open + dt * 0.4); }
+    this.germR = germScale * 0.3;
     this.germ.visible = germScale > 0.001;
     this.germ.scale.setScalar(germScale * 2);
     this.kick = Math.max(0, this.kick - dt * 3);
     const gu = this.germ.material.uniforms;
     gu.uTime.value = time; gu.uPow.value = w.power; gu.uHot.value = hot; gu.uKick.value = this.kick;
-    // La fumée : aspirée par la graine, puis par la gorge ; elle s'efface pendant l'implosion.
-    const su = this.swirl.material.uniforms;
-    su.uTime.value = time;
-    su.uCore.value = Math.max(this.germR, this.R * (this.open * this.open * (3 - 2 * this.open))) / this.swirlR;
-    su.uOn.value = this.stage === 'collapse' ? Math.max(0, 1 - this.t / 1.6) + Math.max(0, (this.t - 3) / 1.5) * 0.7 : this.stage === 'open' ? 0.7 : 0.6 + 0.4 * w.grow;
-    this.shock.visible = shockT >= 0 && shockT < 1;
-    this.shock.scale.setScalar(9); this.shock.material.uniforms.uT.value = Math.max(0, shockT);
-    this.flash.material.opacity = flash * 0.7; this.flash.scale.setScalar(1.5 + 5 * (1 - flash));
-    // La gorge : une ouverture qui s'évase en douceur, à l'intérieur de l'anneau.
+    gu.uUnst.value = Math.min(1, tension * (0.85 + 0.15 * Math.sin(time * 3)) + this.kick * 0.3 * tension);
     const o = this.open * this.open * (3 - 2 * this.open);
     this.radius = this.R * o;
+    const su = this.swirl.material.uniforms;
+    su.uTime.value = time;
+    su.uCore.value = Math.max(this.germR, this.radius) / this.swirlR;
+    su.uOn.value = this.stage === 'collapse' ? (T < 3.1 ? 1 : Math.min(0.45, Math.max(0, (T - 4.5) / 2))) : this.stage === 'open' ? 0.45 : 0.6 + 0.4 * w.grow;
+    this.shock.visible = shockT >= 0 && shockT < 1;
+    this.shock.scale.setScalar(40); this.shock.material.uniforms.uT.value = Math.max(0, shockT);
+    this.flash.material.opacity = flash; this.flash.scale.setScalar(3 + 30 * (1 - flash));
+    this.fill.intensity = 25 + 400 * flash;
+    // Gorge ouverte : elle respire un peu, la lumière de l'autre côté déborde.
+    const breathe = this.stage === 'open' ? 1 + 0.012 * Math.sin(time * 1.3) : 1;
     this.throat.visible = o > 0.002;
-    this.throat.scale.setScalar(Math.max(0.001, this.radius));
+    this.throat.scale.setScalar(Math.max(0.001, this.radius * breathe));
     const tu = this.throat.material.uniforms;
-    tu.uR.value = Math.max(0.001, this.radius); tu.uOpen.value = Math.min(1, o * 1.5); tu.uTime.value = time;
-    // Émetteurs : allumés selon le nombre acheté ; ils tirent tant que la graine n'est pas ouverte.
+    tu.uR.value = Math.max(0.001, this.radius * breathe); tu.uOpen.value = Math.min(1, o * 1.5); tu.uTime.value = time;
+    this.spill.scale.setScalar(this.radius * 3.6);
+    this.spill.material.opacity = o * (0.1 + 0.03 * Math.sin(time * 1.3));
+    // Émetteurs : tirent pendant la graine (de plus en plus vite), puis maintiennent la gorge par des faisceaux.
     const nOn = Math.min(12, w.stab | 0);
-    this.lit.color.setRGB(0.45 + 0.35 * w.power, 0.6 + 0.4 * w.power, 0.9 + 0.5 * w.power);
-    const firing = this.stage === 'germ' && germScale > 0.01;
+    this.lit.color.setRGB(0.45 + 0.35 * w.power + 0.4 * tension, 0.6 + 0.4 * w.power + 0.4 * tension, 0.9 + 0.5 * w.power + 0.6 * tension);
+    const firing = this.stage === 'germ' || (this.stage === 'collapse' && T < 3.1);
     this.emit.forEach((e, i) => {
-      e.tip.visible = i < nOn;
-      if (!firing || i >= nOn) return;
-      e.cd -= dt * (0.35 + 1.2 * w.power);
+      e.tip.visible = i < nOn || this.stage !== 'germ';
+      const holdOn = o > 0.05 && (i < nOn || this.stage !== 'germ');
+      e.hold.visible = holdOn;
+      if (holdOn) {
+        const r0 = this.radius * breathe, r1 = this.RR - 0.32, len = Math.max(0.01, r1 - r0), mid = (r0 + r1) / 2;
+        e.hold.scale.set(1, len, 1); e.hold.position.set(Math.cos(e.a) * mid, Math.sin(e.a) * mid, 0);
+        e.hold.material.opacity = o * (0.35 + 0.2 * Math.sin(time * 7 + i * 1.7));
+      }
+      if (!firing || (i >= nOn && this.stage === 'germ')) return;
+      e.cd -= dt * (0.35 + 1.2 * w.power) * (1 + 4 * tension);
       if (e.cd > 0) return;
       e.cd = 1 + Math.random() * 0.6;
       const p = this.pulses.find((q) => !q.live);
@@ -487,16 +542,39 @@ export class Wormhole {
     });
     for (const p of this.pulses) {
       if (!p.live) { p.s.visible = false; continue; }
-      p.t += dt * 1.4;
+      p.t += dt * 1.4 * (1 + tension);
       const k = Math.min(1, p.t), end = this.germR / Math.max(0.01, p.from.length());
       p.s.visible = firing;
       p.s.position.copy(p.from).multiplyScalar(1 - k * (1 - end));
       p.s.material.opacity = 0.5 + 0.5 * k;
       if (k >= 1) { p.live = false; this.kick = Math.min(1, this.kick + 0.35); }
     }
+    // Éclairs anneau ↔ graine : rares au début, une tempête quand la graine est prête.
+    const nE = Math.min(12, Math.max(nOn, this.stage === 'collapse' ? 12 : 0));
+    for (const b of this.bolts) {
+      b.t += dt;
+      if (b.t < b.life) continue;
+      b.t = 0; b.life = 0.04 + Math.random() * 0.1;
+      b.l.visible = firing && nE > 0 && germScale > 0.05 && Math.random() < tension * 0.9;
+      if (!b.l.visible) continue;
+      const e = this.emit[(Math.random() * nE) | 0];
+      const a1 = e.a, a2 = e.a + (Math.random() - 0.5) * 1.2;
+      const A = this.RR - 0.3, B = this.germR * (1.05 + 0.15 * Math.random());
+      const Pp = b.l.geometry.attributes.position.array, m = Pp.length / 3;
+      for (let k = 0; k < m; k++) {
+        const t = k / (m - 1), j = Math.sin(t * Math.PI) * 0.35 * (k && k < m - 1 ? 1 : 0);
+        const an = a1 + (a2 - a1) * t * t, rr = A + (B - A) * t;
+        Pp[k * 3] = Math.cos(an) * rr + (Math.random() - 0.5) * j;
+        Pp[k * 3 + 1] = Math.sin(an) * rr + (Math.random() - 0.5) * j;
+        Pp[k * 3 + 2] = (Math.random() - 0.5) * j * 0.6;
+      }
+      b.l.geometry.attributes.position.needsUpdate = true;
+      b.l.material.opacity = 0.5 + Math.random() * 0.5;
+      if (Math.random() < 0.3) this.kick = Math.min(1, this.kick + 0.2);
+    }
   }
 
-  // Pour la passe de lentille gravitationnelle : la graine pince déjà un peu l'espace ; la gorge, franchement.
+  // Pour la passe de lentille gravitationnelle.
   lens() {
     if (!this.group.visible) return { pos: this.pos, R: 0, k: 0 };
     if (this.radius > 0.01) return { pos: this.pos, R: this.radius, k: Math.min(1, this.open * 1.2) };

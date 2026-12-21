@@ -53,7 +53,7 @@ for (const d of DEFS) {
 }
 const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
-let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overlayCam;
+let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overlayCam, bloomPass, flashEl;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
 let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker;
@@ -345,7 +345,12 @@ export function init(container, { onClick, asteroid, onView }) {
   overlayCam = camera.clone();
   const over = new RenderPass(scene, overlayCam); over.clear = false; over.clearDepth = true;
   composer.addPass(over);
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.4, 0.95));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.4, 0.95);
+  composer.addPass(bloomPass);
+  // Éclair de l'implosion : un voile blanc par-dessus tout.
+  flashEl = document.createElement('div');
+  flashEl.style.cssText = 'position:absolute;inset:0;background:#f4f8ff;opacity:0;pointer-events:none;z-index:4';
+  el.appendChild(flashEl);
   composer.addPass(new OutputPass());
 
   buildSky();
@@ -666,6 +671,13 @@ export function update(dt, vis, extra = {}) {
   lu.uRs.value = L.R / (dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / 2;
   lu.uK.value = tmp.z < 1 && L.R > 0 ? L.k : 0;
   lu.uAsp.value = camera.aspect;
+  // Implosion : éblouissement, halo renforcé, secousse.
+  flashEl.style.opacity = gate.screenFlash.toFixed(3);
+  bloomPass.strength = 0.55 + 2.5 * gate.screenFlash;
+  const sh = gate.shake * 0.35;
+  const shakeV = new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+  camera.position.add(shakeV);
   overlayCam.copy(camera); overlayCam.layers.set(2);
   composer.render(dt);
+  camera.position.sub(shakeV);
 }
