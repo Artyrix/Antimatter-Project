@@ -5,9 +5,8 @@ import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
-const MAX_CAPS = 48;
-const ROUTE_N = 160;
-const TRANSFER = 55; // durée du transfert Lune → planète (s), proche de la demi-période de Hohmann
+const MAX_ENTRIES = 8;
+const ENTRY = 2.2; // durée d'une rentrée atmosphérique (s)
 
 export class LunarWorks {
   constructor(moon, moonR, home, glowTex) {
@@ -52,24 +51,25 @@ export class LunarWorks {
     this.muzzle = this.sprite(moon, new THREE.Color(2.2, 2.3, 2.8));
     this.muzzle.position.copy(this.railEnd);
 
-    // Cargos : un simple point lumineux qui glisse le long de la route, comme les impulsions des lignes de champ.
-    this.caps = [];
-    for (let i = 0; i < MAX_CAPS; i++) {
-      const dot = this.sprite(home, new THREE.Color(4.5, 5.0, 6.0));
-      const flash = this.sprite(home, new THREE.Color(3.0, 2.0, 1.1));
-      this.caps.push({ dot, flash, t0: -1, landAt: -10 });
+    // Départs : la capsule quitte le rail et s'éloigne en s'estompant (repère de la Lune).
+    this.deps = [];
+    for (let i = 0; i < 6; i++) this.deps.push({ s: this.sprite(moon, new THREE.Color(2.4, 2.6, 3.2)), t0: -10 });
+    // Arrivées : rentrées atmosphériques incandescentes sur la face de la planète tournée vers la Lune.
+    this.entries = [];
+    for (let i = 0; i < MAX_ENTRIES; i++) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(6), 3));
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false }));
+      line.frustumCulled = false;
+      line.visible = false;
+      home.add(line);
+      const head = this.sprite(home, new THREE.Color(3.2, 1.9, 0.9));
+      this.entries.push({ line, head, t0: -10, p0: new THREE.Vector3(), dir: new THREE.Vector3() });
     }
-    // Route de transfert : demi-ellipse de Hohmann, apogée à la Lune, périgée au ras de la planète,
-    // parcourue dans le sens inverse de l'orbite lunaire (le cargo freine pour tomber vers la planète).
-    this.routeGeo = new THREE.BufferGeometry().setFromPoints(new Array(ROUTE_N).fill(0).map(() => new THREE.Vector3()));
-    this.route = new THREE.Line(this.routeGeo, new THREE.LineDashedMaterial({ color: 0x9fd8ff, dashSize: 0.35, gapSize: 0.25,
-      transparent: true, opacity: 0.3, depthWrite: false }));
-    this.route.frustumCulled = false;
-    this.route.visible = false;
-    home.add(this.route);
-    this.ell = { a: 1, e: 0, P: new THREE.Vector3(), Q: new THREE.Vector3(), n: new THREE.Vector3(0, 1, 0) };
-    this.prevMoon = null;
     this.nextLaunch = 2;
+    this.nextEntry = 8;
     this.launchAt = -10;
   }
 
@@ -86,45 +86,20 @@ export class LunarWorks {
     return this.home.worldToLocal(this.moon.localToWorld(out.copy(v)));
   }
 
-  launch(c) {
+  // Une rentrée : départ à ~90 km d'altitude, trajectoire rasante qui plonge vers la surface.
+  entry(c) {
+    const toMoon = this.toHome(new THREE.Vector3(), new THREE.Vector3()).normalize();
+    // Sur la face visible, plutôt du côté de la Lune.
+    const n = toMoon.clone().multiplyScalar(0.5).add(this.cam || toMoon).add(new THREE.Vector3().randomDirection().multiplyScalar(0.6)).normalize();
+    const tang = new THREE.Vector3().randomDirection().projectOnPlane(n).normalize();
+    c.p0.copy(n).multiplyScalar(1.07);
+    c.dir.copy(tang).multiplyScalar(0.9).addScaledVector(n, -0.42).normalize();
     c.t0 = this.time;
-    this.launchAt = this.time;
-  }
-
-  // Met à jour l'ellipse de transfert à partir de la position actuelle de la Lune.
-  updateEllipse() {
-    const m = this.toHome(new THREE.Vector3(), new THREE.Vector3());
-    const E = this.ell;
-    if (this.prevMoon && this.prevMoon.distanceToSquared(m) > 1e-10) {
-      const n = new THREE.Vector3().crossVectors(this.prevMoon, m);
-      if (n.lengthSq() > 1e-12) E.n.copy(n.normalize());
-    }
-    this.prevMoon = m.clone();
-    const ra = m.length(), rp = 1.02;
-    E.a = (ra + rp) / 2;
-    E.e = (ra - rp) / (ra + rp);
-    E.P.copy(m).normalize().negate();                 // direction du périgée (à l'opposé de la Lune)
-    E.Q.crossVectors(E.n, m).normalize();             // sens du mouvement de la Lune
-  }
-
-  // Position sur l'ellipse pour une anomalie vraie nu (pi : Lune, 2 pi : planète).
-  ellPos(nu, out) {
-    const E = this.ell;
-    const r = (E.a * (1 - E.e * E.e)) / (1 + E.e * Math.cos(nu));
-    return out.copy(E.P).multiplyScalar(r * Math.cos(nu)).addScaledVector(E.Q, r * Math.sin(nu));
-  }
-
-  // Loi horaire de Kepler : lent près de la Lune, très rapide en plongeant vers la planète.
-  nuAt(s) {
-    const e = this.ell.e;
-    const M = Math.PI * (1 + s);
-    let Ea = M;
-    for (let i = 0; i < 12; i++) Ea -= (Ea - e * Math.sin(Ea) - M) / (1 - e * Math.cos(Ea));
-    return 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(Ea / 2), Math.sqrt(1 - e) * Math.cos(Ea / 2));
   }
 
   // pix : taille d'un pixel à la distance de la caméra (pour garder les lueurs visibles de loin).
-  update(dt, counts, tiers, pix = 0.001) {
+  update(dt, counts, tiers, pix = 0.001, camWorld = null) {
+    if (camWorld) this.cam = this.home.worldToLocal(camWorld.clone()).normalize();
     this.time += dt;
     const tmp = new THREE.Vector3();
     const t = this.time;
@@ -148,51 +123,50 @@ export class LunarWorks {
       R.hit.material.opacity = 0.3 + 0.7 * meet;
     });
 
-    // Catapulte et cargos.
+    // Catapulte : départs sur la Lune, rentrées sur la planète.
     const nK = counts.catapulte || 0;
-    this.rail.visible = this.muzzle.visible = this.route.visible = nK > 0;
+    this.rail.visible = this.muzzle.visible = nK > 0;
+    const interval = Math.max(2.5, 20 / Math.sqrt(Math.max(1, nK))) / (1 + 0.25 * (tiers.catapulte || 0));
     if (nK > 0) {
-      this.updateEllipse();
-      const arr = this.routeGeo.attributes.position;
-      for (let i = 0; i < ROUTE_N; i++) {
-        this.ellPos(Math.PI * (1 + i / (ROUTE_N - 1)), tmp);
-        arr.setXYZ(i, tmp.x, tmp.y, tmp.z);
-      }
-      arr.needsUpdate = true;
-      this.route.computeLineDistances();
-      this.route.material.dashSize = Math.max(0.12, pix * 8);
-      this.route.material.gapSize = Math.max(0.1, pix * 7);
-
-      const interval = Math.max(2.5, 20 / Math.sqrt(nK)) / (1 + 0.25 * (tiers.catapulte || 0));
       if (t >= this.nextLaunch) {
-        const c = this.caps.find((x) => x.t0 < 0);
-        if (c) this.launch(c);
+        const d = this.deps.find((x) => t - x.t0 > 1.6);
+        if (d) { d.t0 = t; this.launchAt = t; }
         this.nextLaunch = t + interval * rand(0.8, 1.2);
+      }
+      if (t >= this.nextEntry) {
+        const c = this.entries.find((x) => t - x.t0 > ENTRY);
+        if (c) this.entry(c);
+        this.nextEntry = t + interval * rand(0.6, 1.4);
       }
       const e = Math.exp(-(t - this.launchAt) * 4);
       this.muzzle.scale.setScalar(Math.max(0.02, pix * 4) + 0.05 * e);
       this.muzzle.material.opacity = 0.35 + 0.65 * e;
     }
-    for (const c of this.caps) {
-      if (c.t0 >= 0) {
-        const s = (t - c.t0) / TRANSFER;
-        if (s >= 1 || nK === 0) {
-          c.t0 = -1; c.dot.visible = false;
-          if (nK > 0) { c.landAt = t; this.ellPos(2 * Math.PI, c.flash.position); }
-        } else {
-          this.ellPos(this.nuAt(s), c.dot.position);
-          c.dot.scale.setScalar(Math.max(0.03, pix * 10));
-          c.dot.material.opacity = Math.min(1, s * 40);
-          c.dot.visible = true;
-        }
-      }
-      // Arrivée : brève lueur d'entrée atmosphérique.
-      const f = t - c.landAt;
-      c.flash.visible = f < 0.8;
-      if (c.flash.visible) {
-        c.flash.scale.setScalar(Math.max(0.04, pix * 6) * (1 + f * 2));
-        c.flash.material.opacity = 1 - f / 0.8;
-      }
+    for (const d of this.deps) {
+      const f = (t - d.t0) / 1.6;
+      d.s.visible = nK > 0 && f < 1;
+      if (!d.s.visible) continue;
+      d.s.position.copy(this.railEnd).addScaledVector(this.railDir, this.R * 2.5 * f * f)
+        .addScaledVector(this.railEnd, 1.5 * f * f);
+      d.s.scale.setScalar(Math.max(0.015, pix * 5));
+      d.s.material.opacity = 1 - f;
+    }
+    for (const c of this.entries) {
+      const f = (t - c.t0) / ENTRY;
+      const on = nK > 0 && f >= 0 && f < 1;
+      c.line.visible = c.head.visible = on;
+      if (!on) continue;
+      // Échauffement progressif puis extinction en bas de l'atmosphère.
+      const heat = Math.sin(Math.PI * Math.min(1, f * 1.15)) ** 0.7;
+      const head = tmp.copy(c.p0).addScaledVector(c.dir, 0.16 * f);
+      const tail = new THREE.Vector3().copy(c.p0).addScaledVector(c.dir, Math.max(0, 0.16 * f - 0.07));
+      const P = c.line.geometry.attributes.position, C = c.line.geometry.attributes.color;
+      P.setXYZ(0, tail.x, tail.y, tail.z); P.setXYZ(1, head.x, head.y, head.z);
+      C.setXYZ(0, 0, 0, 0); C.setXYZ(1, 2.6 * heat, 1.4 * heat, 0.5 * heat);
+      P.needsUpdate = C.needsUpdate = true;
+      c.head.position.copy(head);
+      c.head.scale.setScalar(Math.max(0.012, pix * 4) * (0.6 + heat));
+      c.head.material.opacity = heat;
     }
   }
 }

@@ -494,7 +494,7 @@ export function update(dt, vis, extra = {}) {
   asteroids.update(dt, o, view !== 'system' && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
   const pix = (d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight;
   inst.update(dt, o, { ...extra, pix }, home.group.position);
-  lunar.update(dt, o, extra.tiers || {}, pix);
+  lunar.update(dt, o, extra.tiers || {}, pix, camera.position);
   dyson.geometry.setDrawRange(0, Math.min(5000, o.dyson * 40));
   dyson.rotation.y += dt * 0.03;
   harvest.geometry.setDrawRange(0, Math.min(500, o.gazier * 8));
