@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.5.2';
+export const VERSION = '0.6.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -190,31 +190,62 @@ UPGRADES.push(
 // Conversion finale des coûts en points de recherche.
 for (const u of UPGRADES) u.cost = rpCost(u.cost);
 
-// Arbre technologique : chaque technologie se paie en PR, demande ses prérequis
-// et débloque une méthode de production (unlock) ou un effet (effect).
-// col / row : position dans l'arbre.
+// Arbre technologique : une branche par domaine (lane), technologies payées en PR.
+// unlock : débloque une méthode ; effect : { mult: id, x } | { global: x } | { clickpct } | nom d'effet.
+export const LANES = [
+  { name: 'Optique', color: '#ff6a5a' },
+  { name: 'Magnétisme', color: '#9fb4ff' },
+  { name: 'Particules', color: '#b48cff' },
+  { name: 'Lune', color: '#cfd6e6' },
+  { name: 'Astéroïdes', color: '#ffb86b' },
+  { name: 'Système solaire', color: '#ffe08c' },
+];
 export const TECHS = [
-  { id: 't-mag', col: 0, row: 1, cost: 10, req: [], unlock: 'magneto', icon: '◎', color: '#9fb4ff',
+  // Optique
+  { id: 'o-adapt', lane: 0, col: 0, cost: 8, req: [], effect: { mult: 'laser', x: 1.5 }, icon: '✦', color: '#ff6a5a',
+    name: 'Optique adaptative', desc: "Des miroirs déformables corrigent le faisceau en temps réel. Lasers orbitaux +50 %." },
+  { id: 'o-visee', lane: 0, col: 1, cost: 60, req: ['o-adapt'], effect: { clickpct: 0.01 }, icon: '⌖', color: '#6fe8ff',
+    name: 'Visée prédictive', desc: "Le tir manuel anticipe la rotation : chaque tir rapporte en plus 1 % de la production par seconde." },
+  { id: 'o-fel', lane: 0, col: 3, cost: 2500, req: ['o-visee', 't-qed'], effect: { mult: 'laser', x: 2 }, icon: '✧', color: '#f2f6ff',
+    name: 'Laser à électrons libres', desc: "Un faisceau accordable jusqu'aux rayons X. Lasers orbitaux ×2." },
+  // Magnétisme
+  { id: 't-mag', lane: 1, col: 0, cost: 10, req: [], unlock: 'magneto', icon: '◎', color: '#9fb4ff',
     name: 'Magnétosphère', desc: "Cartographier le champ magnétique de la planète et repérer où il piège les antiprotons." },
-  { id: 't-part', col: 1, row: 0, cost: 40, req: ['t-mag'], unlock: 'accel', icon: '➶', color: '#b48cff',
+  { id: 'm-supra', lane: 1, col: 1, cost: 80, req: ['t-mag'], effect: { mult: 'magneto', x: 1.5 }, icon: '❄', color: '#9fb4ff',
+    name: 'Supraconducteurs chauds', desc: "Des bobines qui restent supraconductrices sans hélium liquide. Pièges magnétiques +50 %." },
+  { id: 'm-penning', lane: 1, col: 2, cost: 700, req: ['m-supra'], effect: { global: 1.1 }, icon: '⌬', color: '#9fb4ff',
+    name: 'Bouteilles de Penning', desc: "L'antimatière se stocke sans pertes pendant des années. Toute la production +10 %." },
+  // Particules
+  { id: 't-part', lane: 2, col: 1, cost: 40, req: ['t-mag'], unlock: 'accel', icon: '➶', color: '#b48cff',
     name: 'Physique des particules', desc: "Accélérer des protons et les écraser sur des cibles pour en tirer des antiprotons." },
-  { id: 't-radar', col: 1, row: 2, cost: 60, req: ['t-mag'], effect: 'radar', icon: '⌕', color: '#ffb86b',
-    name: 'Radar orbital', desc: "Un réseau de radars surveille les abords de la planète : deux fois plus d'astéroïdes repérés." },
-  { id: 't-qed', col: 2, row: 0, cost: 250, req: ['t-part'], unlock: 'vide', icon: '⚛', color: '#ff8ce6',
+  { id: 't-qed', lane: 2, col: 2, cost: 250, req: ['t-part'], unlock: 'vide', icon: '⚛', color: '#ff8ce6',
     name: 'Électrodynamique quantique', desc: "Comprendre comment le vide se polarise, pour séparer ses paires de particules virtuelles." },
-  { id: 't-orb', col: 2, row: 2, cost: 900, req: ['t-radar'], unlock: 'catapulte', icon: '⇡', color: '#cfd6e6',
-    name: 'Mécanique orbitale', desc: "Calculer des transferts Lune → planète assez précis pour y lancer des cargos." },
-  { id: 't-traj', col: 2, row: 1, cost: 400, req: ['t-radar'], effect: 'traj', icon: '⌖', color: '#ffb86b',
-    name: 'Trajectographie', desc: "Les astéroïdes capturés à la main rapportent deux fois plus." },
-  { id: 't-col', col: 3, row: 0, cost: 3000, req: ['t-qed', 't-orb'], unlock: 'collune', icon: '◍', color: '#e6d7a8',
+  { id: 't-col', lane: 2, col: 3, cost: 3000, req: ['t-qed', 't-orb'], unlock: 'collune', icon: '◍', color: '#e6d7a8',
     name: 'Collisionneur lunaire', desc: "Un anneau autour de la Lune, sans atmosphère et sans séismes : des collisions bien plus propres." },
-  { id: 't-capt', col: 3, row: 2, cost: 6000, req: ['t-orb', 't-traj'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
-    name: "Interception d'astéroïdes", desc: "Des remorqueurs à filet capturent seuls les astéroïdes : plus besoin de cliquer, et une production continue." },
-  { id: 't-gaz', col: 4, row: 0, cost: 20000, req: ['t-col'], phase: 1, unlock: 'gazier', icon: '♃', color: '#ffc48c',
+  { id: 'p-cpt', lane: 2, col: 4, cost: 15000, req: ['t-col', 'm-penning'], effect: { global: 1.25 }, icon: 'Σ', color: '#ffffff',
+    name: 'Violation de CPT', desc: "Une asymétrie infime entre matière et antimatière, enfin exploitable. Toute la production +25 %." },
+  // Lune
+  { id: 'l-geo', lane: 3, col: 0, cost: 20, req: [], effect: { mult: 'labo', x: 1.5 }, icon: '⟁', color: '#7fffd4',
+    name: 'Géologie lunaire', desc: "Des carottages profonds sous la base. Recherche des laboratoires +50 %." },
+  { id: 't-orb', lane: 3, col: 2, cost: 900, req: ['l-geo', 't-part'], unlock: 'catapulte', icon: '⇡', color: '#cfd6e6',
+    name: 'Mécanique orbitale', desc: "Calculer des trajectoires Lune → planète assez précises pour y lancer des cargos." },
+  { id: 'l-rego', lane: 3, col: 3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
+    name: 'Régolithe enrichi', desc: "Le sol lunaire, bombardé de vent solaire depuis des milliards d'années, sert de cible. Catapulte +50 %." },
+  // Astéroïdes
+  { id: 't-radar', lane: 4, col: 1, cost: 60, req: ['l-geo'], effect: 'radar', icon: '⌕', color: '#ffb86b',
+    name: 'Radar orbital', desc: "Un réseau de radars surveille les abords de la planète : deux fois plus d'astéroïdes repérés." },
+  { id: 't-traj', lane: 4, col: 2, cost: 400, req: ['t-radar'], effect: 'traj', icon: '⌖', color: '#ffb86b',
+    name: 'Trajectographie', desc: "Les astéroïdes capturés à la main rapportent deux fois plus." },
+  { id: 't-capt', lane: 4, col: 3, cost: 6000, req: ['t-traj', 't-orb'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
+    name: "Interception d'astéroïdes", desc: "Des remorqueurs à filet capturent seuls les astéroïdes : plus besoin de cliquer." },
+  { id: 'a-mine', lane: 4, col: 4, cost: 25000, req: ['t-capt'], effect: 'mine', icon: '⛏', color: '#ffb86b',
+    name: 'Minage spatial', desc: "Chaque astéroïde capturé, à la main ou par les capteurs, rapporte trois fois plus." },
+  // Système solaire
+  { id: 't-gaz', lane: 5, col: 2, cost: 20000, req: ['t-orb'], phase: 1, unlock: 'gazier', icon: '♃', color: '#ffc48c',
     name: 'Ingénierie gazière', desc: "Plonger des sondes dans les géantes gazeuses. Nécessite le système solaire." },
-  { id: 't-dys', col: 4, row: 1, cost: 120000, req: ['t-gaz'], phase: 1, unlock: 'dyson', icon: '✺', color: '#ffe08c',
+  { id: 't-dys', lane: 5, col: 3, cost: 120000, req: ['t-gaz'], phase: 1, unlock: 'dyson', icon: '✺', color: '#ffe08c',
     name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile. Nécessite le système solaire." },
-  { id: 't-cat', col: 4, row: 2, cost: 600000, req: ['t-dys', 't-capt'], phase: 1, unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
+  { id: 't-cat', lane: 5, col: 4, cost: 600000, req: ['t-dys', 't-col'], phase: 1, unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
     name: 'Catalyse stellaire', desc: "Plonger des catalyseurs dans l'étoile elle-même. Nécessite le système solaire." },
 ];
 for (const t of TECHS) {

@@ -35,6 +35,13 @@ function compute() {
     else if (u.type === 'clickpct') clickPct += u.pct;
     else if (u.type === 'synergy') bm[u.b] *= 1 + u.pct * state.owned[u.per];
   }
+  for (const id of state.techs) {
+    const e = T[id] && T[id].effect;
+    if (!e || typeof e !== 'object') continue;
+    if (e.mult) bm[e.mult] *= e.x;
+    if (e.global) global *= e.global;
+    if (e.clickpct) clickPct += e.clickpct;
+  }
   const each = {};
   let base = 0, rp = 0;
   for (const b of BUILDINGS) {
@@ -161,6 +168,7 @@ export function load() {
   if (!raw || raw.v !== 3) return null;
   const f = fresh();
   Object.assign(state, f, raw, { owned: { ...f.owned, ...raw.owned } });
+  state.techs = state.techs.filter((id) => T[id]);
   // Partie d'avant l'arbre technologique : les méthodes déjà en service sont considérées comme recherchées.
   for (const b of BUILDINGS) {
     if (b.tech && state.owned[b.id] > 0 && !state.techs.includes(b.tech)) {

@@ -7,7 +7,7 @@ const prefs = (() => {
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignoré */ } };
 
 let ctx = null, master, sfx, amb, verb;
-let nextSurge = 0, chordIdx = 0;
+let nextSurge = 0, chordIdx = 0, nextTick = 0;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export const getPrefs = () => ({ ...prefs });
@@ -126,11 +126,33 @@ function surge(level) {
 }
 
 // Appelé régulièrement avec le nombre de stations laser.
-export function update(lasers) {
+// Compteur : cliquetis discret de roues chiffrées, d'autant plus serré que la production est forte.
+function counterTick(t, level) {
+  const o = osc('square', rand(2600, 3400));
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = rand(3500, 4500); bp.Q.value = 6;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.012 * level, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  o.connect(bp).connect(g).connect(sfx);
+  o.start(t); o.stop(t + 0.04);
+}
+
+export function update(lasers, prodRate = 0) {
   if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime;
   // Seul le sursaut de puissance s'entend : plus de bourdonnement continu.
   if (lasers > 0 && t >= nextSurge) { surge(Math.min(1, 0.4 + lasers / 60)); nextSurge = t + rand(2, 4); }
+  // Cadence : de 2 à 14 cliquetis par seconde selon l'ordre de grandeur de la production.
+  if (prodRate > 0) {
+    const perSec = Math.min(14, 2 + 2 * Math.log10(1 + prodRate));
+    if (nextTick < t - 0.5) nextTick = t;
+    while (nextTick < t + 0.1) {
+      counterTick(nextTick, rand(0.6, 1));
+      nextTick += (1 / perSec) * rand(0.75, 1.25);
+    }
+  }
 }
 
 // ---------- Effets ponctuels ----------

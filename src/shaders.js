@@ -426,11 +426,11 @@ void main(){
   float dust=smoothstep(0.48,0.72,fbm(d*7.0+vec3(fbm(d*3.0,3)),7)*0.5+0.5);
   float lane=exp(-pow((b-0.006+fbm(d*5.0,4)*0.035)/(width*0.28),2.0));
   glow*=1.0-clamp(dust*band*0.85+lane*0.6*(0.4+0.6*mot),0.0,0.94);
-  vec3 col=mix(vec3(0.62,0.66,0.78),vec3(1.0,0.86,0.66),core*0.8+bulge*0.2)*glow*0.12;
+  vec3 col=mix(vec3(0.62,0.66,0.78),vec3(1.0,0.86,0.66),core*0.8+bulge*0.2)*glow*0.045;
   float neb=pow(max(fbm(d*5.0+11.0,6),0.0),3.0)*band;
-  col+=vec3(0.85,0.18,0.22)*neb*0.25;
+  col+=vec3(0.85,0.18,0.22)*neb*0.04;
   float neb2=pow(max(fbm(d*3.5+31.0,6)-0.1,0.0),3.0)*(0.2+band);
-  col+=vec3(0.12,0.35,0.45)*neb2*0.08;
+  col+=vec3(0.12,0.35,0.45)*neb2*0.015;
   col+=vec3(0.0006,0.0007,0.0012);
   gl_FragColor=vec4(col,1.0);
 }`;
@@ -456,8 +456,9 @@ void main(){
   vec3 d=normalize(vObj);
   vec3 col=textureCube(uDiffuse,d).rgb;
   float dens=clamp(dot(col,vec3(4.0)),0.0,1.0);
-  col+=stars(d,520.0,0.05+0.35*dens,0.9,0.65);
-  col+=stars(d,200.0,0.12+0.2*dens,2.0,0.7);
-  col+=stars(d,70.0,0.22,5.0,0.8);
+  // Étoiles fines et peu nombreuses : une poussière discrète, quelques-unes un peu plus vives.
+  col+=stars(d,520.0,0.015+0.06*dens,0.5,0.45);
+  col+=stars(d,200.0,0.05+0.05*dens,0.9,0.45);
+  col+=stars(d,70.0,0.1,1.8,0.5);
   gl_FragColor=vec4(col,1.0);
 }`;

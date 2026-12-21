@@ -1,5 +1,5 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
-import { BUILDINGS, PHASES, VERSION, TECHS } from './data.js';
+import { BUILDINGS, PHASES, VERSION, TECHS, LANES } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade, tierOf,
   phaseInfo, expand, addBuff, reset, save, DEV, T, techStatus, research, hasEffect,
@@ -194,13 +194,15 @@ function renderTree() {
   // Indication sur le bouton : une technologie est recherchable.
   const can = TECHS.filter((t) => techStatus(t) === 'open' && state.rp >= t.cost).length;
   $('#tree-btn').classList.toggle('ready', can > 0);
-  $('#tree-hint').textContent = can ? `${can} disponible${can > 1 ? 's' : ''}` : '';
+  $('#tree-hint').textContent = can ? String(can) : '';
   if ($('#tree').hidden) return;
   $('#tr-rp').innerHTML = `⟁ ${fmt(state.rp)}<span class="per">PR · +${fmt(rpRate())}/s</span>`;
   const g = $('#tr-grid');
   const W = g.clientWidth, H = g.clientHeight;
-  const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = 3;
-  const pos = (t) => [((t.col + 0.5) / cols) * W, ((t.row + 0.5) / rows) * H];
+  const LW = 130; // colonne des noms de branches
+  const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = LANES.length;
+  const pos = (t) => [LW + ((t.col + 0.5) / cols) * (W - LW), ((t.lane + 0.5) / rows) * H];
+  const half = Math.min(88, ((W - LW) / cols) * 0.43);
   const sig = `${W}x${H}|${state.techs.join(',')}|${state.phase}`;
   if (sig !== treeSig) {
     treeSig = sig;
@@ -209,14 +211,15 @@ function renderTree() {
       const [x1, y1] = pos(T[r]), [x2, y2] = pos(t);
       const st = techStatus(t);
       const cls = st === 'done' ? 'done' : st === 'open' ? 'open' : '';
-      const mx = (x1 + x2) / 2;
-      links.push(`<path class="${cls}" d="M${x1 + 98},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 98},${y2}"/>`);
+      const mx = (x1 + half + x2 - half) / 2;
+      links.push(`<path class="${cls}" d="M${x1 + half},${y1} C${mx},${y1} ${mx},${y2} ${x2 - half},${y2}"/>`);
     }
-    g.innerHTML = `<svg id="tr-links">${links.join('')}</svg>` + TECHS.map((t) => {
+    const lanes = LANES.map((l, i) => `<div class="lane" style="top:${(i / rows) * 100}%;height:${100 / rows}%;--c:${l.color}"><span>${l.name}</span></div>`).join('');
+    g.innerHTML = lanes + `<svg id="tr-links">${links.join('')}</svg>` + TECHS.map((t) => {
       const [x, y] = pos(t);
       const st = techStatus(t);
       const un = t.unlock ? `Débloque : ${BUILDINGS.find((b) => b.id === t.unlock).name}` : 'Effet permanent';
-      return `<div class="tn ${st}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
+      return `<div class="tn ${st}" data-id="${t.id}" style="left:${x}px;top:${y}px;width:${half * 2}px;--c:${t.color}">
         <div class="hx">${t.icon}</div><div><div class="nm">${t.name}</div><div class="un">${un}</div><div class="st"></div></div></div>`;
     }).join('');
   }
@@ -420,7 +423,7 @@ export function captureChance() {
 export function asteroidReward(manual, x, y) {
   state.anomalies++;
   Sfx.capture();
-  const k = manual ? (hasEffect('traj') ? 2 : 1) : 0.5;
+  const k = (manual ? (hasEffect('traj') ? 2 : 1) : 0.5) * (hasEffect('mine') ? 3 : 1);
   if (manual && Math.random() < 0.45 && rate() > 0) {
     addBuff('prod', 7, 45, 'Flux ×7');
     toast('<b>Astéroïde capturé</b><br>Noyau riche en antiprotons piégés : production ×7 pendant 45 s.');

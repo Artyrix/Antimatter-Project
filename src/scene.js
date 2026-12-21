@@ -20,6 +20,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 // petits et loin les uns des autres ; les repères de carte les rendent lisibles de loin.
 const SUN_R = 18;
 const AU = 420; // rayon de l'orbite de Berceau = 1 UA
+const BODY_SCALE = 0.3; // réduction des autres planètes
 
 // Corps du système. Distances et tailles compressées pour que tout reste lisible.
 const DEFS = [
@@ -157,6 +158,8 @@ function makeBody(def) {
     ring.rotation.x = -Math.PI / 2;
     tilt.add(ring);
   }
+  // Autres planètes : tailles réduites, pour qu'elles restent des points vues de loin.
+  if (def.id !== 'lune') tilt.scale.setScalar(BODY_SCALE);
   const b = { def, group, tilt, mesh, mat };
   if (def.id !== 'lune') makeMarker(b, false);
   scene.add(group);
@@ -507,6 +510,8 @@ export function update(dt, vis, extra = {}) {
   // Repères et étiquettes.
   const W = el.clientWidth, H = el.clientHeight;
   for (const b of Object.values(bodies)) {
+    // Depuis la planète ou la Lune, les autres planètes sont invisibles.
+    if (!b.def.home) b.tilt.visible = viewBlend > 0.02;
     b.marker.material.opacity = 0.85 * viewBlend;
     tmp.copy(b.group.position).project(camera);
     const show = viewBlend > 0.05 && tmp.z < 1;
