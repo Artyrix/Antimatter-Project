@@ -5,7 +5,7 @@ import {
   phaseInfo, expand, netRate, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine,
 } from './game.js';
-import { duration, fmt, am, pr, unitOf } from './format.js';
+import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
 import * as Music from './music.js';
@@ -494,7 +494,6 @@ function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
 // ---------- Compteur et objectif ----------
 
 function renderHud() {
-  $('#am').textContent = fmt(state.am, true);
   const r = rate();
   $('#rate').textContent = `+${fmt(netRate())} par seconde`;
   const rr = rpRate();
@@ -703,3 +702,24 @@ export function offlineReport(r) {
   }
 }
 export { clickValue };
+
+// ---------- Compteur vivant (appelé à chaque image) ----------
+// shown : valeur prédite entre deux pas d'économie ; net : production nette par seconde.
+let liveD = null, liveStep = null, liveSig = '', lastTickAt = 0, tickUnit = 0;
+export function counter(shown, net) {
+  liveD = liveDecimals(shown, net, liveD);
+  const f = fmtLive(shown, liveD);
+  const sig = f.head + f.tail + f.name;
+  if (sig !== liveSig) {
+    liveSig = sig;
+    $('#am').innerHTML = `${f.head}<span class="am-fast">${f.tail}</span>${f.name ? ` <span class="am-name">${f.name}</span>` : ''}`;
+  }
+  // Cliquetis : un par changement d'un chiffre qui défile à une vitesse audible (au plus ~14 par seconde).
+  if (!(net > 0)) { liveStep = null; return; }
+  let u = f.unit; while (net / u > 14) u *= 10;
+  if (u !== tickUnit) { tickUnit = u; liveStep = null; }
+  const k = Math.floor(shown / u + 1e-7);
+  const now = performance.now();
+  if (liveStep != null && k !== liveStep && now - lastTickAt > 55) { Sfx.counterStep(Math.min(1, 0.55 + 0.1 * Math.log10(1 + net))); lastTickAt = now; }
+  liveStep = k;
+}

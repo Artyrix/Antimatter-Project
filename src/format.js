@@ -40,3 +40,35 @@ export function duration(secs) {
   const h = Math.floor(m / 60);
   return `${h} h ${String(m % 60).padStart(2, '0')}`;
 }
+
+// Compteur vivant : le nombre de décimales s'adapte à la production pour que le dernier chiffre
+// bouge toujours (entre ~3 et ~40 fois par seconde). Renvoie le texte et la valeur du dernier chiffre.
+export function fmtLive(n, d) {
+  if (!isFinite(n)) return { head: '∞', tail: '', name: '', unit: 1 };
+  if (n < 0) n = 0;
+  let e = 0, name = '';
+  if (n >= 1e6) {
+    e = Math.floor(Math.log10(n) / 3 + 1e-9) * 3;
+    const idx = e / 3 - 2;
+    if (idx >= NAMES.length) { const [m, x] = n.toExponential(3).split('e'); return { head: `${m.replace('.', ',')} × 10^${Number(x)}`, tail: '', name: '', unit: Math.pow(10, Number(x) - 3) }; }
+    const v0 = n / Math.pow(10, e);
+    name = NAMES[idx] + (v0 >= 2 ? 's' : '');
+  }
+  const unit = Math.pow(10, e - d);
+  const k = Math.floor(n / unit + 1e-7);
+  const v = k / Math.pow(10, d);
+  const s = loc(v, d, d);
+  const cut = d >= 2 ? 2 : d === 1 ? 1 : 0;
+  return { head: cut ? s.slice(0, -cut) : s, tail: cut ? s.slice(-cut) : '', name, unit, step: k };
+}
+// Nombre de décimales visé pour une valeur n et un débit r (par seconde).
+export function liveDecimals(n, r, cur) {
+  const e = n >= 1e6 ? Math.floor(Math.log10(n) / 3 + 1e-9) * 3 : 0;
+  const max = e ? 6 : 2;
+  if (!(r > 0)) return Math.min(max, e ? 3 : 2);
+  const ideal = Math.max(0, Math.min(max, Math.floor(e - Math.log10(r / 25))));
+  if (cur == null || cur > max) return ideal;
+  // Hystérésis : on ne change que si le dernier chiffre bouge trop vite (>80/s) ou trop lentement (<1,5/s).
+  const speed = r / Math.pow(10, e - cur);
+  return speed > 80 || speed < 1.5 ? ideal : cur;
+}

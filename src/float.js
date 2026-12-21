@@ -7,15 +7,22 @@ export function makeFloat(el, id) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY + id)) || {}; } catch { saved = {}; }
   const save = () => localStorage.setItem(KEY + id, JSON.stringify(saved));
+  const TOP = 64, M = 8; // sous la barre du haut ; marge sur les trois autres bords
+  // Toujours entièrement dans l'écran : bloquée à gauche, à droite, en haut (barre) et en bas.
   const place = () => {
-    if (saved.x === undefined) return; // position par défaut (CSS)
-    const W = area.clientWidth, H = area.clientHeight;
-    const x = Math.max(0, Math.min(W - 80, saved.x)), y = Math.max(64, Math.min(H - 40, saved.y));
+    el.style.maxHeight = 'none'; // hauteur naturelle, pour la faire remonter plutôt que l'écraser
+    const W = area.clientWidth, H = area.clientHeight, w = el.offsetWidth;
+    const def = saved.x === undefined;
+    const x0 = def ? W - w - 16 : saved.x, y0 = def ? 76 : saved.y;
+    const x = Math.max(M, Math.min(W - w - M, x0));
+    const y = Math.max(TOP, Math.min(H - Math.min(el.offsetHeight, H - TOP - M) - M, y0));
     el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.right = 'auto';
+    el.style.maxHeight = `${H - y - M}px`;
   };
   el.classList.toggle('collapsed', !!saved.min);
   place();
   window.addEventListener('resize', place);
+  new ResizeObserver(() => place()).observe(el);
   head.addEventListener('pointerdown', (e) => {
     if (e.target.closest('button, input')) return;
     const r = el.getBoundingClientRect(), a = area.getBoundingClientRect();
@@ -29,7 +36,7 @@ export function makeFloat(el, id) {
   // Double-clic sur la barre : retour à la place d'origine.
   head.addEventListener('dblclick', (e) => {
     if (e.target.closest('button, input')) return;
-    saved = { min: saved.min }; el.style.left = el.style.top = el.style.right = ''; save();
+    saved = { min: saved.min }; place(); save();
   });
   const min = el.querySelector('.fw-min');
   if (min) min.addEventListener('click', () => { saved.min = !saved.min; el.classList.toggle('collapsed', saved.min); min.textContent = saved.min ? '+' : '—'; save(); });

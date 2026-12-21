@@ -1,4 +1,4 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, injRate } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, injRate, netRate } from './game.js';
 import { PHASES } from './data.js';
 import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
@@ -107,6 +107,8 @@ function step(now) {
     else if (e.type === 'suck') Sfx.suck(wa.near);
     else if (e.type === 'boom') Sfx.boom(wa.near);
   }
+  // Compteur : valeur prédite entre deux pas d'économie, pour qu'il défile à chaque image.
+  { const net = netRate(); UI.counter(state.am + net * Math.max(0, Math.min(0.2, (Date.now() - lastEco) / 1000)), net); }
   const p1 = performance.now();
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
   const p2 = performance.now();

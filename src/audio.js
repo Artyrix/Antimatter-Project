@@ -144,15 +144,11 @@ export function update(lasers, prodRate = 0) {
   const t = ctx.currentTime;
   // Seul le sursaut de puissance s'entend : plus de bourdonnement continu.
   if (lasers > 0 && t >= nextSurge) { surge(Math.min(1, 0.4 + lasers / 60)); nextSurge = t + rand(2, 4); }
-  // Cadence : de 2 à 14 cliquetis par seconde selon l'ordre de grandeur de la production.
-  if (prodRate > 0) {
-    const perSec = Math.min(14, 2 + 2 * Math.log10(1 + prodRate));
-    if (nextTick < t - 0.5) nextTick = t;
-    while (nextTick < t + 0.1) {
-      counterTick(nextTick, rand(0.6, 1));
-      nextTick += (1 / perSec) * rand(0.75, 1.25);
-    }
-  }
+}
+// Un cliquetis du compteur : déclenché par l'affichage, quand un chiffre change réellement.
+export function counterStep(level = 0.8) {
+  if (!ok()) return;
+  counterTick(ctx.currentTime, level * rand(0.8, 1));
 }
 
 // ---------- Effets ponctuels ----------

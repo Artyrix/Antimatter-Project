@@ -799,3 +799,8 @@ body.tree-open #shop { visibility: hidden; }
 .pm.unknown .pm-sub { white-space: normal; }
 .pm.unknown .pm-sub b { color: #7fffd4; }
 #shop .pl { margin: 0; }
+
+/* Compteur vivant (v0.17.2) : chiffres à chasse fixe, les deux derniers défilent en plus pâle. */
+#am { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#am .am-fast { color: color-mix(in srgb, var(--accent) 55%, var(--text)); opacity: .8; }
+#am .am-name { font-size: .62em; font-weight: 600; letter-spacing: .02em; color: var(--dim); }
