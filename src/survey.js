@@ -81,8 +81,8 @@ export function result(sv) {
   return { q, rich: Math.round(rich * 100) / 100, trait: sv.gotTrait ? sv.trait : null };
 }
 // Exploration automatique : un résultat moyen.
-export function autoResult(ptype) {
+export function autoResult(ptype, plus = false) {
   const list = TRAITS[ptype] || TRAITS.rocheuse;
-  return { q: 0.5, rich: 1.05, trait: Math.random() < 0.4 ? list[Math.floor(Math.random() * list.length)].id : null, auto: true };
+  return { q: plus ? 0.65 : 0.5, rich: plus ? 1.2 : 1.05, trait: Math.random() < (plus ? 0.5 : 0.4) ? list[Math.floor(Math.random() * list.length)].id : null, auto: true };
 }
 export const traitOf = (ptype, id) => (TRAITS[ptype] || []).find((t) => t.id === id) || null;

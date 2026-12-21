@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.32.0';
+export const VERSION = '0.33.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -366,6 +366,8 @@ export const TECHS = [
     name: 'Navigation interplanétaire', desc: "Des trajectoires, des moteurs et des cargos capables d'atteindre les autres mondes. Elle ouvre la voie vers le système solaire et le chantier stellaire de Berceau, où l'on fabrique les sondes." },
   { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
+  { id: 'au-fin', lane: 4, cost: 7000, req: ['l-auto'], effect: 'autoplus_b', icon: '⚙', color: '#6fe8ff',
+    name: 'Asservissements fins', desc: "Les automatismes des modules de Berceau et de la Lune font presque aussi bien qu'à la main : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur ×1,75." },
   { id: 'l-regul', lane: 4, cost: 5000, req: ['l-rego'], effect: 'catslots', icon: '▣', color: '#cfd6e6',
     name: 'Soutes élargies', desc: "Des cargos plus grands : la catapulte gagne deux soutes à remplir." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
@@ -439,6 +441,8 @@ export const SYS_TECHS = [
     name: 'Pose automatique', desc: "Les sondes de l'essaim se posent seules sur une bonne case de la sphère (pas toujours la meilleure)." },
   { id: 'e-repar', lane: 4, cost: 15000, req: ['e-pose', 'g-minage'], effect: 'autorepair', icon: '⚒', color: '#ffe08c',
     name: 'Drones de réparation', desc: "Les panneaux endommagés par les éruptions sont réparés seuls, avec le métal en stock." },
+  { id: 'au-dyson', lane: 4, cost: 25000, req: ['e-pose'], effect: 'autoplus_d', icon: '⬡', color: '#6fe8ff',
+    name: 'Pose optimisée', desc: "La pose automatique choisit toujours la meilleure case de la sphère." },
   { id: 'e-relais', lane: 4, col: 2, off: -0.32, cost: 20000, req: ['t-dys'], effect: { mult: 'dyson', x: 2 }, icon: '⇄', color: '#ffe08c',
     name: 'Relais à micro-ondes', desc: "L'énergie de l'essaim est renvoyée sans perte. Essaim de Dyson ×2." },
   { id: 't-cat', lane: 4, col: 2, off: 0.32, cost: 60000, req: ['t-dys'], unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
@@ -486,9 +490,13 @@ export const SYS_TECHS = [
   { id: 'g-flotte-m', lane: 5, cost: 12000, req: ['g-minage'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
     name: 'Flotte minière', desc: "Six sondes de minage au lieu de trois." },
   { id: 'g-equipes', lane: 5, cost: 2000, req: ['g-obs'], effect: 'crews', icon: '⚇', color: '#7fffd4',
-    name: 'Équipes de maintenance', desc: "Trois équipes de plus à affecter aux automatisations (page Automatisation)." },
-  { id: 'g-logique', lane: 5, cost: 1200, req: ['g-obs'], effect: 'rules', icon: '⇉', color: '#7fffd4',
-    name: 'Logique de mission', desc: "Trois règles « si … alors … » de plus (page Automatisation)." },
+    name: 'Équipes de maintenance', desc: "Trois équipes de plus à affecter aux automatisations des modules." },
+  { id: 'au-mission', lane: 5, cost: 6000, req: ['g-mission'], effect: 'autoplus_y', icon: '➹', color: '#6fe8ff',
+    name: 'Navigation autonome', desc: "Les lancements automatiques calculent un bien meilleur tir (vols plus courts) et la fabrication continue peut dépenser jusqu'à 20 % du stock." },
+  { id: 'au-carto', lane: 5, cost: 9000, req: ['g-carto'], effect: 'autoplus_s', icon: '▦', color: '#6fe8ff',
+    name: 'Cartographie fine', desc: "L'exploration automatique trouve plus : richesse ×1,2 en moyenne et le site remarquable plus souvent." },
+  { id: 'au-ceinture', lane: 5, cost: 15000, req: ['g-separ', 'g-foreuse'], effect: 'autoplus_c', icon: '⛏', color: '#6fe8ff',
+    name: 'Raffinage intelligent', desc: "Foreuses autonomes presque aussi propres qu'à la main ; le séparateur asservi se règle presque au mieux." },
   { id: 'g-mission', lane: 5, cost: 400, req: ['g-obs'], effect: 'autolaunch', icon: '➹', color: '#7fffd4',
     name: 'Contrôle de mission', desc: "Les sondes prêtes partent seules : celles de l'essaim vers l'étoile, celles d'exploration vers le monde inconnu le plus proche." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',
@@ -502,8 +510,31 @@ export const SYS_TECHS = [
   { id: 'g-berceau', lane: 5, col: 3, off: 0, cost: 100000, req: ['g-flotte', 'g-calc'], effect: { home: 10 }, icon: '◈', color: '#8fd8e8',
     name: 'Retour aux sources', desc: "Les techniques du système reviennent sur Berceau : sa production ×10." },
 ];
+// ---------- Catégories de l'arbre (une ligne chacune) ----------
+export const CATS = [
+  { id: 'optique', name: 'Optique', color: '#ff6a5a', role: 'Le tir manuel et les lasers orbitaux.' },
+  { id: 'magnet', name: 'Magnétisme', color: '#9fb4ff', role: 'Les pièges magnétiques et le stockage.' },
+  { id: 'part', name: 'Particules', color: '#b48cff', role: 'Accélérateurs, vide quantique, collisionneur et grandes théories.' },
+  { id: 'ciel', name: 'Ciel', color: '#ffb86b', role: 'Astéroïdes et anomalies : les attraper, puis les capter seuls.' },
+  { id: 'lune', name: 'Lune et recherche', color: '#7fffd4', role: 'Laboratoires, catapulte et méthode de recherche.' },
+  { id: 'auto', name: 'Automatisation', color: '#6fe8ff', role: 'Débloquer puis améliorer l\'automatisation de chaque module ; équipes et achat automatique.' },
+  { id: 'nav', name: 'Navigation et exploration', color: '#8fd8e8', role: 'Chantier stellaire, sondes, observatoires et réseau des colonies.' },
+  { id: 'col', name: 'Colonies', color: '#d08a62', role: 'Coloniser chaque type de monde, ses méthodes et sa doctrine.' },
+  { id: 'ceinture', name: 'Ceinture d\'astéroïdes', color: '#d8c39a', role: 'Minage, raffinage, métal, terres rares et glace.' },
+  { id: 'etoile', name: 'Étoile et trou de ver', color: '#ffe08c', role: 'L\'essaim de Dyson, la catalyse de l\'étoile, puis le trou de ver.' },
+];
+export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'autodrill', 'autocrane', 'autosep',
+  'autodyson', 'autorepair', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d'];
+function catOf(t) {
+  if (typeof t.effect === 'string' && AUTO_EFFS.includes(t.effect)) return 'auto';
+  if (!t.sys) return t.id === 'l-nav' ? 'nav' : ['optique', 'magnet', 'part', 'ciel', 'lune'][t.lane];
+  if (t.lane <= 3) return 'col';
+  if (t.lane === 4) return 'etoile';
+  return ['g-minage', 'g-flotte-m'].includes(t.id) ? 'ceinture' : 'nav';
+}
 // Recherches du système : à l'échelle des points produits à ce stade (le trou de ver a déjà ses prix).
 for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; if (!t.p3 && t.id !== 'w-germe') t.cost *= SYS_COST_K; }
+for (const t of [...TECHS, ...SYS_TECHS]) t.cat = catOf(t);
 
 // Anciennes améliorations (grille retirée) → technologies équivalentes, pour les parties en cours.
 export const OLD_UPS = { 'clic-1': 'o-point', 'clic-2': 'o-femto', 'clic-3': 'o-femto', 'clic-4': 'o-visee', 'clic-5': 'o-visee',

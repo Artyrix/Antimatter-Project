@@ -128,7 +128,7 @@ export function sanitizeSystems(s) {
 // ---------- Multiplicateurs (lus par compute()) ----------
 export const recipeOf = (s, b) => RECIPES[b].find((r) => r.id === s.recipe[b]) || RECIPES[b][0];
 export function sysMult(s, id) {
-  if (id === 'accel') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.accel) * (s.accBoost > 0 ? 2 : s.autoSync ? 1.5 : 1) * (1 + 0.1 * s.cargo.he3); }
+  if (id === 'accel') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.accel) * (s.accBoost > 0 ? 2 : s.autoSync ? s.autoSync : 1) * (1 + 0.1 * s.cargo.he3); }
   if (id === 'collune') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.collune) * campMult(s); }
   if (id === 'laser') return laserMult(s);
   if (id === 'magneto') return coilMult(s);
@@ -187,18 +187,18 @@ export function tickSystems(s, dt, ctx) {
   }
   for (const k of PART_IDS) s.part[k] = Math.min(s.part[k], partCap(s)); // réservoirs pleins : le surplus est perdu
   // Lasers : la fréquence suit le pic si elle est asservie (avec du retard).
-  if (auto.aim) s.lfreq += (laserPeak(s) + 0.035 - s.lfreq) * Math.min(1, dt * 0.5); // un léger décalage : la main fait mieux
+  if (auto.aim) s.lfreq += (laserPeak(s) + (auto.plusB ? 0.012 : 0.035) - s.lfreq) * Math.min(1, dt * 0.5); // un léger décalage : la main fait mieux
   // Pièges : les bobines dérivent ; la régulation les ramène doucement.
   for (let i = 0; i < 3; i++) {
     if (!s.coilV[i]) s.coilV[i] = (Math.random() < 0.5 ? -1 : 1) * (0.002 + Math.random() * 0.003);
     s.coils[i] = Math.max(0, Math.min(1, s.coils[i] + s.coilV[i] * dt));
     if (s.coils[i] <= 0 || s.coils[i] >= 1) s.coilV[i] = -s.coilV[i];
-    if (auto.coil) s.coils[i] += (0.5 - s.coils[i]) * Math.min(1, dt * 0.04);
+    if (auto.coil) s.coils[i] += (0.5 - s.coils[i]) * Math.min(1, dt * (auto.plusB ? 0.12 : 0.04));
   }
   // Accélérateurs : le bonus du croisement s'éteint ; le synchroniseur donne ×1,5 en continu.
   if (s.accBoost > 0) { s.accBoost = Math.max(0, s.accBoost - dt); if (!s.accBoost) changed = true; }
   if (s.accLock > 0) s.accLock = Math.max(0, s.accLock - dt);
-  if (!!auto.sync !== !!s.autoSync) { s.autoSync = !!auto.sync; changed = true; }
+  { const v = auto.sync ? (auto.plusB ? 1.75 : 1.5) : 0; if (v !== (s.autoSync || 0)) { s.autoSync = v; changed = true; } }
   // Collisionneur : la campagne s'allonge tant qu'on garde la même recette.
   if (s.campRec !== s.recipe.collune) { s.campRec = s.recipe.collune; s.camp = 0; }
   if ((s.owned.collune || 0) > 0) s.camp = (s.camp || 0) + dt;

@@ -81,7 +81,7 @@ export function tickDyson(s, dt, auto = {}) {
       if (d.cells[i] === OK) { d.cells[i] = DMG; hit = i; changed = true; }
     }
   }
-  if (auto.place) while (d.pend > 0) { const i = bestCell(d, 2); if (i < 0 || !place(s, i)) break; changed = true; }
+  if (auto.place) while (d.pend > 0) { const i = bestCell(d, auto.plus ? 0 : 2); if (i < 0 || !place(s, i)) break; changed = true; }
   if (auto.repair) for (let i = 0; i < NCELL; i++) if (d.cells[i] === DMG && repair(s, i)) changed = true;
   return { changed, hit };
 }

@@ -38,7 +38,7 @@ export function sanitizeBelt(s) {
 export const greenOf = (s, p) => { const c = 0.55 + 0.2 * Math.sin((s.playTime || 0) / 9 + p.id * 1.7); return [c - 0.1, c + 0.1]; };
 export const DRILL_RATE = 1.6;
 // Avance d'une sonde en forage. hold : le joueur maintient « Forer ». auto : foreuse automatique (moins pure).
-function drill(s, p, dt, hold, auto) {
+function drill(s, p, dt, hold, auto, plus) {
   const dep = s.belt.deps.find((d) => d.id === p.dep);
   if (!dep) { p.phase = 'back'; p.left = p.dur = BELT_FLIGHT; return; }
   const [g0, g1] = greenOf(s, p);
@@ -52,7 +52,7 @@ function drill(s, p, dt, hold, auto) {
   if (p.pow < 0.04 || p.jam > 0) return;
   const u = Math.min(dt * DRILL_RATE * p.pow, BAY - p.bay, dep.size);
   const k = p.pow > g1 ? 0.55 : p.pow >= g0 ? 1 : 0.9;
-  p.bay += u; p.pur += u * dep.q * k * (auto && !hold ? 0.85 : 1); dep.size -= u;
+  p.bay += u; p.pur += u * dep.q * k * (auto && !hold ? (plus ? 0.95 : 0.85) : 1); dep.size -= u;
   if (dep.size <= 0.01) { const i = s.belt.deps.indexOf(dep); s.belt.deps[i] = newDeposit(s.belt.seq++); }
   if (p.bay >= BAY - 0.01 || dep.size <= 0.01 || !s.belt.deps.includes(dep)) { p.phase = 'back'; p.left = p.dur = BELT_FLIGHT; }
 }
@@ -104,7 +104,7 @@ export function tickBelt(s, dt, { hold = null, auto = {} } = {}) {
   let changed = false;
   for (const p of b.probes) {
     if (p.phase === 'go') { p.left -= dt; if (p.left <= 0) { p.phase = 'drill'; changed = true; } }
-    else if (p.phase === 'drill') { const was = p.phase; drill(s, p, dt, hold === p.id, auto.drill); if (p.phase !== was) changed = true; }
+    else if (p.phase === 'drill') { const was = p.phase; drill(s, p, dt, hold === p.id, auto.drill, auto.plusC); if (p.phase !== was) changed = true; }
     else if (p.phase === 'back') {
       p.left = Math.max(0, p.left - dt);
       const n = Math.ceil(p.bay / CONT - 1e-6), dep = p.ore || (b.deps.find((d) => d.id === p.dep) || {}).ore;
@@ -126,7 +126,7 @@ export function tickBelt(s, dt, { hold = null, auto = {} } = {}) {
   }
   for (const r of b.ref) {
     if (!r.cur && r.q.length) { r.cur = { c: r.q.shift(), left: REF_T }; changed = true; }
-    if (auto.sep && r.cur) { const o = bestCut(r.cur.c.ore, r.cur.c.q, r.cur.c.w || 0.07); r.cut = o.cut + (o.keep === 'heavy' ? 0.035 : -0.035); r.keep = o.keep; }
+    if (auto.sep && r.cur) { const o = bestCut(r.cur.c.ore, r.cur.c.q, r.cur.c.w || 0.07); const off = auto.plusC ? 0.012 : 0.035; r.cut = o.cut + (o.keep === 'heavy' ? off : -off); r.keep = o.keep; }
     if (r.cur) {
       r.cur.left -= dt;
       if (r.cur.left <= 0) {

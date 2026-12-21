@@ -1,0 +1,406 @@
+{
+ "sections": [
+  {
+   "id": "chantier",
+   "titre": "Chantier stellaire",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "File de fabrication",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Cale sèche à modules",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Chaîne d'assemblage",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "lancement",
+   "titre": "Lancement et trajectoire",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Choix dans une liste",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Tracer sur la carte",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Calcul de tir (assistance gravitationnelle)",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "exploration",
+   "titre": "Exploration",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Révélation de la fiche",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Balayages à choisir",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Carte à découvrir",
+     "coche": true,
+     "commentaire": "Ça peut être sympa, c'est un mini-jeu. Je verrais plus ça en mode, quand, une sonde est près, enfin, dès qu'une sonde est arrivée, tac, on peut explorer. On a un mini-jeu comme ça et genre on a un pool de points, par exemple, un peu comme un démineur et on doit trouver les meilleurs trucs et ça donne, les propriétés de la planète. Comme ça, si tu t'es chié, t'as une propriété de merde. Si t'as bien joué, t'as des bonnes propriétés. Et ça peut être automatisable et améliorable."
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "dyson",
+   "titre": "Essaim de Dyson",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Lancer et remplir",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Anneaux d'orbite",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Placement sur la sphère",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "ceinture",
+   "titre": "Ceinture d'astéroïdes",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Catalogue des astéroïdes",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Anneau vivant",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Forage à la main",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "retour",
+   "titre": "Retour et déchargement",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Quai d'amarrage",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Prendre et poser",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Aire de conteneurs",
+     "coche": true,
+     "commentaire": "Celui-là, mais on fait glisser-déposer dans les différentes catégories. Genre, si on a 3 ressources, faut qu'on prenne... on peut contrôle pour sélectionner plusieurs ressources du même type, les mettre dans un conteneur, dans une partie de la raffinerie, dans une entrée de la raffinerie, l'autre dans l'autre, et ainsi de suite."
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "raffinerie",
+   "titre": "Raffinerie",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Traitement simple",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Séparateur à régler",
+     "coche": true,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Four à température",
+     "coche": false,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "systeme",
+   "titre": "Page Système et mondes",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Une fiche par monde",
+     "coche": true,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Tableau comparatif",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Carte et panneau",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-laser",
+   "titre": "Industrie · Lasers",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Zones à viser",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Balayage à la main",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Fréquence d'absorption",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-pieges",
+   "titre": "Industrie · Pièges",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Remplir et vider",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Pression et fuites",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Bobines à équilibrer",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-accel",
+   "titre": "Industrie · Accélérateurs",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Recettes faisceau + cible",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Paquets à faire se croiser",
+     "coche": true,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Énergie du faisceau",
+     "coche": false,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-vide",
+   "titre": "Industrie · Extraction du vide",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Particule prioritaire",
+     "coche": true,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Fluctuations à attraper",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Accord de la cavité",
+     "coche": false,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-labo",
+   "titre": "Industrie · Laboratoires",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Axe de travail",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Expériences à lancer",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Chercheurs à répartir",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-catapulte",
+   "titre": "Industrie · Catapulte",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Surrégime et chaleur",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Fenêtre de tir vers Berceau",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Chargement des cargos",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "i-collune",
+   "titre": "Industrie · Collisionneur lunaire",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Recettes avancées",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Campagnes",
+     "coche": true,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Traces dans le détecteur",
+     "coche": false,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  },
+  {
+   "id": "auto",
+   "titre": "Automatisation",
+   "choisies": [
+    {
+     "lettre": "A",
+     "titre": "Une recherche = un interrupteur",
+     "coche": false,
+     "commentaire": ""
+    },
+    {
+     "lettre": "B",
+     "titre": "Règles « si … alors … »",
+     "coche": true,
+     "commentaire": ""
+    },
+    {
+     "lettre": "C",
+     "titre": "Équipes à affecter",
+     "coche": true,
+     "commentaire": ""
+    }
+   ],
+   "note": ""
+  }
+ ],
+ "general": "",
+ "recu": "2026-12-21 21:43:39"
+}

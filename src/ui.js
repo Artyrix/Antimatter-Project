@@ -1,18 +1,18 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
-import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES, FEEDS, TYPE_FEEDS, ALL_TECHS } from './data.js';
+import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES, FEEDS, TYPE_FEEDS, ALL_TECHS, CATS } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, autoOn, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, autoOn, rateBase, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
-import { TASKS, crewTotal, crewFree, toggleCrew, ruleSlots, CONDS, ACTS, addRule } from './automation.js';
+import { TASKS, crewTotal, crewFree, toggleCrew, PLUS } from './automation.js';
 import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
-import { partCap } from './systems.js';
+import { partCap, sysMult } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
   CREW, crewMax, crewUsed, setCrew, obsMult, campMult, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
@@ -59,7 +59,6 @@ export function init(callbacks) {
   // Pages entières : un bouton du menu de gauche ouvre sa page ; « Scène » (ou Échap) revient à la 3D.
   $('#scene-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(null); });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'feats' ? null : 'feats'); });
-  $('#auto-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'auto' ? null : 'auto'); });
   $('#belt-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'belt' ? null : 'belt'); });
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
@@ -82,10 +81,10 @@ export function init(callbacks) {
   $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage(beltOpen() ? 'belt' : 'inst'); });
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
   initBelt();
-  initAuto();
-  $('#inst').addEventListener('pointermove', (e) => { const cv = e.target.closest('#dy-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
+  document.addEventListener('click', onAutoBlockClick, true);
+  $('#inst').addEventListener('pointermove', (e) => { const cv = instTab === 'dyson' && e.target.closest('#md-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
   $('#inst').addEventListener('pointerdown', (e) => {
-    const cv = e.target.closest('#dy-cv'); if (!cv) return;
+    const cv = instTab === 'dyson' && e.target.closest('#md-cv'); if (!cv) return;
     const i = dyPick(cv, e); if (i == null) return;
     const c = state.dyson.cells[i];
     if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3); return; } dyPlace(state, i); Sfx.buy(3); }
@@ -142,7 +141,7 @@ export function init(callbacks) {
       const { ALL, P } = treeLayout();
       let ts;
       if (gl) { ts = [T[gl.dataset.goal]]; pickTech = gl.dataset.goal; cardSig = ''; treeSig = ''; }
-      else { const k = br.dataset.br, i = +k.slice(1); ts = ALL.filter((t) => (k[0] === 's' ? t.sys : !t.sys) && t.lane === i); }
+      else ts = ALL.filter((t) => t.cat === br.dataset.br);
       const ps = ts.map((t) => P.get(t.id));
       centerTree(ps.reduce((a, p) => a + p[0], 0) / ps.length, ps.reduce((a, p) => a + p[1], 0) / ps.length);
       Sfx.tick(); refresh(true); return;
@@ -246,7 +245,7 @@ function prodHtml(loc, rows) {
       else if (nt.ready) tierBox = `<div class="tier"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
       else { const need = TIERS_N[tier]; tierBox = `<div class="tier off"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit}.</div></div></div>`; }
       const auto = canAuto(b) ? `<label class="auto"><input type="checkbox" data-auto="${b.id}" ${state.auto[b.id] ? 'checked' : ''}><span></span>Achat automatique <em>${hasEffect('autotier') ? 'méthode et paliers · ' : ''}au plus 10 % du stock</em></label>` : '';
-      const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst" data-b="${b.id}">⚙ Industrie : ${cmdSummary(b.id)} ›</button>` : '';
+      const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst" data-b="${b.id}">⚙ Module : ${cmdSummary(b.id)} ›</button>` : '';
       more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${cmd}${tierBox}${b.id === 'dyson' ? '' : auto}</div>`;
     }
     return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
@@ -399,7 +398,7 @@ let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'inst', 'sys', 'yard', 'belt'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], auto: ['#autop', '#auto-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -409,7 +408,7 @@ function openPage(p) {
   if (cb.onTree) cb.onTree(!!p); // la scène 3D n'est plus dessinée sous une page
   Sfx.tick();
   hideTip();
-  treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; autoSig = ''; instSig = ''; yardSig = '';
+  treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; instSig = ''; yardSig = '';
   if (p === 'tree') { treeView = null; renderTree(); }
   refresh(true);
 }
@@ -425,8 +424,9 @@ function toggleTree(on) {
 //  3. dans une même case (ligne × colonne), les recherches sont empilées dans l'ordre de leurs prérequis,
 //     pour que les liens se croisent le moins possible.
 // Lignes : [domaine de Berceau, catégories du système qui le prolongent] — ordre choisi pour que les domaines liés soient voisins.
-const ROWS = [[0, [0]], [1, [2, 3]], [2, [4]], [4, [5]], [3, [1]]];
-const TR = { X0: 260, CW: 196, SLOT: 86, PAD: 40 };
+const ROWS = CATS.map((c) => c.id);
+const CAT_BY = Object.fromEntries(CATS.map((c) => [c.id, c]));
+const TR = { X0: 260, CW: 196, SLOT: 78, PAD: 34 };
 let LAYOUT = null;
 function treeLayout() {
   if (LAYOUT) return LAYOUT;
@@ -445,14 +445,14 @@ function treeLayout() {
   const span = [0, 1, 2].map((p) => Math.max(0, ...ALL.filter((t) => phOf(t) === p).map((t) => ld.get(t.id))) + 1);
   const base = [0, span[0], span[0] + span[1]];
   const depth = new Map(ALL.map((t) => [t.id, base[phOf(t)] + ld.get(t.id)]));
-  const rowOf = (t) => ROWS.findIndex(([b, sl]) => (t.sys ? sl.includes(t.lane) : t.lane === b));
+  const rowOf = (t) => ROWS.indexOf(t.cat);
   const cells = new Map();
   for (const t of ALL) { const k = `${rowOf(t)}|${depth.get(t.id)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
   // Hauteur de chaque ligne : sa plus grande pile.
   const hRow = ROWS.map((_, r) => Math.max(1, ...[...cells].filter(([k]) => +k.split('|')[0] === r).map(([, v]) => v.length)) * TR.SLOT + TR.PAD);
   const total = hRow.reduce((a, b) => a + b, 0);
   const rows = []; let y = -total / 2;
-  ROWS.forEach(([b, sl], r) => { rows.push({ lane: b, sysLanes: sl, y0: y, y1: y + hRow[r], cy: y + hRow[r] / 2 }); y += hRow[r]; });
+  ROWS.forEach((cat, r) => { rows.push({ cat, y0: y, y1: y + hRow[r], cy: y + hRow[r] / 2 }); y += hRow[r]; });
   const P = new Map();
   const maxD = Math.max(...depth.values());
   for (let d = 0; d <= maxD; d++) {
@@ -464,12 +464,17 @@ function treeLayout() {
       ts.forEach((t, k) => P.set(t.id, [TR.X0 + d * TR.CW, rows[r].cy + (k - (ts.length - 1) / 2) * TR.SLOT]));
     }
   }
+  // Le cœur (l'antimatière) reste en y = 0, à hauteur des catégories de Berceau : tout est décalé d'autant.
+  const roots = ALL.filter((t) => !t.req.length).map((t) => P.get(t.id)[1]);
+  const oy = roots.reduce((a, b) => a + b, 0) / roots.length;
+  for (const [k, v] of P) P.set(k, [v[0], v[1] - oy]);
+  for (const r of rows) { r.y0 -= oy; r.y1 -= oy; r.cy -= oy; }
   // Débuts de phase (x), pour les séparations verticales.
   const phX = base.map((b) => TR.X0 + b * TR.CW - TR.CW / 2);
-  LAYOUT = { ALL, P, rows, phX, phOf, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2, y1: total / 2 };
+  LAYOUT = { ALL, P, rows, phX, phOf, rowOf, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2 - oy, y1: total / 2 - oy };
   return LAYOUT;
 }
-const laneOf = (t) => (t.sys ? SYS_LANES : LANES)[t.lane];
+const laneOf = (t) => CAT_BY[t.cat];
 const gatePhase = (t) => (t.p3 ? 2 : t.sys ? 1 : t.phase || 0);
 // 'done' | 'run' (en cours) | 'open' | 'seen' (entrevue) | 'hidden'
 function nodeState(t) {
@@ -509,6 +514,20 @@ function applyTreeView() {
     treeView.x = W / 2 - nx * z; treeView.y = H / 2 - ny * z;
   }
   w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
+  // Noms des catégories collés au bord gauche : on sait toujours dans quelle ligne on est.
+  const lab = $('#rt-rowlab'), L = treeLayout(), H = $('#rt-grid').clientHeight;
+  if (lab.childElementCount !== L.rows.length) lab.innerHTML = L.rows.map((r) => `<div style="--c:${CAT_BY[r.cat].color}"><b></b><em></em></div>`).join('');
+  L.rows.forEach((r, i) => {
+    const el = lab.children[i], y0 = treeView.y + r.y0 * treeView.z, y1 = treeView.y + r.y1 * treeView.z;
+    const vis = y1 > 70 && y0 < H;
+    el.hidden = !vis;
+    if (!vis) return;
+    el.style.top = `${Math.max(70, y0)}px`; el.style.height = `${Math.max(0, Math.min(H, y1) - Math.max(70, y0))}px`;
+    const ts = L.ALL.filter((t) => t.cat === r.cat), known = ts.some((t) => nodeState(t) !== 'hidden');
+    const nm = known ? CAT_BY[r.cat].name : '· · ·', cnt = `${ts.filter((t) => hasTech(t.id)).length}/${ts.length}`;
+    if (el.firstChild.textContent !== nm) el.firstChild.textContent = nm;
+    if (el.lastChild.textContent !== cnt) el.lastChild.textContent = cnt;
+  });
   drawMiniView();
 }
 
@@ -624,36 +643,32 @@ function renderTree() {
     L.phX.forEach((x, k) => {
       if (k) svg.push(`<line class="rphase" x1="${x}" y1="${L.y0 - 40}" x2="${x}" y2="${L.y1 + 20}"/>`);
     });
-    L.rows.forEach((r, k) => { if (k) svg.push(`<line class="rsep" x1="${TR.X0 - 150}" y1="${r.y0}" x2="${L.x1}" y2="${r.y0}"/>`); });
+    L.rows.forEach((r, k) => {
+      svg.push(`<rect class="rband${k % 2 ? ' alt' : ''}" x="${TR.X0 - 230}" y="${r.y0}" width="${L.x1 - TR.X0 + 230}" height="${r.y1 - r.y0}" style="--c:${CAT_BY[r.cat].color}"/>`);
+      if (k) svg.push(`<line class="rsep" x1="${TR.X0 - 230}" y1="${r.y0}" x2="${L.x1}" y2="${r.y0}"/>`);
+    });
+    // Liens : pleins dans une même catégorie ; d'une catégorie à l'autre, discrets (sauf autour de la recherche choisie).
+    const links = [];
     for (const t of ALL) {
       const s0 = st.get(t.id), c = laneOf(t).color;
       const reqs = t.req.length ? t.req.map((r) => T[r]) : [null];
       for (const p of reqs) {
         const ps = p ? st.get(p.id) : 'done';
         const [x1, y1] = p ? pos(p) : [0, 0], [x2, y2] = pos(t);
-        // Lien vers l'inconnu : on voit la forme de l'arbre, pas son contenu.
         const ghost = s0 === 'hidden' || ps === 'hidden';
-        svg.push(`<path class="rl ${ghost ? 'ghost' : ps === 'done' ? 'on' : ''}" d="${curve(x1, y1, x2, y2)}" style="--c:${c}"/>`);
+        const cross = !p || L.rowOf(p) !== L.rowOf(t), hl = pickTech && (t.id === pickTech || (p && p.id === pickTech));
+        const cls = `rl ${ghost ? 'ghost' : ps === 'done' ? 'on' : ''}${cross ? ' x' : ''}${hl ? ' hl' : ''}`;
+        (hl ? links : svg).push(`<path class="${cls}" d="${curve(x1, y1, x2, y2)}" style="--c:${hl ? '#ffffff' : c}"/>`);
       }
     }
+    svg.push(...links);
     let names = '';
     // Titres des phases, en haut de chaque colonne de phase.
     L.phX.forEach((x, k) => {
       const lock = k > state.phase;
       names += `<div class="rt-phase${lock ? ' lock' : ''}" style="left:${x + 18}px;top:${L.y0 - 34}px">${PHASE_LABEL[k]}</div>`;
     });
-    L.rows.forEach((r) => {
-      const lane = LANES[r.lane];
-      const ts = ALL.filter((t) => !t.sys && t.lane === r.lane);
-      names += `<div class="rt-lane band" style="left:${TR.X0 - 64}px;top:${r.cy - 9}px;--c:${lane.color}">${lane.name}<em>${ts.filter((t) => hasTech(t.id)).length}/${ts.length}</em></div>`;
-      for (const sl of r.sysLanes) {
-        const sts = ALL.filter((t) => t.sys && t.lane === sl);
-        const first = sts.reduce((a, b) => (pos(a)[0] < pos(b)[0] || (pos(a)[0] === pos(b)[0] && pos(a)[1] < pos(b)[1]) ? a : b));
-        const [x, y] = pos(first);
-        const known = sts.some((t) => st.get(t.id) !== 'hidden');
-        names += `<div class="rt-lane sysname${known ? '' : ' dim'}" style="left:${x}px;top:${y - 48}px;--c:${SYS_LANES[sl].color}">${known ? SYS_LANES[sl].name : '· · ·'}<em>${sts.filter((t) => hasTech(t.id)).length}/${sts.length}</em></div>`;
-      }
-    });
+
     const nodes = ALL.map((t) => {
       const [x, y] = pos(t), s0 = st.get(t.id), seen = s0 === 'seen', hid = s0 === 'hidden';
       const k = KINDS[techKind(t)];
@@ -707,8 +722,7 @@ function renderOverview(st) {
     const d = ts.filter((t) => hasTech(t.id)).length, known = ts.some((t) => st.get(t.id) !== 'hidden');
     return `<button class="ov-b${known ? '' : ' dim'}" data-br="${key}" style="--c:${L.color}"><div><b>${known ? L.name : 'Branche inconnue'}</b><span>${known ? L.role : 'À découvrir plus loin dans l\'arbre.'}</span></div><em>${d}/${ts.length}</em><i style="width:${(d / ts.length * 100).toFixed(0)}%"></i></button>`;
   };
-  const list = LANES.map((L, i) => [L, ALL.filter((t) => !t.sys && t.lane === i), `b${i}`])
-    .concat(SYS_LANES.map((L, i) => [L, ALL.filter((t) => t.sys && t.lane === i), `s${i}`]));
+  const list = CATS.map((C0) => [C0, ALL.filter((t) => t.cat === C0.id), C0.id]);
   const known = list.filter(([, ts]) => ts.some((t) => st.get(t.id) !== 'hidden'));
   const unk = list.filter((x) => !known.includes(x));
   const brs = known.map(([L, ts, k]) => branch(L, ts, k)).join('')
@@ -822,13 +836,17 @@ export function techInfo(t) {
       autocrane: ['Automatisation', 'Les conteneurs vont seuls vers la bonne entrée de la raffinerie'],
       autosep: ['Automatisation', 'Le séparateur de la raffinerie se règle seul, un peu à côté du meilleur réglage'],
       minefleet: ['Ceinture', 'Six sondes de minage au lieu de trois'],
-      crews: ['Automatisation', 'Trois équipes de plus à affecter aux tâches automatiques'],
-      rules: ['Automatisation', 'Trois règles « si … alors … » de plus'],
+      crews: ['Automatisation', 'Trois équipes de plus à affecter aux automatisations des modules'],
+      autoplus_b: ['Automatisation', 'Améliore les automatismes des modules de Berceau et de la Lune : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur ×1,75'],
+      autoplus_y: ['Automatisation', 'Lancements automatiques avec un bon calcul de tir (précision 90 %) ; fabrication continue jusqu\'à 20 % du stock'],
+      autoplus_s: ['Automatisation', 'Exploration automatique : richesse ×1,2 en moyenne, site remarquable trouvé une fois sur deux'],
+      autoplus_c: ['Automatisation', 'Foreuses autonomes : minerai 95 % aussi pur qu\'à la main ; séparateur asservi presque au meilleur réglage'],
+      autoplus_d: ['Automatisation', 'La pose automatique de l\'essaim choisit toujours la meilleure case'],
       autodyson: ['Automatisation', 'Les sondes de l\'essaim se posent seules sur la sphère, sur une des meilleures cases'],
       autorepair: ['Automatisation', 'Les panneaux de l\'essaim endommagés par les éruptions sont réparés seuls (5 t de métal chacun)'],
       nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
-      autoaim: ['Automatisation', 'La fréquence des lasers suit seule le pic d\'absorption (page Industrie, onglet Lasers) : environ ×1,2 au lieu de ×1,3 réglé à la main'],
-      autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Industrie, onglet Pièges)'],
+      autoaim: ['Automatisation', 'La fréquence des lasers suit seule le pic d\'absorption (page Modules, onglet Lasers) : environ ×1,2 au lieu de ×1,3 réglé à la main'],
+      autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Modules, onglet Pièges)'],
       autosync: ['Automatisation', 'Les accélérateurs gardent ×1,5 en continu sans cliquer ; le clic au croisement donne toujours ×2'],
       catslots: ['Catapulte', 'Deux soutes de plus à remplir (régolithe, hélium-3 ou glace)'],
       autofocus: ['Automatisation', 'L\'extraction du vide favorise seule la particule la plus demandée par les recettes'],
@@ -839,7 +857,7 @@ export function techInfo(t) {
     }[e];
     if (S) { tag = S[0]; gains.push(S[1]); }
     if (e === 'nav') gains.push('Ouvre le chantier stellaire de Berceau : on y fabrique les sondes d\'exploration (et plus tard celles de l\'essaim de Dyson)');
-    if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur. Une automatisation ne tourne que si une équipe y est affectée (page Automatisation).');
+    if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur. Une automatisation ne tourne que si une équipe y est affectée, sur le module lui-même.');
         if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure donne peu de minerai et aucun bonus : l\'attraper au clic en donne le double, plus un bonus.');
   } else if (e) {
     if (e.mult) gains.push(`${bName(e.mult)} : ${B[e.mult].res === 'rp' ? 'recherche' : 'production'} ×${String(e.x).replace('.', ',')}`);
@@ -1068,7 +1086,6 @@ export function refresh() {
   tickFeats();
   renderFeats();
   renderBelt();
-  renderAuto();
   renderObjectives();
   renderTopParts();
   renderInst();
@@ -1283,7 +1300,199 @@ function endEvent(mode) {
 }
 function gainOre(m, n) { state.ore[m] = (state.ore[m] || 0) + n; return n; }
 // Chaque image : place la cible du clic sur le phénomène, ou une flèche au bord de l'écran s'il est hors champ.
-// Dessins animés de la page Industrie (courbe des lasers, anneau des accélérateurs, campagne).
+// Dessins animés de la page Modules (courbe des lasers, anneau des accélérateurs, campagne).
+// ---------- Animations des modules : elles suivent le nombre de bâtiments et les réglages ----------
+const ANIM = {};
+const AN = (id) => ANIM[id] || (ANIM[id] = { p: [], fx: [], acc: 0, last: 0, prev: [] });
+const modHist = {}; let histAt = 0;
+const rnd = (a, b) => a + Math.random() * (b - a);
+// Couleur d'une longueur d'onde (400 à 1 000 nm ; au-delà de 700 nm, l'infrarouge est rendu en rouge sombre).
+function nmColor(nm) {
+  const st = [[400, [130, 60, 255]], [450, [60, 110, 255]], [495, [60, 230, 255]], [540, [80, 255, 120]], [585, [255, 240, 70]], [620, [255, 150, 50]], [680, [255, 50, 40]], [1000, [150, 20, 40]]];
+  for (let i = 1; i < st.length; i++) if (nm <= st[i][0]) { const [a, ca] = st[i - 1], [b, cb] = st[i], k = (nm - a) / (b - a); return ca.map((v, j) => Math.round(v + (cb[j] - v) * k)); }
+  return [150, 20, 40];
+}
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+function label(x, txt, X, Y, c = '#9aa4c4') { x.fillStyle = c; x.font = '600 12px Rajdhani'; x.fillText(txt, X, Y); }
+function drawModule(id, x, W, H, dt) {
+  const t = performance.now() / 1000, n = state.owned[id] || 0, a = AN(id);
+  if (id === 'laser') {
+    const pk = laserPeak(state), ab = absorb(state.lfreq, pk), nm = 400 + state.lfreq * 600, col = nmColor(nm);
+    const R = W * 1.1, cx = W / 2, cy = H * 0.72 + R;
+    const g = x.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.04);
+    g.addColorStop(0, '#0c2a3a'); g.addColorStop(0.92, '#164d63'); g.addColorStop(1, 'rgba(111,232,255,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, R * 1.04, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = 'rgba(111,232,255,.35)'; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, R, Math.PI * 1.2, Math.PI * 1.8); x.stroke();
+    const show = Math.min(48, n), Ro = R + H * 0.42, span = 0.5;
+    x.strokeStyle = 'rgba(140,190,255,.12)'; x.lineWidth = 1; x.beginPath(); x.arc(cx, cy, Ro, Math.PI * 1.3, Math.PI * 1.7); x.stroke();
+    for (let i = 0; i < show; i++) {
+      const ang = -Math.PI / 2 + (((i / Math.max(1, show) + t * 0.004 * (1 + (i % 3) * 0.3)) % 1) - 0.5) * span * 2;
+      const sx = cx + Math.cos(ang) * Ro, sy = cy + Math.sin(ang) * Ro, gx = cx + Math.cos(ang) * R, gy = cy + Math.sin(ang) * R;
+      const flick = 0.75 + 0.25 * Math.sin(t * 9 + i * 1.7);
+      x.strokeStyle = rgba(col, (0.12 + 0.55 * ab) * flick); x.lineWidth = 1 + 2.2 * ab; x.beginPath(); x.moveTo(sx, sy); x.lineTo(gx, gy); x.stroke();
+      // impulsions qui descendent le long du faisceau
+      for (let k = 0; k < 2; k++) { const u = (t * 0.9 + i * 0.13 + k * 0.5) % 1; x.fillStyle = rgba(col, 0.8 * ab + 0.1); x.beginPath(); x.arc(sx + (gx - sx) * u, sy + (gy - sy) * u, 1.6, 0, Math.PI * 2); x.fill(); }
+      const ig = x.createRadialGradient(gx, gy, 0, gx, gy, 10 + 14 * ab); ig.addColorStop(0, rgba(col, 0.55 * ab)); ig.addColorStop(1, rgba(col, 0));
+      x.fillStyle = ig; x.beginPath(); x.arc(gx, gy, 10 + 14 * ab, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#dfe6ff'; x.fillRect(sx - 3, sy - 1.5, 6, 3); x.fillStyle = 'rgba(111,232,255,.6)'; x.fillRect(sx - 7, sy - 0.5, 14, 1);
+    }
+    label(x, `${n} station${n > 1 ? 's' : ''} en orbite${n > show ? ` (${show} montrées)` : ''}`, 12, 20, '#eef1ff');
+    label(x, `faisceau ${nm.toFixed(0)} nm · absorption ${Math.round(ab * 100)} %`, 12, 38, rgba(col, 1));
+    label(x, `énergie déposée ≈ ${fmt(n * 1.2e12 * ab)} J/s`, 12, 56);
+  } else if (id === 'magneto') {
+    const imb = coilImb(state), leak = Math.max(0, imb - COIL_OK), cx = W / 2, cy = H * 0.52, rx = W * 0.36, ry = H * 0.26;
+    for (let k = 1; k <= 5; k++) { x.strokeStyle = `rgba(159,180,255,${0.05 + k * 0.025})`; x.lineWidth = 1; x.beginPath(); x.ellipse(cx, cy, rx * (0.35 + k * 0.16), ry * (0.5 + k * 0.12), 0, 0, Math.PI * 2); x.stroke(); }
+    [0, 1, 2].forEach((k) => {
+      const v = state.coils[k], ok = Math.abs(v - 0.5) <= COIL_OK, px = cx + (k - 1) * rx * 0.95;
+      x.strokeStyle = ok ? `rgba(127,255,212,${0.4 + v * 0.5})` : `rgba(255,122,122,${0.4 + v * 0.5})`; x.lineWidth = 3 + v * 4;
+      x.beginPath(); x.ellipse(px, cy, 10, ry * 1.25, 0, 0, Math.PI * 2); x.stroke();
+      label(x, `B${k + 1} ${Math.round(v * 100)} %`, px - 18, cy + ry * 1.25 + 18, ok ? '#7fffd4' : '#ff9c9c');
+    });
+    const want = Math.min(160, 14 + n * 3);
+    while (a.p.length < want) a.p.push({ ph: rnd(0, 6.28), r: rnd(0.15, 1), w: rnd(0.8, 1.6) * (Math.random() < 0.5 ? 1 : -1), z: rnd(0, 6.28) });
+    a.p.length = Math.min(a.p.length, want);
+    for (const p of a.p) {
+      p.ph += p.w * dt * 1.4;
+      const wob = 1 + leak * 3 * Math.sin(t * 3 + p.z);
+      const px = cx + Math.cos(p.ph) * rx * p.r * wob, py = cy + Math.sin(p.ph) * ry * p.r * 0.8 * wob;
+      x.fillStyle = 'rgba(255,140,230,.85)'; x.beginPath(); x.arc(px, py, 1.8, 0, Math.PI * 2); x.fill();
+    }
+    // Fuites : des antiprotons s'échappent et s'annihilent sur la paroi.
+    a.acc += dt * leak * (6 + Math.sqrt(n) * 3);
+    while (a.acc > 1) { a.acc--; const an = rnd(0, 6.28); a.fx.push({ x: cx + Math.cos(an) * rx * 0.5, y: cy + Math.sin(an) * ry * 0.5, vx: Math.cos(an) * 120, vy: Math.sin(an) * 80, life: 1 }); }
+    a.fx = a.fx.filter((f) => (f.life -= dt * 0.9) > 0);
+    for (const f of a.fx) { f.x += f.vx * dt; f.y += f.vy * dt; x.fillStyle = `rgba(255,122,122,${f.life})`; x.beginPath(); x.arc(f.x, f.y, 2 + (1 - f.life) * 6, 0, Math.PI * 2); x.fill(); }
+    label(x, `${n} piège${n > 1 ? 's' : ''} · nuage de ${fmt(Math.round(modProd('magneto') * 3600))} antiprotons par heure`, 12, 20, '#eef1ff');
+    label(x, leak > 0 ? `fuites : ${Math.round(leak * 100 * 3)} % du nuage s'échappe` : 'nuage stable, aucune fuite', 12, 38, leak > 0 ? '#ff9c9c' : '#7fffd4');
+  } else if (id === 'accel') {
+    const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.4, tt = state.playTime || 0, a0 = PACK_W * tt;
+    x.strokeStyle = 'rgba(180,140,255,.35)'; x.lineWidth = 7; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke();
+    x.strokeStyle = 'rgba(180,140,255,.7)'; x.lineWidth = 1; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke();
+    if (state.accBoost > 0) { x.strokeStyle = `rgba(127,255,212,${0.25 + 0.2 * Math.sin(t * 8)})`; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, R + 10, 0, Math.PI * 2); x.stroke(); }
+    const near = Math.abs(packPhase(state)) <= PACK_WIN;
+    for (const d of [0, Math.PI]) { const px = cx + Math.cos(d) * R, py = cy + Math.sin(d) * R; x.strokeStyle = near ? '#7fffd4' : 'rgba(127,255,212,.45)'; x.lineWidth = near ? 2.5 : 1.5; x.strokeRect(px - 11, py - 17, 22, 34); }
+    // Paquets supplémentaires : plus d'accélérateurs = plus de paquets, plus rapides.
+    const K = Math.max(0, Math.min(14, Math.floor(Math.log2(n + 1) * 1.6))), sp = 1 + 0.12 * Math.log2(n + 1);
+    const bunch = (ang, c, r, dir) => { for (let k = 0; k < 7; k++) { const aa = ang - dir * k * 0.045; x.globalAlpha = (1 - k / 7) * 0.9; x.fillStyle = c; x.beginPath(); x.arc(cx + Math.cos(aa) * R, cy + Math.sin(aa) * R, r - k * r * 0.1, 0, Math.PI * 2); x.fill(); } x.globalAlpha = 1; };
+    let cross = 0;
+    for (let k = 0; k < K; k++) {
+      const w = PACK_W * (1.7 + 0.45 * k) * sp, ang = w * tt + k * 0.9;
+      bunch(ang, 'rgba(111,232,255,.7)', 2.6, 1); bunch(-ang, 'rgba(255,156,122,.7)', 2.6, -1);
+      cross += w / Math.PI;
+      const s1 = Math.sin(ang), p0 = a.prev[k];
+      if (p0 != null && Math.sign(s1) !== Math.sign(p0)) { const dx = Math.cos(ang) > 0 ? 0 : Math.PI; a.fx.push({ d: dx, life: 1, tr: Array.from({ length: 8 }, () => [rnd(0, 6.28), rnd(20, 60), rnd(-0.03, 0.03)]) }); }
+      a.prev[k] = s1;
+    }
+    bunch(a0, '#6fe8ff', 6, 1); bunch(-a0, '#ff9c7a', 6, -1);
+    { const s1 = Math.sin(a0), p0 = a.prev[99]; if (p0 != null && Math.sign(s1) !== Math.sign(p0)) a.fx.push({ d: Math.cos(a0) > 0 ? 0 : Math.PI, life: 1.3, big: 1, tr: Array.from({ length: 14 }, () => [rnd(0, 6.28), rnd(30, 90), rnd(-0.03, 0.03)]) }); a.prev[99] = s1; }
+    cross += PACK_W / Math.PI;
+    a.fx = a.fx.filter((f) => (f.life -= dt * 1.6) > 0);
+    for (const f of a.fx) {
+      const px = cx + Math.cos(f.d) * R, py = cy + Math.sin(f.d) * R;
+      for (const [an, L, cu] of f.tr) { x.strokeStyle = f.big ? `rgba(255,255,255,${f.life * 0.8})` : `rgba(230,200,255,${f.life * 0.6})`; x.lineWidth = 1; x.beginPath(); x.moveTo(px, py);
+        x.quadraticCurveTo(px + Math.cos(an) * L * 0.5 + cu * 600, py + Math.sin(an) * L * 0.5, px + Math.cos(an + cu * 8) * L * (1.3 - f.life * 0.3), py + Math.sin(an + cu * 8) * L * (1.3 - f.life * 0.3)); x.stroke(); }
+    }
+    const perc = cross * 2 * Math.max(1, n) * 1e9;
+    label(x, `${n} accélérateur${n > 1 ? 's' : ''} · ${K + 1} paire${K ? 's' : ''} de paquets dans l'anneau`, 12, 20, '#eef1ff');
+    label(x, `percussions : ${fmt(perc)} par seconde`, 12, 38, '#d8c8ff');
+    label(x, `recette : ${recipeOf(state, 'accel').name.toLowerCase()}`, 12, 56);
+  } else if (id === 'vide') {
+    const pr0 = partRates(state, hasTech), ids = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
+    const tot = ids.reduce((s0, k) => s0 + (pr0[k] || 0), 0), y1 = H * 0.25, y2 = H * 0.75, x0 = W * 0.06, x1 = W * 0.68;
+    x.fillStyle = 'rgba(200,210,240,.25)'; x.fillRect(x0, y1 - 6, x1 - x0, 6); x.fillRect(x0, y2, x1 - x0, 6);
+    a.acc += dt * Math.min(90, 6 + Math.log10(tot + 1) * 18);
+    while (a.acc > 1) {
+      a.acc--;
+      let r0 = Math.random() * Math.max(tot, 1e-9), k = ids[0]; for (const kk of ids) { r0 -= pr0[kk] || 0; if (r0 <= 0) { k = kk; break; } }
+      a.p.push({ x: rnd(x0 + 10, x1 - 10), y: rnd(y1 + 8, y2 - 8), k, life: 1, out: Math.random() < 0.18, vx: 0 });
+    }
+    a.p = a.p.filter((p) => (p.out ? p.x < W * 0.8 + 40 : (p.life -= dt * 1.4) > 0));
+    for (const p of a.p) {
+      const c = PARTS[p.k].c;
+      if (p.out) { p.vx += dt * 260; p.x += p.vx * dt; p.y += ((H * (0.2 + 0.6 * (ids.indexOf(p.k) + 0.5) / ids.length)) - p.y) * Math.min(1, dt * 3); x.fillStyle = c; x.beginPath(); x.arc(p.x, p.y, 2.5, 0, Math.PI * 2); x.fill(); continue; }
+      const sp = (1 - p.life) * 10;
+      x.globalAlpha = p.life; x.fillStyle = c; x.beginPath(); x.arc(p.x - sp, p.y, 2.2, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#ffffff'; x.beginPath(); x.arc(p.x + sp, p.y, 2.2, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    }
+    // Réservoirs de chaque particule.
+    ids.forEach((k, i) => {
+      const bx = W * 0.8, bh = (H * 0.6) / ids.length - 8, by = H * 0.2 + i * (bh + 8), f = Math.min(1, state.part[k] / partCap(state));
+      x.strokeStyle = PARTS[k].c; x.globalAlpha = state.vfocus === k ? 1 : 0.5; x.strokeRect(bx, by, W * 0.15, bh); x.globalAlpha = 0.45; x.fillStyle = PARTS[k].c; x.fillRect(bx, by + bh * (1 - f), W * 0.15, bh * f); x.globalAlpha = 1;
+      label(x, `${PARTS[k].icon} ${fmt(Math.floor(state.part[k]))}`, bx + 4, by + 13, '#eef1ff');
+    });
+    label(x, `${n} station${n > 1 ? 's' : ''} · ${fmt(tot)} particules arrachées au vide par seconde`, 12, 20, '#eef1ff');
+    label(x, `priorité : ${PARTS[state.vfocus].name.toLowerCase()}`, 12, 38, PARTS[state.vfocus].c);
+  } else if (id === 'labo') {
+    const zones = [['theo', 'Théorie'], ['eng', 'Ingénierie'], ['obs', 'Observation']], zw = W / 3;
+    zones.forEach(([k, nm2], i) => {
+      x.strokeStyle = 'rgba(127,255,212,.18)'; x.strokeRect(i * zw + 8, H * 0.3, zw - 16, H * 0.62);
+      label(x, `${nm2} · ${state.crew[k]}`, i * zw + 16, H * 0.3 + 16, CREW[k].c);
+      const want = state.crew[k];
+      a[k] = a[k] || []; while (a[k].length < want) a[k].push({ x: rnd(0.1, 0.9), y: rnd(0.3, 0.9), tx: rnd(0.1, 0.9), ty: rnd(0.3, 0.9) }); a[k].length = want;
+      for (const p of a[k]) {
+        p.x += (p.tx - p.x) * Math.min(1, dt * 0.8); p.y += (p.ty - p.y) * Math.min(1, dt * 0.8);
+        if (Math.abs(p.tx - p.x) < 0.02) { p.tx = rnd(0.1, 0.9); p.ty = rnd(0.3, 0.9); }
+        const px = i * zw + 8 + p.x * (zw - 16), py = H * 0.3 + 20 + p.y * (H * 0.62 - 30);
+        x.fillStyle = CREW[k].c; x.beginPath(); x.arc(px, py - 7, 3.5, 0, Math.PI * 2); x.fill(); x.fillRect(px - 3, py - 3, 6, 9);
+      }
+    });
+    a.acc += dt; if (a.acc > 0.7) { a.acc = 0; a.fx.push({ x: rnd(W * 0.1, W * 0.9), y: H * 0.28, life: 1, v: modProd('labo') * 0.7 }); }
+    a.fx = a.fx.filter((f) => (f.life -= dt * 0.6) > 0);
+    for (const f of a.fx) { x.globalAlpha = f.life; label(x, `+${pr(f.v)}`, f.x, f.y - (1 - f.life) * 40, '#7fffd4'); x.globalAlpha = 1; }
+    const r0 = state.res;
+    label(x, `${n} laboratoire${n > 1 ? 's' : ''} · ${pr(modProd('labo'))} points de recherche par seconde`, 12, 20, '#eef1ff');
+    label(x, r0 ? `en cours : ${T[r0.id].name} · ${Math.floor(researchProgress() * 100)} %` : 'aucune recherche en cours', 12, 38, r0 ? '#7fffd4' : '#ff9c9c');
+    if (r0) { x.fillStyle = 'rgba(127,255,212,.15)'; x.fillRect(12, 46, W - 24, 6); x.fillStyle = '#7fffd4'; x.fillRect(12, 46, (W - 24) * researchProgress(), 6); }
+  } else if (id === 'catapulte') {
+    const gy = H * 0.82;
+    x.fillStyle = '#1b1d24'; x.fillRect(0, gy, W, H - gy); x.strokeStyle = 'rgba(207,214,230,.3)'; x.beginPath(); x.moveTo(0, gy); x.lineTo(W, gy); x.stroke();
+    for (let i = 0; i < 9; i++) { x.strokeStyle = 'rgba(207,214,230,.08)'; x.beginPath(); x.ellipse((i * 137) % W, gy + 10 + (i * 31) % 20, 14 + (i % 3) * 8, 3, 0, 0, Math.PI * 2); x.stroke(); }
+    const bx = W * 0.86, by = H * 0.2; const bg = x.createRadialGradient(bx, by, 2, bx, by, 26); bg.addColorStop(0, '#6fe8ff'); bg.addColorStop(1, 'rgba(40,90,140,0)'); x.fillStyle = bg; x.beginPath(); x.arc(bx, by, 26, 0, Math.PI * 2); x.fill();
+    label(x, 'Berceau', bx - 20, by + 40, '#8fd8e8');
+    const r0 = [W * 0.08, gy - 4], r1 = [W * 0.45, gy - H * 0.32];
+    x.strokeStyle = 'rgba(207,214,230,.6)'; x.lineWidth = 3; x.beginPath(); x.moveTo(...r0); x.lineTo(...r1); x.stroke(); x.lineWidth = 1;
+    const iv = Math.max(0.18, 5 / Math.sqrt(n + 1));
+    a.acc += dt; if (a.acc > iv && n) { a.acc = 0; const sl = state.cargo, tot = sl.reg + sl.he3 + sl.ice || 1, rr = Math.random() * tot; a.p.push({ u: 0, k: rr < sl.reg ? 'reg' : rr < sl.reg + sl.he3 ? 'he3' : 'ice' }); }
+    a.p = a.p.filter((p) => (p.u += dt * 0.45) < 2);
+    for (const p of a.p) {
+      let px, py, s0 = 5;
+      if (p.u < 0.35) { const k = (p.u / 0.35) ** 2; px = r0[0] + (r1[0] - r0[0]) * k; py = r0[1] + (r1[1] - r0[1]) * k; }
+      else { const k = (p.u - 0.35) / 1.65; px = r1[0] + (bx - r1[0]) * k; py = r1[1] + (by - r1[1]) * k - Math.sin(k * Math.PI) * H * 0.15; s0 = 5 * (1 - k * 0.8); }
+      x.fillStyle = CARGO[p.k].c; x.fillRect(px - s0, py - s0 * 0.6, s0 * 2, s0 * 1.2);
+    }
+    label(x, `${n} catapulte${n > 1 ? 's' : ''} · ${fmt(60 / iv)} cargos lancés par minute`, 12, 20, '#eef1ff');
+    label(x, `soutes : ${state.cargo.reg} régolithe · ${state.cargo.he3} hélium-3 · ${state.cargo.ice} glace`, 12, 38);
+  } else if (id === 'collune') {
+    const cx = W / 2, cy = H * 0.54, R = Math.min(W, H) * 0.42;
+    [0.15, 0.35, 0.6, 0.8, 1].forEach((k, i) => { x.strokeStyle = `rgba(230,215,168,${0.1 + i * 0.04})`; x.lineWidth = i === 4 ? 2 : 1; x.beginPath(); x.arc(cx, cy, R * k, 0, Math.PI * 2); x.stroke(); });
+    const rec = recipeOf(state, 'collune'), c = rec.part ? PARTS[rec.part].c : '#e6d7a8';
+    const rate0 = Math.min(10, 0.6 + Math.log2(n + 1) * 1.1);
+    a.acc += dt * rate0;
+    while (a.acc > 1) { a.acc--; a.fx.push({ life: 1, tr: Array.from({ length: Math.round(rnd(6, 20) * (1 + rec.x * 0.2)) }, () => [rnd(0, 6.28), rnd(0.4, 1.1) * (Math.random() < 0.5 ? 1 : -1)]) }); }
+    a.fx = a.fx.filter((f) => (f.life -= dt * 0.8) > 0);
+    for (const f of a.fx) for (const [an, cu] of f.tr) {
+      x.strokeStyle = c; x.globalAlpha = f.life * 0.7; x.lineWidth = 1.2; x.beginPath(); x.moveTo(cx, cy);
+      const L = R * (0.55 + 0.45 * Math.abs(cu)), mx = cx + Math.cos(an + cu * 0.5) * L * 0.5, my = cy + Math.sin(an + cu * 0.5) * L * 0.5;
+      x.quadraticCurveTo(mx, my, cx + Math.cos(an + cu) * L, cy + Math.sin(an + cu) * L); x.stroke(); x.globalAlpha = 1;
+    }
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, 3, 0, Math.PI * 2); x.fill();
+    label(x, `${n} collisionneur${n > 1 ? 's' : ''} · ${rate0.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} événements montrés par seconde (${fmt(rate0 * 4e7)} réels)`, 12, 20, '#eef1ff');
+    label(x, `${rec.name.toLowerCase()} · campagne ${x2(campMult(state))}`, 12, 38, c);
+  }
+}
+function drawSpark(id) {
+  const cv = $('#md-spark'); if (!cv || !cv.clientWidth) return;
+  const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
+  const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
+  const h = modHist[id] || []; if (h.length < 2) return;
+  const mx = Math.max(...h) || 1, mn = Math.min(...h);
+  const lo = mn > mx * 0.6 ? mn * 0.95 : 0;
+  x.strokeStyle = B[id].color; x.lineWidth = 1.5; x.beginPath();
+  h.forEach((v, i) => { const px = W - (h.length - 1 - i) * (W / 119), py = H - 3 - (v - lo) / (mx - lo || 1) * (H - 8); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke();
+  x.fillStyle = '#6d7695'; x.font = '600 10px Rajdhani'; x.fillText(`max ${B[id].res === 'rp' ? pr(mx) : am(mx)}/s`, 4, 10);
+}
+
 // Grille de l'essaim : géométrie des hexagones (pointe en haut, lignes impaires décalées d'une demi-case).
 let dyHover = null;
 function dyGeom(W, H) { const s = Math.min(W / (DW + 0.5) / Math.sqrt(3), H / (DH * 1.5 + 0.5)); return { s, w: Math.sqrt(3) * s, ox: (W - (DW + 0.5) * Math.sqrt(3) * s) / 2, oy: (H - (DH * 1.5 + 0.5) * s) / 2 + s }; }
@@ -1295,7 +1504,7 @@ function dyPick(cv, e) {
   return bd < g.s * 0.95 ? best : null;
 }
 function drawDyson(fit) {
-  const cv = $('#dy-cv');
+  const cv = $('#md-cv');
   if (!cv || !cv.clientWidth) return;
   const [x, W, H] = fit(cv), g = dyGeom(W, H), d = state.dyson, t = performance.now() / 1000;
   const hexP = (cx, cy, s) => { x.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const px = cx + Math.cos(a) * s, py = cy + Math.sin(a) * s; k ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
@@ -1303,10 +1512,10 @@ function drawDyson(fit) {
   for (let i = 0; i < NCELL; i++) {
     const [cx, cy] = dyCenter(g, i), c = d.cells[i], fl = isFlare(d, i);
     hexP(cx, cy, g.s * 0.93);
-    if (c === CELL.OK) { const v = cellValue(d, i); x.fillStyle = fl ? `rgba(255,176,112,${0.45 + 0.1 * v})` : `rgba(255,224,140,${0.25 + 0.12 * v})`; x.fill(); }
+    if (c === CELL.OK) { const v = cellValue(d, i), sh = 0.08 * Math.sin(t * 2.2 + i * 0.7); x.fillStyle = fl ? `rgba(255,176,112,${0.45 + 0.1 * v + sh})` : `rgba(255,224,140,${0.25 + 0.12 * v + sh})`; x.fill(); }
     else if (c === CELL.DMG) { x.fillStyle = `rgba(255,90,90,${0.25 + 0.15 * Math.sin(t * 4)})`; x.fill(); }
     else if (d.pend && i === best) { x.fillStyle = 'rgba(127,255,212,.14)'; x.fill(); }
-    x.strokeStyle = i === dyHover ? '#6fe8ff' : fl ? 'rgba(255,156,122,.7)' : 'rgba(255,224,140,.16)'; x.lineWidth = i === dyHover ? 2 : 1; x.stroke();
+    x.strokeStyle = i === dyHover ? '#6fe8ff' : fl ? 'rgba(255,156,122,.7)' : 'rgba(255,224,140,.3)'; x.lineWidth = i === dyHover ? 2 : 1; x.stroke();
     if (fl && c === CELL.EMPTY) { x.fillStyle = 'rgba(255,156,122,.7)'; x.font = `${Math.round(g.s * 0.6)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('☀', cx, cy); }
     if (c === CELL.DMG) { x.fillStyle = '#ff7a7a'; x.font = `${Math.round(g.s * 0.7)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('✕', cx, cy); }
   }
@@ -1317,11 +1526,22 @@ function drawDyson(fit) {
     if (Math.abs(ax - bx) > g.w * 2) continue; // lien qui fait le tour de la sphère
     x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke();
   }
+  // L'énergie captée remonte vers la Lune : un trait de lumière par panneau, plus dense avec le réseau.
+  const okc = []; for (let i = 0; i < NCELL; i++) if (d.cells[i] === CELL.OK) okc.push(i);
+  for (let k = 0; k < Math.min(40, okc.length); k++) { const i = okc[(k * 7 + Math.floor(t * 3)) % okc.length], [cx, cy] = dyCenter(g, i), u = (t * 0.7 + k * 0.137) % 1;
+    x.fillStyle = `rgba(255,236,170,${0.8 * (1 - u)})`; x.fillRect(cx - 1, cy - u * g.s * 3, 2, 5); }
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+  label(x, `${state.owned.dyson} panneau${state.owned.dyson > 1 ? 'x' : ''} sur ${NCELL} · ${am(modProd('dyson'))}/s · réseau ${x2(dysonMult(state))}`, 12, 20, '#eef1ff');
 }
 function drawInst() {
   if ($('#inst').hidden) return;
   const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
-  drawDyson(fit);
+  const now = performance.now();
+  if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); } }
+  const mdt = Math.min(0.1, (now - (drawInst.last || now)) / 1000); drawInst.last = now;
+  if (instTab === 'dyson') drawDyson(fit);
+  else { const mc = $('#md-cv'); if (mc && mc.clientWidth) { const [x, W, H] = fit(mc); drawModule(instTab, x, W, H, mdt); } }
+  drawSpark(instTab);
   let cv = $('#lz-cv');
   if (cv && cv.clientWidth) {
     const [x, W, H] = fit(cv), pk = laserPeak(state), b = H - 18;
@@ -1336,7 +1556,7 @@ function drawInst() {
     x.strokeStyle = ok > 0.6 ? '#7fffd4' : '#ffffff'; x.lineWidth = 2; x.beginPath(); x.moveTo(fx, 4); x.lineTo(fx, b); x.stroke();
     x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('400 nm', 4, H - 4); x.textAlign = 'right'; x.fillText('1 000 nm', W - 4, H - 4); x.textAlign = 'left';
   }
-  cv = $('#ring-cv');
+  cv = null;
   if (cv && cv.clientWidth) {
     const [x, W, H] = fit(cv), cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.38, t = state.playTime || 0, a = PACK_W * t;
     x.strokeStyle = '#b48cff'; x.lineWidth = 3; x.globalAlpha = 0.5; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); x.globalAlpha = 1;
@@ -1358,6 +1578,7 @@ function drawInst() {
     x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('0', 2, H - 3); x.textAlign = 'right'; x.fillText('1 h', W - 2, H - 3); x.textAlign = 'left';
   }
 }
+if (DEV) window.__treeZoom = (z, x = 1400, y = 0) => { fitTree(true); treeView.z = z; centerTree(x, y); };
 export function skyFrame(info) {
   drawInst();
   drawSys();
@@ -1433,72 +1654,86 @@ function cmdSummary(id) {
   if (id === 'dyson') return `réseau ${x2(dysonMult(state))}${state.dyson.pend ? ` · ${state.dyson.pend} à poser` : ''}`;
   return '';
 }
-// Ligne d'automatisation d'une commande : acquise, ou la recherche qui la donne.
-function autoLine(eff, tid) {
-  const t = T[tid];
-  if (autoOn(eff)) return `<div class="ic-auto on" data-page="auto">⚙ Automatique · une équipe s'en charge</div>`;
-  if (hasEffect(eff)) return `<div class="ic-auto" data-page="auto">⚙ Recherché : affectez une équipe <em>page Automatisation ›</em></div>`;
-  return `<div class="ic-auto" data-tech="${tid}">⚙ À automatiser : ${t.name} · ${pr(t.cost)} <em>voir dans l'arbre ›</em></div>`;
+// ---------- Bloc d'automatisation, sur chaque module ----------
+// Une recherche débloque l'automatisation ; une équipe la fait tourner ; une seconde recherche l'améliore.
+const TECH_OF = (eff) => ALL_TECHS.find((t) => t.effect === eff);
+function autoBlock(eff) {
+  const task = TASKS.find((x) => x.eff === eff), t = TECH_OF(eff), pe = PLUS[eff], tp = pe && TECH_OF(pe);
+  if (!task || !t) return '';
+  if (!hasEffect(eff)) return `<div class="ab lock"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name}</em></div>
+    <div class="ab-r">À débloquer dans l'arbre, ligne Automatisation : <button class="ab-t" data-tech="${t.id}">${t.name} · ${pr(t.cost)} ›</button></div></div>`;
+  const on = state.crews.includes(eff), free = crewFree(state, hasEffect), tot = crewTotal(state, hasEffect), lv2 = pe && hasEffect(pe);
+  return `<div class="ab${on ? ' on' : ''}"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name} · niveau ${lv2 ? 2 : 1}</em></div>
+    <div class="ab-r"><button class="yb${on ? ' go' : ''}" data-crew-t="${eff}">${on ? '⚇ En marche · retirer l\'équipe' : free > 0 ? '⚇ Affecter une équipe' : 'Aucune équipe libre'}</button><span>équipes libres <b>${free}</b> / ${tot}</span></div>
+    ${tp && !lv2 ? `<div class="ab-r">Amélioration : <button class="ab-t" data-tech="${tp.id}">${tp.name} · ${pr(tp.cost)} ›</button></div>` : ''}</div>`;
+}
+// Clics des blocs d'automatisation, où qu'ils soient (modules, chantier, ceinture, système).
+function onAutoBlockClick(e) {
+  const b = e.target.closest('.ab [data-crew-t], .ab [data-tech]');
+  if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+  if (!toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4); return; }
+  Sfx.tick(); invalidate(); instSig = ''; yardSig = ''; beltSig = ''; sysSig = ''; save(); refresh(true);
 }
 const bOpen = (id) => state.owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
-function card(id, body, extra = '') {
-  const b = B[id];
-  if (!bOpen(id)) return `<div class="ic lock" style="--c:${b.color}"><div class="ic-h"><i>${b.icon}</i><b>${b.name}</b></div><p>À débloquer : ${b.tech ? `recherche « ${T[b.tech].name} »` : 'continuez à produire'}.</p></div>`;
-  return `<div class="ic" style="--c:${b.color}"><div class="ic-h"><i>${b.icon}</i><b>${b.name}</b><em>${state.owned[id]} ${state.owned[id] > 1 ? b.units : b.unit}</em><span class="ic-x" data-x="${id}"></span></div>${body}${extra}</div>`;
-}
 function recipeBody(id) {
-  return `<p>Choisissez le faisceau et la cible. Les meilleures recettes consomment des particules de l'extraction du vide : sans elles, le rendement retombe.</p>
-    <div class="ic-rs">${RECIPES[id].map((r) => {
+  return `<div class="ic-rs">${RECIPES[id].map((r) => {
       const lock = r.tech && !hasTech(r.tech), on = state.recipe[id] === r.id;
       return `<button class="ic-r${on ? ' on' : ''}${lock ? ' lock' : ''}" data-rec="${id}:${r.id}" ${lock ? 'disabled' : ''}><b>${r.name}</b><span>${lock ? `recherche « ${T[r.tech].name} »` : r.desc}</span>
         <em>${x2(r.x)}${r.part ? ` · ${PARTS[r.part].icon} ${fmt(r.use * state.owned[id])}/s` : ''}</em></button>`;
-    }).join('')}</div><div class="ic-st" data-live="sup:${id}"></div>${autoLine('autorecipe', 'a-select')}`;
+    }).join('')}</div><div class="ic-st" data-live="sup:${id}"></div>`;
+}
+// Module : en-tête (chiffres en direct), animation à gauche, réglages + courbe + automatisation à droite.
+function modCard(id, help, side) {
+  const b = B[id];
+  if (!bOpen(id)) return `<div class="md lock" style="--c:${b.color}"><div class="md-h"><i>${b.icon}</i><b>${b.name}</b></div><p class="md-lock">À débloquer : ${b.tech ? `recherche « ${T[b.tech].name} »` : 'continuez à produire'}.</p></div>`;
+  return `<div class="md" style="--c:${b.color}">
+    <div class="md-h"><i>${b.icon}</i><b>${b.name}</b><span class="md-n">×${state.owned[id]}</span><div class="md-k" data-live="head:${id}"></div></div>
+    <div class="md-b"><div class="md-a"><canvas id="md-cv"></canvas></div>
+      <div class="md-s"><p class="md-help">${help}</p>${side}<div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div></div></div></div>`;
 }
 function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
   const w = $('#inst');
   if (w.hidden) return;
-  const sig = JSON.stringify([instTab, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), CMD_IDS.map((id) => state.owned[id] > 0)]);
+  const sig = JSON.stringify([instTab, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), state.owned[instTab]]);
   if (sig !== instSig) {
     instSig = sig;
-    // Un onglet par bâtiment ; un bâtiment pas encore débloqué reste grisé.
     if (!CMD_IDS.includes(instTab)) instTab = 'laser';
-    $('#in-tabs').innerHTML = CMD_IDS.map((id) => `<button class="${instTab === id ? 'on' : ''}${bOpen(id) ? '' : ' lock'}" data-itab="${id}" title="${B[id].name}"><i style="color:${B[id].color}">${B[id].icon}</i>${TAB_NAME[id]}</button>`).join('');
-    const cards = {};
-    {
-      cards.laser = card('laser', `<p>Chaque cible absorbe mieux une certaine fréquence. Le <b>pic d'absorption</b> de Berceau <b>dérive</b> avec le jour, la nuit et la météo : réglez la fréquence des lasers pour rester dessus. Sur le pic, ×1,3 ; loin, ×0,7.</p>
-        <canvas class="ic-cv" id="lz-cv"></canvas><input type="range" class="ic-rg" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">
-        <div class="ic-st" data-live="lz"></div>${autoLine('autoaim', 'o-autovis')}`);
-      cards.magneto = card('magneto', `<p>Chaque piège tient grâce à <b>trois bobines</b> dont le courant <b>dérive</b>. Gardez-les dans la <b>zone verte</b> : équilibrées, les pièges rendent ×1,1 ; déséquilibrées, ils fuient (jusqu'à ×0,5).</p>
-        <div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>Bobine ${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-live="coil:${k}"></em></div>`).join('')}</div>
-        <div class="ic-st" data-live="coils"></div>${autoLine('autocoil', 'm-transfert')}`);
-      cards.accel = card('accel', `<p>Deux <b>paquets de particules</b> tournent en sens inverse dans l'anneau. <b>Cliquez « Collision » quand ils se croisent</b> dans un détecteur : ×2 pendant 10 s. Un clic à côté bloque le faisceau 2,5 s.</p>
-        <div class="ic-two"><div class="ic-accr"><canvas class="ic-cv ring" id="ring-cv"></canvas><button class="ic-go big" data-hit="1">Collision !</button><div class="ic-st" data-live="acc"></div>${autoLine('autosync', 'a-synchro')}</div><div>${recipeBody('accel')}</div></div>`);
-      cards.vide = card('vide', `<p>Les stations arrachent au vide des particules : elles alimentent les recettes des accélérateurs. Choisissez celle à produire en priorité (55 % de la production).</p>
-        <div class="ic-ps">${PART_IDS.map((k) => { const P = PARTS[k], lock = P.tech && !hasTech(P.tech);
-          return `<button class="ic-p${state.vfocus === k ? ' on' : ''}" data-focus="${k}" ${lock ? 'disabled' : ''} style="--pc:${P.c}"><canvas class="atom" data-k="${k}"></canvas><b>${P.name}</b><span data-live="pp:${k}">${lock ? `recherche « ${T[P.tech].name} »` : ''}</span></button>`; }).join('')}</div>
-        ${autoLine('autofocus', 'v-repart')}`);
-    }
-    {
-      cards.labo = card('labo', `<p>Répartissez vos <b>chercheurs</b>. Chaque laboratoire en attire davantage (un de plus à 1, 4, 9, 16… laboratoires).</p>
-        <div class="ic-crew">${Object.entries(CREW).map(([k, C0]) => `<div class="ic-cr" style="--cc:${C0.c}"><b>${C0.name}</b><span>${C0.desc}</span>
+    $('#in-tabs').innerHTML = CMD_IDS.map((id) => `<button class="${instTab === id ? 'on' : ''}${bOpen(id) ? '' : ' lock'}" data-itab="${id}" title="${B[id].name}"><i style="color:${B[id].color}">${B[id].icon}</i>${TAB_NAME[id]}${TASKS.some((t) => MOD_AUTO[id] && MOD_AUTO[id].includes(t.eff) && state.crews.includes(t.eff)) ? '<s class="tab-auto">⚙</s>' : ''}</button>`).join('');
+    const id = instTab;
+    let h = '';
+    if (id === 'laser') h = modCard(id, `Le <b>pic d'absorption</b> de Berceau <b>dérive</b> (jour, nuit, météo). Gardez la fréquence des lasers dessus : sur le pic ×1,3, loin ×0,7.`,
+      `<canvas class="ic-cv" id="lz-cv"></canvas><input type="range" class="ic-rg" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">
+       <div class="ic-st" data-live="lz"></div>${autoBlock('autoaim')}`);
+    else if (id === 'magneto') h = modCard(id, `Trois <b>bobines</b> tiennent le nuage d'antiprotons ; leur courant <b>dérive</b>. Dans la zone verte, les pièges rendent ×1,1 ; déséquilibrés, ils <b>fuient</b> (jusqu'à ×0,5).`,
+      `<div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>Bobine ${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-live="coil:${k}"></em></div>`).join('')}</div>
+       <div class="ic-st" data-live="coils"></div>${autoBlock('autocoil')}`);
+    else if (id === 'accel') h = modCard(id, `Les paquets tournent en sens inverse ; <b>plus il y a d'accélérateurs, plus il y a de paquets et de percussions</b>. Cliquez <b>Collision</b> quand le paquet principal (gros) croise un détecteur : ×2 pendant 10 s.`,
+      `<button class="ic-go big" data-hit="1">Collision !</button><div class="ic-st" data-live="acc"></div>${recipeBody('accel')}${autoBlock('autosync')}${autoBlock('autorecipe')}`);
+    else if (id === 'vide') h = modCard(id, `Entre les plaques, le vide crée des <b>paires virtuelles</b> ; les stations en arrachent une partie. Choisissez la particule à produire en priorité (55 % de la production).`,
+      `<div class="ic-ps">${PART_IDS.map((k) => { const P = PARTS[k], lock = P.tech && !hasTech(P.tech);
+        return `<button class="ic-p${state.vfocus === k ? ' on' : ''}" data-focus="${k}" ${lock ? 'disabled' : ''} style="--pc:${P.c}"><canvas class="atom" data-k="${k}"></canvas><b>${P.name}</b><span data-live="pp:${k}">${lock ? `recherche « ${T[P.tech].name} »` : ''}</span></button>`; }).join('')}</div>${autoBlock('autofocus')}`);
+    else if (id === 'labo') h = modCard(id, `Répartissez les <b>chercheurs</b> (un de plus à 1, 4, 9, 16… laboratoires) : théorie = points de recherche, ingénierie = vitesse, observation = événements du ciel.`,
+      `<div class="ic-crew">${Object.entries(CREW).map(([k, C0]) => `<div class="ic-cr" style="--cc:${C0.c}"><b>${C0.name}</b><span>${C0.desc}</span>
           <div class="ic-dots">${Array.from({ length: crewMax(state) }, (_, i) => `<i class="${i < state.crew[k] ? 'on' : ''}"></i>`).join('')}</div>
           <div class="ic-pm"><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div></div>`).join('')}</div>
-        <div class="ic-st">Chercheurs : <b>${crewUsed(state)} / ${crewMax(state)}</b> · points de recherche ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · événements du ciel ${x2(obsMult(state))}</div>`);
-      cards.catapulte = card('catapulte', `<p>Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b> : choisissez ce qu'on y charge. Le régolithe fait l'antimatière de la catapulte ; l'hélium-3 et la glace servent ailleurs.</p>
-        <div class="ic-cargo">${Object.entries(CARGO).map(([k, C0]) => `<div class="ic-cg" style="--cc:${C0.c}"><i>${C0.icon}</i><div><b>${C0.name}</b><span>${C0.desc}</span></div>
+       <div class="ic-st">Chercheurs <b>${crewUsed(state)} / ${crewMax(state)}</b> · points ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · ciel ${x2(obsMult(state))}</div>`);
+    else if (id === 'catapulte') h = modCard(id, `Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b>. Le régolithe fait l'antimatière ; l'hélium-3 renforce les accélérateurs ; la glace donne des deutérons.`,
+      `<div class="ic-cargo">${Object.entries(CARGO).map(([k, C0]) => `<div class="ic-cg" style="--cc:${C0.c}"><i>${C0.icon}</i><div><b>${C0.name}</b><span>${C0.desc}</span></div>
           <div class="ic-slots">${Array.from({ length: catSlots(state, hasEffect) }, (_, i) => `<s class="${i < state.cargo[k] ? 'on' : ''}"></s>`).join('')}</div>
           <div class="ic-pm"><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div></div>`).join('')}</div>
-        <div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt((state.owned.catapulte || 0) * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>${hasEffect('catslots') ? '' : autoLine('catslots', 'l-regul').replace('À automatiser', 'Plus de soutes')}`);
-      cards.collune = card('collune', `<p>Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.</p>
-        <div class="ic-two"><div class="ic-accr"><canvas class="ic-cv" id="camp-cv"></canvas><div class="ic-st" data-live="camp"></div></div><div>${recipeBody('collune')}</div></div>`);
-    }
-    cards.dyson = card('dyson', `<p>La sphère est <b>dépliée</b> : la grille fait le tour de l'étoile (le bord gauche touche le bord droit). Posez chaque sonde arrivée sur une case. Chaque <b>voisin</b> déjà posé ajoute <b>+10 %</b> ; les cases <b class="or">☀ d'éruption</b> rapportent <b>×1,8</b>, mais une éruption peut y <b>endommager</b> un panneau : cliquez-le pour le réparer (${REPAIR_METAL} ${ORE.metal.icon} métal).</p>
-      <div class="dy-wrap"><canvas id="dy-cv"></canvas><div class="dy-side"><div class="ic-st" data-live="dy"></div><div class="ic-st" data-live="dyh"></div>
-      ${autoLine('autodyson', 'e-pose')}${autoLine('autorepair', 'e-repar')}</div></div>`);
-    const h = cards[instTab] || '';
+       <div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt((state.owned.catapulte || 0) * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>
+       ${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
+    else if (id === 'collune') h = modCard(id, `Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.`,
+      `<canvas class="ic-cv" id="camp-cv"></canvas><div class="ic-st" data-live="camp"></div>${recipeBody('collune')}${autoBlock('autorecipe')}`);
+    else if (id === 'dyson') h = modCard(id, `Posez chaque sonde arrivée sur la sphère dépliée (le bord gauche touche le droit). <b>+10 % par voisin</b> ; les cases <b class="or">☀</b> rapportent <b>×1,8</b> mais une éruption peut y endommager le panneau (réparation ${REPAIR_METAL} ${ORE.metal.icon}).`,
+      `<div class="ic-st" data-live="dy"></div><div class="ic-st" data-live="dyh"></div>${autoBlock('autodyson')}${autoBlock('autorepair')}`);
     $('#in-cards').innerHTML = h;
   }
+  { const tot = crewTotal(state, hasEffect), el = $('#in-crew'), h = tot && hasEffect('autoaim') + hasEffect('autocoil') + state.crews.length ? `⚇ Équipes d'automatisation <b>${crewFree(state, hasEffect)}</b> libres / ${tot}` : '';
+    if (el.innerHTML !== h) el.innerHTML = h; }
   // Valeurs vivantes.
   const pr0 = partRates(state, hasTech), use = partUse(state);
   const pids = bOpen('vide') ? PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)) : [];
@@ -1515,7 +1750,6 @@ function renderInst() {
     ip.querySelector(`[data-pn="${k}"]`).textContent = `${fmt(Math.floor(state.part[k]))} / ${fmt(partCap(state))}`;
     const e = ip.querySelector(`[data-pr="${k}"]`); e.textContent = `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; e.classList.toggle('red', net < 0);
   }
-  // Curseurs : suivent l'état (dérive, asservissement), sauf celui qu'on tient.
   for (const el of $('#in-cards').querySelectorAll('input[type=range]')) {
     if (el === instDrag) continue;
     const v = el.dataset.freq ? state.lfreq : state.coils[+el.dataset.coil];
@@ -1523,19 +1757,32 @@ function renderInst() {
   }
   for (const el of $('#in-cards').querySelectorAll('[data-live]')) {
     const [k, v] = el.dataset.live.split(':');
-    if (k === 'lz') el.innerHTML = `Fréquence <b>${(400 + state.lfreq * 600).toFixed(0)} nm</b> · pic à ${(400 + laserPeak(state) * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : ''}">${x2(laserMult(state))}</b>`;
-    else if (k === 'coil') { const d = Math.abs(state.coils[v] - 0.5); el.textContent = d <= COIL_OK ? 'stable' : state.coils[v] > 0.5 ? 'trop fort' : 'trop faible'; el.className = d <= COIL_OK ? 'ok' : 'red'; }
-    else if (k === 'coils') el.innerHTML = `Écart maximal <b>${Math.round(coilImb(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
-    else if (k === 'acc') el.innerHTML = state.accBoost > 0 ? `<b class="ok">Collision réussie : ×2</b> encore ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `<span class="red">Faisceau bloqué ${state.accLock.toFixed(1)} s</span>` : state.autoSync ? 'Synchroniseur : ×1,5 en continu' : `Prochain croisement dans ${(((Math.PI / PACK_W) - ((state.playTime || 0) % (Math.PI / PACK_W)))).toFixed(1)} s`;
+    let html = null;
+    if (k === 'head') html = modHead(v);
+    else if (k === 'lz') html = `Fréquence <b>${(400 + state.lfreq * 600).toFixed(0)} nm</b> · pic à ${(400 + laserPeak(state) * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : ''}">${x2(laserMult(state))}</b>`;
+    else if (k === 'coil') { const d = Math.abs(state.coils[v] - 0.5); el.textContent = d <= COIL_OK ? 'stable' : state.coils[v] > 0.5 ? 'trop fort' : 'trop faible'; el.className = d <= COIL_OK ? 'ok' : 'red'; continue; }
+    else if (k === 'coils') html = `Écart maximal <b>${Math.round(coilImb(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
+    else if (k === 'acc') html = state.accBoost > 0 ? `<b class="ok">Collision réussie : ×2</b> encore ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `<span class="red">Faisceau bloqué ${state.accLock.toFixed(1)} s</span>` : `${state.autoSync ? `Synchroniseur : ${x2(state.autoSync)} en continu · ` : ''}prochain croisement dans ${(((Math.PI / PACK_W) - ((state.playTime || 0) % (Math.PI / PACK_W)))).toFixed(1)} s`;
     else if (k === 'dy') { const d = state.dyson, dm = d.cells.filter((c) => c === CELL.DMG).length;
-      el.innerHTML = `<b class="${d.pend ? 'ok' : ''}">${d.pend}</b> sonde${d.pend > 1 ? 's' : ''} à poser · ${state.owned.dyson} panneaux sur ${NCELL}${dm ? ` · <b class="red">${dm} endommagé${dm > 1 ? 's' : ''}</b>` : ''}<br>Réseau : chaque panneau rend en moyenne <b>${x2(dysonMult(state))}</b><br>Prochaine éruption : ${dur(Math.max(0, d.nextFl))} environ`; }
+      html = `<b class="${d.pend ? 'ok' : ''}">${d.pend}</b> sonde${d.pend > 1 ? 's' : ''} à poser · ${state.owned.dyson} panneaux sur ${NCELL}${dm ? ` · <b class="red">${dm} endommagé${dm > 1 ? 's' : ''}</b>` : ''}<br>Réseau : chaque panneau rend en moyenne <b>${x2(dysonMult(state))}</b> · prochaine éruption dans ${dur(Math.max(0, d.nextFl))} environ`; }
     else if (k === 'dyh') { const i = dyHover, d = state.dyson;
-      el.innerHTML = i == null ? 'Survolez une case.' : `Case ${Math.floor(i / DW) + 1}·${(i % DW) + 1}${isFlare(d, i) ? ' · <b class="or">éruption</b>' : ''} : ${d.cells[i] === CELL.EMPTY ? `poser ici rapporte <b>${x2(gainAt(d, i))}</b> d'un panneau` : d.cells[i] === CELL.DMG ? `<b class="red">endommagé</b> : cliquez pour réparer (${REPAIR_METAL} métal)` : `panneau en service : ${x2(cellValue(d, i))}`}`; }
-    else if (k === 'camp') el.innerHTML = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`
+      html = i == null ? 'Survolez une case de la sphère.' : `Case ${Math.floor(i / DW) + 1}·${(i % DW) + 1}${isFlare(d, i) ? ' · <b class="or">éruption</b>' : ''} : ${d.cells[i] === CELL.EMPTY ? `poser ici rapporte <b>${x2(gainAt(d, i))}</b> d'un panneau` : d.cells[i] === CELL.DMG ? `<b class="red">endommagé</b> : cliquez pour réparer (${REPAIR_METAL} métal)` : `panneau en service : ${x2(cellValue(d, i))}`}`; }
+    else if (k === 'camp') html = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`
       + (beltOpen() || state.ore.rare > 0 ? `<br>Cible exotique (terres rares) : ${state.oreOn && state.oreOn.rare ? '<b class="ok">×1,5 active</b>' : '<b class="red">plus de terres rares</b>'}` : '');
-    else if (k === 'sup') { const r = recipeOf(state, v); el.innerHTML = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
-    else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) el.textContent = `${fmt(pr0[v])}/s produits`; }
+    else if (k === 'sup') { const r = recipeOf(state, v); html = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
+    else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) html = `${fmt(pr0[v])}/s produits`; }
+    if (html != null && el.innerHTML !== html) el.innerHTML = html;
   }
+}
+// Quelles automatisations appartiennent à quel module (pour l'icône ⚙ de l'onglet).
+const MOD_AUTO = { laser: ['autoaim'], magneto: ['autocoil'], accel: ['autosync', 'autorecipe'], vide: ['autofocus'], collune: ['autorecipe'], dyson: ['autodyson', 'autorepair'] };
+// Chiffres en direct de l'en-tête d'un module.
+function modProd(id) { return (prodEach(id) || 0) * (state.owned[id] || 0); }
+function modHead(id) {
+  const b = B[id], p = modProd(id), n = state.owned[id] || 0;
+  if (b.res === 'rp') return `<span><b>${pr(p)}</b>/s</span><span>par laboratoire <b>${pr(n ? p / n : 0)}</b>/s</span><span>recherche en cours <b>${state.res ? `${Math.floor(researchProgress() * 100)} %` : '—'}</b></span>`;
+  const tot = Math.max(1e-9, rateBase());
+  return `<span><b>${am(p)}</b>/s</span><span>par unité <b>${am(n ? p / n : 0)}</b>/s</span><span>part de la production <b>${(p / tot * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</b></span><span>réglage <b>${x2(sysMult(state, id) * (id === 'dyson' ? dysonMult(state) : 1))}</b></span>`;
 }
 // Barre du haut, à gauche : chaque particule apparaît en petit quand elle est débloquée.
 function renderTopParts() {
@@ -1595,7 +1842,7 @@ function renderSys() {
   if ($('#syst').hidden) return;
   const pend = Object.keys(state.survey);
   const sig = JSON.stringify([sysSel, state.explored, pend, state.colonies, state.worlds, state.yard.lv, state.yard.flights.map((f) => f.to), state.techs.length,
-    sysSel in state.survey ? state.survey[sysSel].cells.map((c) => (c.open ? 1 : 0)).join('') + state.survey[sysSel].scans : '']);
+    state.crews, sysSel in state.survey ? state.survey[sysSel].cells.map((c) => (c.open ? 1 : 0)).join('') + state.survey[sysSel].scans : '']);
   if (sig !== sysSig) {
     sysSig = sig;
     $('#sy-tabs').innerHTML = SYS_WORLDS().map((w) => {
@@ -1634,7 +1881,7 @@ function worldCard(w) {
       ${w === 'planet' ? `<div class="wc-k">Production</div><div class="wc-big" data-live="wr:planet"></div>` : ''}
       <div class="wc-k">Installations</div><div class="wc-bs">${bs.map((b) => `<span style="--c:${b.color}"><i>${b.icon}</i>${b.name} <em>${state.owned[b.id]}</em></span>`).join('') || '<em>aucune</em>'}</div>
       ${w === 'planet' && yardOpen() ? `<div class="wc-k">Chantier stellaire</div><div>Niveau ${yardLv('planet')} / ${YARD_MAX}</div>` : ''}
-      <div class="wc-a"><button class="yb" data-page="inst">Industrie</button>${yardOpen() ? '<button class="yb" data-page="yard">Chantier</button>' : ''}<button class="yb go" data-go3d="${w}">Voir en 3D</button></div></div>`;
+      <div class="wc-a"><button class="yb" data-page="inst">Modules</button>${yardOpen() ? '<button class="yb" data-page="yard">Chantier</button>' : ''}<button class="yb go" data-go3d="${w}">Voir en 3D</button></div></div>`;
   }
   const p = PL[w], ex = state.explored.includes(w), T0 = PTYPES[p.type], wd = state.worlds[w];
   const head = `<div class="wc-h"><b>${p.name}</b><span>${ex ? T0.name : 'Monde inexploré'} · ${String(p.au).replace('.', ',')} UA · ${p.temp > 0 ? '+' : ''}${p.temp} °C · ${String(p.g).replace('.', ',')} g</span></div>`;
@@ -1644,7 +1891,7 @@ function worldCard(w) {
       <div class="wc-k">Comment jouer</div>
       <p>• Chaque clic sur une case coûte <b>un balayage</b>.<br>• Une case vide montre la <b>valeur des gisements</b> qui la touchent (cases voisines, diagonales comprises) et ses <b class="red">dangers voisins</b> en points rouges.<br>• Un gisement ◆ vaut 1 à 3 ; le <b>site remarquable</b> ✦ vaut 4 et donne une propriété unique au monde.<br>• Toucher un danger ⚠ coûte ${HAZ_COST} balayages de plus.</p>
       <div class="wc-k">Ce que ça décide</div>
-      <p>La <b>richesse</b> du monde va de ×0,6 à ×1,5 : elle multiplie toute la production de la future colonie. Trouver environ 60 % de la valeur cachée donne la note maximale.</p></div>`;
+      <p>La <b>richesse</b> du monde va de ×0,6 à ×1,5 : elle multiplie toute la production de la future colonie. Trouver environ 60 % de la valeur cachée donne la note maximale.</p>${autoBlock('autosurvey')}</div>`;
     return `<div class="wc">${head}<p>On ne sait presque rien de ce monde. ${fl ? 'Une sonde est en route.' : 'Envoyez une sonde d\'exploration depuis le chantier stellaire.'}</p>
       ${fl ? `<div class="wc-k">Sonde</div><div data-live="fl:${w}"></div>` : ''}${!state.survey[w] && !fl ? '<div class="wc-a"><button class="yb go" data-page="yard">Chantier stellaire</button></div>' : ''}</div>`;
   }
@@ -1769,7 +2016,7 @@ function renderYard() {
   const w = $('#yard');
   if (w.hidden) return;
   const y = state.yard, built = Object.values(y.lv).some((v) => v > 0);
-  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, exploPick, minesOwned(state), y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
+  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, exploPick, minesOwned(state), state.crews, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
   if (sig !== yardSig) {
     yardSig = sig;
     const sites = yardSites().map((loc) => {
@@ -1797,12 +2044,12 @@ function renderYard() {
     const launchD = (y.hangar.dyson || 0) > 0 ? `<div class="yl"><span>${y.hangar.dyson} sonde${y.hangar.dyson > 1 ? 's' : ''} de l'essaim prête${y.hangar.dyson > 1 ? 's' : ''}</span><button class="yb go" data-launch="dyson">Lancer vers l'étoile</button>${y.hangar.dyson > 1 ? '<button class="yb" data-launch="dyson-all">Tout lancer</button>' : ''}</div>` : '';
     const launchM = (y.hangar.mine || 0) > 0 ? `<div class="yl"><span>${y.hangar.mine} sonde${y.hangar.mine > 1 ? 's' : ''} de minage prête${y.hangar.mine > 1 ? 's' : ''}</span><button class="yb go" data-page="belt">Choisir un gisement (page Ceinture)</button></div>` : '';
     $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Recherchez « Navigation interplanétaire » pour ouvrir le chantier stellaire.</div>' : `
-      <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div><p class="yd-p">Un chantier par monde ; leurs niveaux s'additionnent pour la vitesse de la chaîne.</p>${sites}
+      <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div>${autoBlock('autobuild')}<p class="yd-p">Un chantier par monde ; leurs niveaux s'additionnent pour la vitesse de la chaîne.</p>${sites}
         <div class="yk">Commandes <em>${y.queue.length}/${YARD_QMAX}</em></div>${built ? '' : '<p class="yd-p red">Bâtissez d\'abord un chantier.</p>'}${plans}</div>
       <div class="yc"><div class="yk">Chaîne d'assemblage</div><p class="yd-p">Quatre postes travaillent en même temps. Cliquez <b>Poser</b> quand le curseur est dans la <b>zone verte</b> : l'étape se termine d'un coup. À côté, le poste perd ${STAGE_MISS} s.</p>
         <div class="lns">${line}</div><div class="yk">En attente</div>${q}</div>
       <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${launchM}${!launchE && !launchD && !launchM ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
-        ${autoLine('autolaunch', 'g-mission')}
+        ${autoBlock('autolaunch')}
         <div class="yk">En vol</div><div id="yd-fl"></div></div>`;
   }
   // Valeurs vivantes.
@@ -1841,8 +2088,8 @@ function onYardClick(e) {
 function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
-    if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Industrie › Dyson.`, 4);
-    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Industrie › Dyson, ${REPAIR_METAL} métal).`}`, 5);
+    if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Modules › Dyson.`, 4);
+    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Modules › Dyson, ${REPAIR_METAL} métal).`}`, 5);
     if (ev.type === 'built' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
       Sfx.unlock(true); toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9);
@@ -1913,7 +2160,7 @@ function renderBelt() {
   if (!dr.some((p) => p.id === beltProbe)) beltProbe = dr.length ? dr[0].id : null;
   for (const id of [...contSel]) if (!b.cont.some((c) => c.id === id)) contSel.delete(id);
   const sig = JSON.stringify([b.deps.map((d) => [d.id, d.ore]), b.probes.map((p) => [p.id, p.phase]), b.cont.map((c) => c.id), [...contSel], b.ref.map((r) => [r.ore, r.q.length, !!r.cur, r.keep]),
-    state.yard.hangar.mine, beltDep, beltProbe, state.techs.length]);
+    state.yard.hangar.mine, beltDep, beltProbe, state.techs.length, state.crews]);
   if (sig !== beltSig) {
     beltSig = sig;
     const deps = b.deps.map((d) => `<button class="bd${d.id === beltDep ? ' on' : ''}" data-dep="${d.id}" style="--c:${ORE[d.ore].c}"><i>${ORE[d.ore].icon}</i><div><b>${d.name}</b><span>${ORE[d.ore].name}</span></div>
@@ -1945,9 +2192,9 @@ function renderBelt() {
       <div class="yc"><div class="yk">Gisements</div><div class="bds">${deps}</div>${fleet}<div class="yk">En vol</div><div id="bt-fl"></div></div>
       <div class="yc"><div class="yk">Forage</div>${drill}
         <div class="yk">Aire de conteneurs <em>${b.cont.length}/${YARD_SLOTS}</em></div><div class="cts">${slots}</div>
-        <p class="yd-p">Glissez un conteneur vers une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.${autoOn('autocrane') ? ' La grue automatique s\'en charge.' : ''}</p></div>
+        <p class="yd-p">Glissez un conteneur vers une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.${autoOn('autocrane') ? ' La grue automatique s\'en charge.' : ''}</p>${autoBlock('autodrill')}${autoBlock('autocrane')}</div>
       <div class="yc"><div class="yk">Raffinerie</div><div class="ores" id="bt-ores"></div>${ins}
-        <p class="yd-p">Le minerai utile et la roche n'ont pas la même densité : placez la coupure entre les deux bosses et gardez le bon côté. Le reste part en scories.</p></div>`;
+        <p class="yd-p">Le minerai utile et la roche n'ont pas la même densité : placez la coupure entre les deux bosses et gardez le bon côté. Le reste part en scories.</p>${autoBlock('autosep')}</div>`;
   }
   drawBelt();
 }
@@ -2057,63 +2304,6 @@ function dropInto(i, ids) {
   for (const c of cs) contSel.delete(c.id);
   if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3);
   Sfx.buy(1); save();
-}
-
-// ---------- Automatisation : équipes et règles ----------
-let autoSig = '';
-const TECH_OF = (eff) => ALL_TECHS.find((t) => t.effect === eff);
-function renderAuto() {
-  const open = state.phase >= 1 || TASKS.some((t) => hasEffect(t.eff)) || state.techs.length >= 8;
-  $('#auto-btn').hidden = !open;
-  if (!open) return;
-  const free = crewFree(state, hasEffect);
-  $('#auto-n').textContent = free > 0 && TASKS.some((t) => hasEffect(t.eff) && !state.crews.includes(t.eff)) ? String(free) : '';
-  const w = $('#autop');
-  if (w.hidden) return;
-  const sig = JSON.stringify([state.crews, state.rules.map((r) => [r.c, r.a, r.on]), state.techs.length, state.colonies.length]);
-  if (sig === autoSig) { for (const el of w.querySelectorAll('[data-rn]')) { const r = state.rules[+el.dataset.rn]; if (r) el.textContent = r.n ? `${r.n}×` : ''; } return; }
-  autoSig = sig;
-  const tot = crewTotal(state, hasEffect);
-  const pips = Array.from({ length: tot }, (_, i) => `<i class="${i < state.crews.length ? 'on' : ''}"></i>`).join('');
-  const rows = TASKS.map((t) => {
-    const tech = TECH_OF(t.eff), has = hasEffect(t.eff), on = state.crews.includes(t.eff);
-    return `<div class="at${on ? ' on' : ''}${has ? '' : ' lock'}"><i>${t.icon}</i><div><b>${t.name}</b><span>${t.where}</span></div>
-      ${has ? `<button class="yb${on ? ' go' : ''}" data-crew-t="${t.eff}">${on ? '⚇ Équipe affectée' : free > 0 ? 'Affecter une équipe' : 'Aucune équipe libre'}</button>`
-        : `<button class="at-t" data-tech="${tech ? tech.id : ''}">Recherche : ${tech ? tech.name : '?'} ›</button>`}</div>`;
-  }).join('');
-  const opt = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join('');
-  const slots = ruleSlots(state, hasEffect);
-  const rules = state.rules.map((r, i) => `<div class="rul${r.on ? '' : ' off'}"><em>SI</em><select data-rc="${i}">${opt(CONDS, r.c)}</select><em>ALORS</em><select data-ra="${i}">${opt(ACTS, r.a)}</select>
-    <span class="ru-n" data-rn="${i}">${r.n ? `${r.n}×` : ''}</span><button class="ru-b" data-ron="${i}" title="Activer ou suspendre">${r.on ? '❚❚' : '▶'}</button><button class="ru-b" data-rdel="${i}" title="Supprimer">✕</button></div>`).join('');
-  $('#au-body').innerHTML = `
-    <div class="yc"><div class="yk">Équipes <em>${state.crews.length} / ${tot} affectées</em></div><div class="au-pips">${pips}</div>
-      <p class="yd-p">Deux équipes au départ, une de plus par colonie, trois avec « Équipes de maintenance ». Moins d'équipes que de tâches : choisissez ce qui doit tourner seul.</p>
-      <div class="ats">${rows}</div></div>
-    <div class="yc"><div class="yk">Règles <em>${state.rules.length} / ${slots}</em></div>
-      <p class="yd-p">Vérifiées toutes les deux secondes, de haut en bas. Elles ne demandent pas d'équipe. Exemple : <b>si</b> électrons &lt; 100 <b>alors</b> priorité aux électrons.</p>
-      <div class="rus">${rules || '<div class="yq none">Aucune règle.</div>'}</div>
-      ${state.rules.length < slots ? '<button class="yb go" data-radd>Ajouter une règle</button>' : `<p class="yd-p">${hasEffect('rules') ? 'Toutes les règles sont utilisées.' : 'Plus de règles avec la recherche « Logique de mission ».'}</p>`}</div>`;
-}
-function initAuto() {
-  const w = $('#autop');
-  w.addEventListener('click', (e) => {
-    const g = (sel) => e.target.closest(sel); let b;
-    if ((b = g('[data-crew-t]'))) { if (!toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'une autre tâche.', 3); return; } Sfx.tick(); }
-    else if ((b = g('[data-radd]'))) { if (!addRule(state, hasEffect)) return; Sfx.tick(); }
-    else if ((b = g('[data-ron]'))) { const r = state.rules[+b.dataset.ron]; r.on = !r.on; Sfx.tick(); }
-    else if ((b = g('[data-rdel]'))) { state.rules.splice(+b.dataset.rdel, 1); Sfx.tick(); }
-    else if ((b = g('[data-tech]')) && b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
-    else return;
-    autoSig = ''; instSig = ''; yardSig = ''; beltSig = ''; save(); renderAuto();
-  });
-  w.addEventListener('change', (e) => {
-    const t = e.target;
-    if (t.dataset.rc != null) state.rules[+t.dataset.rc].c = t.value;
-    else if (t.dataset.ra != null) state.rules[+t.dataset.ra].a = t.value;
-    else return;
-    state.rules.forEach((r) => { r.n = r.n || 0; });
-    autoSig = ''; save(); renderAuto();
-  });
 }
 
 // ---------- Hauts faits ----------

@@ -1,5 +1,5 @@
 // État de la partie, économie et sauvegarde.
-import { sanitizeAuto, runRules } from './automation.js';
+import { sanitizeAuto } from './automation.js';
 import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL, bestCell as bestCellD, place as placeD, repair as repairD } from './dyson.js';
 import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
@@ -24,7 +24,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
-    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], rules: [], ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
+    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -306,41 +306,13 @@ export const autoOn = (eff) => hasEffect(eff) && state.crews.includes(eff);
 export const AUTO = () => ({ focus: autoOn('autofocus'), recipe: autoOn('autorecipe'), coil: autoOn('autocoil'), aim: autoOn('autoaim'),
   sync: autoOn('autosync'), build: autoOn('autobuild'), launch: autoOn('autolaunch'),
   dplace: simAll || autoOn('autodyson'), drepair: simAll || autoOn('autorepair'),
-  drill: simAll || autoOn('autodrill'), crane: simAll || autoOn('autocrane'), sep: simAll || autoOn('autosep'), prospect: false });
+  drill: simAll || autoOn('autodrill'), crane: simAll || autoOn('autocrane'), sep: simAll || autoOn('autosep'), prospect: false,
+  plusB: hasEffect('autoplus_b'), plusY: hasEffect('autoplus_y'), plusC: hasEffect('autoplus_c'), plusD: hasEffect('autoplus_d') });
 // Le simulateur d'équilibrage joue la ceinture comme un joueur moyen.
 let simAll = false;
 export const setSimAll = (v) => { simAll = v; };
 // Sonde dont le bouton « Forer » est maintenu (posé par l'interface).
 export const drillHold = { id: null };
-let ruleAcc = 0;
-// Règles « si … alors … » : ce que chaque condition regarde, ce que chaque action fait.
-const RULE_CTX = {
-  test(c) {
-    const [k, v] = c.split(':');
-    if (k === 'plow') return state.part[v] < 100;
-    if (k === 'pfull') return state.part[v] >= (state.pcap || 1000) - 1;
-    if (k === 'olow') return state.ore[v] < (v === 'rare' ? 10 : 20);
-    if (k === 'hang') return (state.yard.hangar[v] || 0) > 0;
-    if (k === 'yardidle') return yardOpen() && !state.yard.queue.length && state.yard.line.every((x) => !x);
-    if (k === 'contfull') return state.belt.cont.length >= 12;
-    if (k === 'drillwait') return state.belt.probes.some((p) => p.phase === 'drill');
-    if (k === 'dypend') return state.dyson.pend > 0;
-    if (k === 'dydmg') return state.dyson.cells.includes(2);
-    return false;
-  },
-  act(a) {
-    const [k, v] = a.split(':');
-    if (k === 'focus') { if (state.vfocus === v) return false; state.vfocus = v; return true; }
-    if (k === 'build') return buildProbe(v);
-    if (k === 'launchmine') return beltOpen() && state.yard.hangar.mine > 0 && launchMine(state, bestDeposit(state).id);
-    if (k === 'launchdyson') { let n = 0; while (state.yard.hangar.dyson > 0 && launchProbe('dyson', 'sun')) n++; return n > 0; }
-    if (k === 'recall') { let n = 0; for (const p of state.belt.probes) if (p.phase === 'drill' && p.bay > 0) { p.phase = 'back'; p.left = p.dur = 75; n++; } return n > 0; }
-    if (k === 'place') { const i = bestCellD(state.dyson, 0); return i >= 0 && placeD(state, i); }
-    if (k === 'repair') { let n = 0; state.dyson.cells.forEach((c, i) => { if (c === 2 && repairD(state, i)) n++; }); return n > 0; }
-    if (k === 'base') { if (state.recipe[v] === 'cu' || state.recipe[v] === 'pp') return false; state.recipe[v] = v === 'accel' ? 'cu' : 'pp'; return true; }
-    return false;
-  },
-};
 export const events = []; // sondes arrivées, etc. (lues par l'interface)
 export function tick(dt) {
   state.playTime = (state.playTime || 0) + dt;
@@ -356,9 +328,8 @@ export function tick(dt) {
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
   if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
-  const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair });
-  ruleAcc += dt;
-  if (ruleAcc >= 2) { ruleAcc = 0; if (state.rules.length && runRules(state, RULE_CTX)) invalidate(); }
+  const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair, plus: auto.plusD });
+
   if (dy.changed) invalidate();
   if (dy.hit != null) events.push({ type: 'flare', cell: dy.hit });
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
@@ -409,7 +380,7 @@ export function launchProbe(k, to, q = { score: 0.6, assist: null }) {
 function arrive(f) {
   if (f.k === 'explo') {
     if (state.explored.includes(f.to) || state.survey[f.to]) return;
-    if (autoOn('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type));
+    if (autoOn('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type, hasEffect('autoplus_s')));
     else state.survey[f.to] = newSurvey(f.to, PL[f.to].type, hasEffect('surveyplus'));
   }
   else if (f.k === 'dyson') { state.dyson.pend++; events.push({ type: 'dysonwait' }); }
@@ -421,12 +392,12 @@ function runYardAuto(auto) {
   const y = state.yard;
   if (auto.build && y.autoBuild && y.queue.length < 2) {
     const c = probeCostOf(y.autoBuild);
-    if (c.am <= state.am * AUTO_SHARE && canPay(state, { am: 0, parts: c.parts })) buildProbe(y.autoBuild);
+    if (c.am <= state.am * (auto.plusY ? 0.2 : AUTO_SHARE) && canPay(state, { am: 0, parts: c.parts })) buildProbe(y.autoBuild);
   }
   if (auto.launch || auto.prospect) while (y.hangar.mine > 0 && beltOpen()) launchMine(state, bestDeposit(state).id);
   if (auto.launch) {
     while (y.hangar.dyson > 0) launchProbe('dyson', 'sun');
-    while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id);
+    while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id, { score: auto.plusY ? 0.9 : 0.6, assist: null });
   }
 }
 
