@@ -1791,3 +1791,27 @@ body.tree-open #pins { display: none; }
 .pin.tool .psl input::-moz-range-thumb { width: 14px; height: 32px; }
 .pin.tool .psl input::-webkit-slider-thumb { width: 14px; height: 32px; }
 .md-s .md-g { margin-top: auto; }
+/* v0.39 : page Modules en cockpit, sur toute la largeur */
+#inst .pg-in { width: calc(100% - 120px); margin-left: 96px; margin-right: 24px; padding-top: 18px; }
+.md-b.ck { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 150px);
+  grid-template-areas: "l tool r" "c1 c1 c2"; }
+.ck-l { grid-area: l; } .ck-r { grid-area: r; } .ck-tool { grid-area: tool; } .ck-c1 { grid-area: c1; } .ck-c2 { grid-area: c2; }
+.ck-l, .ck-r { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+.cp { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px;
+  background: linear-gradient(180deg, rgba(12, 15, 30, .95), rgba(7, 8, 18, .95)); box-shadow: inset 0 0 0 1px rgba(140, 170, 220, .1); }
+.cp-h { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 -12px; padding: 0 14px; flex: none; font-size: 11.5px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #eef1ff;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 12%, transparent), transparent 70%); }
+.cp-h i { font-style: normal; color: var(--c); letter-spacing: 0; } .cp-h em { margin-left: auto; font-style: normal; letter-spacing: .04em; text-transform: none; color: #6d7695; font-weight: 600; font-size: 11.5px; }
+.cp.ck-tool { box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px rgba(140, 170, 220, .1); }
+.md .ck-tool.pin.tool { width: auto; padding: 0 12px 12px; }
+.ck-tool .md-a { flex: 1; min-height: 0; }
+.ck-log { flex: 1; }
+.mlog { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: #9aa4c4; overflow: hidden; }
+.mlog div { display: flex; gap: 8px; } .mlog em { font-style: normal; color: #6d7695; min-width: 54px; } .mlog b { font-weight: 600; color: #dfe6ff; } .mlog b.ok { color: #7fffd4; } .mlog b.red { color: #ff7a7a; } .mlog .none { color: #6d7695; }
+.ck-k span { min-width: 96px; }
+canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 30px; }
+.ck-l .ic-st, .ck-l .ic-rs { font-size: 12.5px; }
+.ck-l .ab { flex: none; }
+.ck-l .cp { flex: 0 1 auto; overflow: hidden; } .ck-l .cp:last-child { flex: 1 1 auto; }
+.ck-l .ab-h b { display: none; } .ck-l .ab-h em { margin-left: 0; color: #dfe6ff; }
+.ck-l .md-help { font-size: 13px; }
