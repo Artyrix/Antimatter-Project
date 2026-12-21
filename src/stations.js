@@ -11,7 +11,7 @@ const M = {
   dark: new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.5, roughness: 0.6 }),
   panel: new THREE.MeshStandardMaterial({ color: 0x14213d, metalness: 0.4, roughness: 0.3 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1.0, roughness: 0.35 }),
-  lens: new THREE.MeshStandardMaterial({ color: 0x223322, emissive: 0x3cff6a, emissiveIntensity: 0.6, metalness: 0.2, roughness: 0.2 }),
+  lens: new THREE.MeshStandardMaterial({ color: 0x223322, emissive: 0x6fe8ff, emissiveIntensity: 0.6, metalness: 0.2, roughness: 0.2 }),
   nav: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.3, 0.2) }),
 };
 
@@ -110,8 +110,8 @@ export class Installations {
       model.scale.setScalar(STATION_SCALE);
       model.visible = false;
       parent.add(model);
-      const beam = this.makeBeam(0.0011, new THREE.Color(0.5, 3.0, 0.8));
-      const halo = this.makeBeam(0.004, new THREE.Color(0.05, 0.35, 0.1));
+      const beam = this.makeBeam(0.0011, new THREE.Color(0.6, 2.4, 3.2));
+      const halo = this.makeBeam(0.004, new THREE.Color(0.06, 0.28, 0.4));
       const flash = this.makeFlash();
       this.lasers.push({ model, beam, halo, flash, o: orbit(1.09, 1.2, 0.9), next: rand(0.5, 4), fireUntil: 0 });
     }
@@ -136,7 +136,7 @@ export class Installations {
     }
     // Tirs déclenchés par les clics.
     for (let i = 0; i < 6; i++) {
-      this.strikes.push({ beam: this.makeBeam(0.0013, new THREE.Color(0.5, 3.0, 0.8)), halo: this.makeBeam(0.005, new THREE.Color(0.05, 0.35, 0.1)), flash: this.makeFlash(), until: 0 });
+      this.strikes.push({ beam: this.makeBeam(0.0013, new THREE.Color(0.6, 2.4, 3.2)), halo: this.makeBeam(0.005, new THREE.Color(0.06, 0.28, 0.4)), flash: this.makeFlash(), until: 0 });
     }
     this.si = 0;
   }
@@ -151,7 +151,7 @@ export class Installations {
     return m;
   }
   makeFlash() {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1.5, 3.0, 1.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color(1.6, 2.6, 3.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     s.visible = false;
     this.parent.add(s);
     return s;

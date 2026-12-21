@@ -13,27 +13,29 @@ import { Installations } from './stations.js';
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
-const SUN_R = 6;
-const AU = 34; // rayon de l'orbite de Berceau = 1 UA
+// Échelle : rayon de Berceau = 1. Pas réaliste (1 UA vaudrait 23 000), mais les corps restent
+// petits et loin les uns des autres ; les repères de carte les rendent lisibles de loin.
+const SUN_R = 18;
+const AU = 420; // rayon de l'orbite de Berceau = 1 UA
 
 // Corps du système. Distances et tailles compressées pour que tout reste lisible.
 const DEFS = [
-  { id: 'hephaistos', name: 'Héphaïstos', type: 1, r: 0.5, orbit: 15, period: 260, a0: 1.2, seed: 3.1,
+  { id: 'hephaistos', name: 'Héphaïstos', type: 1, r: 0.4, orbit: 0.39 * AU, period: 260, a0: 1.2, seed: 3.1,
     c: ['#3d3631', '#8a7a6c', '#000000', '#000000'] },
-  { id: 'cendre', name: 'Cendre', type: 2, r: 0.95, orbit: 23, period: 480, a0: 4.0, seed: 7.7,
+  { id: 'cendre', name: 'Cendre', type: 2, r: 0.95, orbit: 0.72 * AU, period: 480, a0: 4.0, seed: 7.7,
     c: ['#b39a6e', '#d9c9a3', '#a08660', '#d9c9a3'], rim: '#ffe2b0' },
   { id: 'berceau', name: 'Berceau', home: true, r: 1, orbit: AU, period: 1500, a0: 0.6, seed: 12.3, tilt: 0.38 },
-  { id: 'ferrum', name: 'Ferrum', type: 1, r: 0.65, orbit: 47, period: 2000, a0: 2.6, seed: 21.9,
+  { id: 'ferrum', name: 'Ferrum', type: 1, r: 0.53, orbit: 1.52 * AU, period: 2000, a0: 2.6, seed: 21.9,
     c: ['#5a2b1f', '#a4664a', '#000000', '#000000'], rim: '#e0a080' },
-  { id: 'colosse', name: 'Colosse', type: 2, r: 4.2, orbit: 78, period: 4200, a0: 5.3, seed: 5.2, ring: true,
+  { id: 'colosse', name: 'Colosse', type: 2, r: 7, orbit: 2.9 * AU, period: 4200, a0: 5.3, seed: 5.2, ring: true,
     c: ['#9c7a58', '#dccbb0', '#7a5a40', '#b06048'], tilt: 0.25 },
-  { id: 'glacis', name: 'Glacis', type: 2, r: 2.7, orbit: 112, period: 7000, a0: 3.3, seed: 9.4,
+  { id: 'glacis', name: 'Glacis', type: 2, r: 3.8, orbit: 4.3 * AU, period: 7000, a0: 3.3, seed: 9.4,
     c: ['#5b86a8', '#a9cde0', '#4a7090', '#c8e4f0'], rim: '#a8d8ff' },
 ];
 
 const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 12 },
-  system: { dist: 230, min: 20, max: 420 },
+  system: { dist: 2600, min: 120, max: 5200 },
 };
 
 let renderer, scene, camera, controls, composer, el, labelLayer;
@@ -190,7 +192,7 @@ function buildSun() {
   }));
   sunGlow.scale.setScalar(SUN_R * 6);
   scene.add(sunGlow);
-  sunHit = new THREE.Mesh(new THREE.SphereGeometry(SUN_R * 1.9, 16, 12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  sunHit = new THREE.Mesh(new THREE.SphereGeometry(SUN_R * 3, 16, 12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   scene.add(sunHit);
   sunLight = new THREE.DirectionalLight(0xfff4e8, 3.2);
   scene.add(sunLight, sunLight.target);
@@ -200,8 +202,8 @@ function buildSun() {
 function buildOrbits() {
   for (const def of DEFS) {
     const pts = [];
-    for (let i = 0; i < 360; i++) {
-      const a = (i / 360) * TAU;
+    for (let i = 0; i < 720; i++) {
+      const a = (i / 720) * TAU;
       pts.push(new THREE.Vector3(Math.cos(a) * def.orbit, 0, Math.sin(a) * def.orbit));
     }
     const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({
@@ -211,7 +213,7 @@ function buildOrbits() {
     orbitLines.push(line);
     scene.add(line);
   }
-  grid = new THREE.PolarGridHelper(130, 16, 7, 128, 0x24232c, 0x1a1920);
+  grid = new THREE.PolarGridHelper(1900, 16, 9, 128, 0x24232c, 0x1a1920);
   grid.material.transparent = true;
   grid.material.opacity = 0;
   grid.material.depthWrite = false;
@@ -221,13 +223,13 @@ function buildOrbits() {
 function buildFx() {
   inst = new Installations(home.group, GLOW);
   inst.attachSync(home.tilt);
-  dyson = pointsCloud(5000, 0.22, new THREE.Color(1.6, 1.3, 0.9));
+  dyson = pointsCloud(5000, 2.2, new THREE.Color(1.6, 1.3, 0.9));
   {
     const a = dyson.geometry.attributes.position.array;
     for (let i = 0; i < 5000; i++) { randomDir(tmp).multiplyScalar(rand(SUN_R * 1.5, SUN_R * 1.9)); a.set([tmp.x, tmp.y, tmp.z], i * 3); }
   }
   scene.add(dyson);
-  harvest = pointsCloud(500, 0.14, new THREE.Color(1.4, 1.1, 0.8));
+  harvest = pointsCloud(500, 0.3, new THREE.Color(1.4, 1.1, 0.8));
   {
     const a = harvest.geometry.attributes.position.array, r0 = bodies.colosse.def.r;
     for (let i = 0; i < 500; i++) {
@@ -274,7 +276,7 @@ export function init(container, { onClick }) {
   home.group.add(pivot);
   moon = makeBody({ id: 'lune', type: 1, r: 0.27, orbit: 0, seed: 31.7, c: ['#3e3d40', '#9a978f', '#000000', '#000000'] });
   scene.remove(moon.group);
-  moon.group.position.set(3.4, 0, 0);
+  moon.group.position.set(30, 0, 0);
   pivot.add(moon.group);
   moon.pivot = pivot;
   buildOrbits();
@@ -420,7 +422,7 @@ export function update(dt, vis) {
   sky.position.copy(camera.position);
 
   // Fondu des éléments de carte selon la distance.
-  viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(8)) / (Math.log(70) - Math.log(8)), 0, 1);
+  viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(40)) / (Math.log(700) - Math.log(40)), 0, 1);
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
   grid.material.opacity = 0.3 * viewBlend;
 

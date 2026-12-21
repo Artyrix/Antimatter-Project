@@ -79,11 +79,11 @@ function renderList() {
     listSig = sig;
     $('#blist').innerHTML = vis.map(({ b, known }) => known
       ? `<div class="bld" data-id="${b.id}" style="--c:${b.color}">
-           <div class="ico">${b.code}</div>
+           <div class="ico">${b.icon}</div>
            <div class="info"><div class="name">${b.name}</div><div class="cost"><span></span></div></div>
            <div class="count"></div>
          </div>`
-      : `<div class="bld unknown"><div class="ico">···</div><div class="info"><div class="name">???</div>
+      : `<div class="bld unknown"><div class="ico">?</div><div class="info"><div class="name">???</div>
            <div class="cost"><span>${mass(b.cost)}</span></div></div><div class="count"></div></div>`).join('');
   }
   for (const row of document.querySelectorAll('#blist .bld[data-id]')) {
@@ -109,7 +109,7 @@ function renderUpgrades() {
 
 function renderTabs() {
   const html = PHASES.map((p, i) => `<button data-t="${i}" class="${i === tab ? 'on' : ''}" ${i > state.phase ? 'disabled' : ''}>
-    ${p.name}</button>`).join('');
+    ${i > state.phase ? '🔒 ' : ''}${p.name}</button>`).join('');
   if ($('#tabs').dataset.sig !== html) { $('#tabs').innerHTML = html; $('#tabs').dataset.sig = html; }
 }
 
