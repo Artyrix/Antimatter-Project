@@ -35,7 +35,7 @@ const DEFS = [
 ];
 
 const VIEWS = {
-  planet: { dist: 4.9, min: 1.12, max: 12 },
+  planet: { dist: 4.9, min: 1.12, max: 100 },
   system: { dist: 2600, min: 120, max: 5200 },
 };
 
@@ -44,7 +44,7 @@ const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
 let dyson, harvest, grid, geo, curtains;
 const orbitLines = [];
-let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0;
+let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
@@ -265,7 +265,7 @@ export function init(container, { onClick }) {
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
   controls.rotateSpeed = 0.5;
-  controls.zoomSpeed = 0.7;
+  controls.zoomSpeed = 1.6;
 
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -283,6 +283,16 @@ export function init(container, { onClick }) {
   moon.group.position.set(30, 0, 0);
   pivot.add(moon.group);
   moon.pivot = pivot;
+  // Orbite de la Lune et son étiquette, visibles quand on recule depuis la planète.
+  const mpts = [];
+  for (let i = 0; i < 360; i++) { const a = (i / 360) * TAU; mpts.push(new THREE.Vector3(Math.cos(a) * 30, 0, Math.sin(a) * 30)); }
+  moonOrbit = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(mpts), new THREE.LineBasicMaterial({
+    color: '#4f8c99', transparent: true, opacity: 0, depthWrite: false }));
+  home.group.add(moonOrbit);
+  moon.label = document.createElement('div');
+  moon.label.className = 'label';
+  moon.label.innerHTML = 'Lune<span>191 000 km</span>';
+  labelLayer.appendChild(moon.label);
   buildOrbits();
   buildFx();
   placeBodies();
@@ -427,7 +437,10 @@ export function update(dt, vis, extra = {}) {
   sky.position.copy(camera.position);
 
   // Fondu des éléments de carte selon la distance.
-  viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(40)) / (Math.log(700) - Math.log(40)), 0, 1);
+  viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(110)) / (Math.log(700) - Math.log(110)), 0, 1);
+  // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
+  const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
+  moonOrbit.material.opacity = 0.55 * localBlend;
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
   grid.material.opacity = 0.3 * viewBlend;
 
@@ -470,6 +483,10 @@ export function update(dt, vis, extra = {}) {
     b.label.style.opacity = show ? viewBlend : 0;
     if (show) b.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
   }
+  moon.group.getWorldPosition(tmp).project(camera);
+  const mshow = localBlend > 0.05 && tmp.z < 1;
+  moon.label.style.opacity = mshow ? localBlend : 0;
+  if (mshow) moon.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
 
   composer.render(dt);
 }
