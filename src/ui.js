@@ -1,11 +1,12 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
-import { BUILDINGS, PHASES, VERSION } from './data.js';
+import { BUILDINGS, PHASES, VERSION, TECHS } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade, tierOf,
-  phaseInfo, expand, addBuff, reset, save, DEV,
+  phaseInfo, expand, addBuff, reset, save, DEV, T, techStatus, research, hasEffect,
 } from './game.js';
 import { duration, fmt, am, pr, unitOf } from './format.js';
 import * as Sfx from './audio.js';
+import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, tab = 0, listSig = '', upSig = null;
@@ -18,8 +19,16 @@ export function init(callbacks) {
   const pr = Sfx.getPrefs();
   $('#vol').value = Math.round(pr.vol * 100);
   $('#mute').classList.toggle('off', pr.muted);
-  $('#vol').addEventListener('input', (e) => { Sfx.setVolume(e.target.value / 100); Sfx.setMuted(false); $('#mute').classList.remove('off'); });
-  $('#mute').addEventListener('click', () => { const m = !$('#mute').classList.contains('off'); Sfx.setMuted(m); $('#mute').classList.toggle('off', m); });
+  $('#vol').addEventListener('input', (e) => {
+    const v = e.target.value / 100;
+    Sfx.setVolume(v); Sfx.setMuted(false); Music.setVolume(v); Music.setMuted(false);
+    $('#mute').classList.remove('off');
+  });
+  $('#mute').addEventListener('click', () => {
+    const m = !$('#mute').classList.contains('off');
+    Sfx.setMuted(m); Music.setMuted(m);
+    $('#mute').classList.toggle('off', m);
+  });
 
   $('#qty').addEventListener('click', (e) => {
     const q = e.target.dataset.q;
@@ -38,6 +47,7 @@ export function init(callbacks) {
   });
   $('#blist').addEventListener('click', (e) => {
     const row = e.target.closest('.bld');
+    if (row && row.dataset.tree) { toggleTree(true); return; }
     if (row && !row.classList.contains('unknown') && buy(row.dataset.id, qty)) {
       Sfx.buy(BUILDINGS.findIndex((b) => b.id === row.dataset.id));
       refresh(true); showTip(row);
@@ -47,6 +57,23 @@ export function init(callbacks) {
     const t = e.target.closest('.up');
     if (t && buyUpgrade(t.dataset.id)) { Sfx.upgrade(); hideTip(); refresh(true); }
   });
+  // Arbre technologique.
+  $('#tree-btn').addEventListener('click', () => toggleTree());
+  $('#tr-close').addEventListener('click', () => toggleTree(false));
+  window.addEventListener('keydown', (e) => {
+    if (!$('#modal').hidden || e.target.tagName === 'INPUT') return;
+    if (e.key === 't' || e.key === 'T') toggleTree();
+    else if (e.key === 'Escape' && !$('#tree').hidden) toggleTree(false);
+  });
+  $('#tr-grid').addEventListener('click', (e) => {
+    const n = e.target.closest('.tn');
+    if (n && research(n.dataset.id)) { Sfx.upgrade(); treeSig = ''; refresh(true); }
+  });
+  $('#tr-grid').addEventListener('mouseover', (e) => {
+    const n = e.target.closest('.tn');
+    if (n) treeDetail(T[n.dataset.id]);
+  });
+  window.addEventListener('resize', () => { treeSig = ''; });
   $('#views').addEventListener('click', (e) => {
     const v = e.target.closest('button')?.dataset.v;
     if (v) cb.onView(v);
@@ -78,6 +105,7 @@ export function init(callbacks) {
 // Une méthode est révélée quand on approche de son prix (ou si c'est la première de sa phase).
 function revealed(b) {
   if (b.phase > state.phase) return false;
+  if (b.tech) return T[b.tech] && state.techs.includes(b.tech);
   const first = BUILDINGS.find((x) => x.phase === b.phase) === b;
   return first || state.owned[b.id] > 0 || state.total >= b.cost * 0.4;
 }
@@ -108,7 +136,10 @@ function renderList() {
            </div>
            <div class="count"></div>
          </div>`
-      : `<div class="bld unknown"><div class="hex"><span>?</span></div><div class="info"><div class="name">Méthode inconnue</div>
+      : b.tech
+        ? `<div class="bld unknown" data-tree="1"><div class="hex"><span>⟁</span></div><div class="info"><div class="name">Méthode inconnue</div>
+           <div class="sub">À rechercher : ${T[b.tech].name}</div><div class="cost">Arbre technologique · ${pr(T[b.tech].cost)}</div></div><div class="count"></div></div>`
+        : `<div class="bld unknown"><div class="hex"><span>?</span></div><div class="info"><div class="name">Méthode inconnue</div>
            <div class="sub">Recherche en cours</div><div class="cost">${am(b.cost)}</div></div><div class="count"></div></div>`).join('');
   }
   for (const row of document.querySelectorAll('#blist .bld[data-id]')) {
@@ -140,6 +171,68 @@ function renderTabs() {
   const html = PHASES.map((p, i) => `<button data-t="${i}" class="${i === tab ? 'on' : ''}" ${i > state.phase ? 'disabled' : ''}>
     <b>${p.num}</b>${i > state.phase ? 'Verrouillé' : p.name}</button>`).join('');
   if ($('#tabs').dataset.sig !== html) { $('#tabs').innerHTML = html; $('#tabs').dataset.sig = html; }
+}
+
+// ---------- Arbre technologique ----------
+
+let treeSig = '';
+function toggleTree(on) {
+  const t = $('#tree');
+  t.hidden = on === undefined ? !t.hidden : !on;
+  $('#tree-btn').classList.toggle('on', !t.hidden);
+  Sfx.tick();
+  hideTip();
+  treeSig = '';
+  if (!t.hidden) { renderTree(); treeDetail(null); }
+}
+
+const statusText = (t, st) => st === 'done' ? 'Recherchée'
+  : st === 'open' ? pr(t.cost)
+  : (t.phase || 0) > state.phase ? `Phase ${PHASES[t.phase].num} · ${pr(t.cost)}` : `Verrouillée · ${pr(t.cost)}`;
+
+function renderTree() {
+  // Indication sur le bouton : une technologie est recherchable.
+  const can = TECHS.filter((t) => techStatus(t) === 'open' && state.rp >= t.cost).length;
+  $('#tree-btn').classList.toggle('ready', can > 0);
+  $('#tree-hint').textContent = can ? `${can} disponible${can > 1 ? 's' : ''}` : '';
+  if ($('#tree').hidden) return;
+  $('#tr-rp').innerHTML = `⟁ ${fmt(state.rp)}<span class="per">PR · +${fmt(rpRate())}/s</span>`;
+  const g = $('#tr-grid');
+  const W = g.clientWidth, H = g.clientHeight;
+  const cols = Math.max(...TECHS.map((t) => t.col)) + 1, rows = 3;
+  const pos = (t) => [((t.col + 0.5) / cols) * W, ((t.row + 0.5) / rows) * H];
+  const sig = `${W}x${H}|${state.techs.join(',')}|${state.phase}`;
+  if (sig !== treeSig) {
+    treeSig = sig;
+    const links = [];
+    for (const t of TECHS) for (const r of t.req) {
+      const [x1, y1] = pos(T[r]), [x2, y2] = pos(t);
+      const st = techStatus(t);
+      const cls = st === 'done' ? 'done' : st === 'open' ? 'open' : '';
+      const mx = (x1 + x2) / 2;
+      links.push(`<path class="${cls}" d="M${x1 + 98},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 98},${y2}"/>`);
+    }
+    g.innerHTML = `<svg id="tr-links">${links.join('')}</svg>` + TECHS.map((t) => {
+      const [x, y] = pos(t);
+      const st = techStatus(t);
+      const un = t.unlock ? `Débloque : ${BUILDINGS.find((b) => b.id === t.unlock).name}` : 'Effet permanent';
+      return `<div class="tn ${st}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
+        <div class="hx">${t.icon}</div><div><div class="nm">${t.name}</div><div class="un">${un}</div><div class="st"></div></div></div>`;
+    }).join('');
+  }
+  for (const n of g.querySelectorAll('.tn')) {
+    const t = T[n.dataset.id], st = techStatus(t);
+    n.classList.toggle('poor', st === 'open' && state.rp < t.cost);
+    const txt = statusText(t, st);
+    const el = n.querySelector('.st');
+    if (el.textContent !== txt) el.textContent = txt;
+  }
+}
+
+function treeDetail(t) {
+  $('#tr-detail').innerHTML = t
+    ? `<b>${t.name}</b>${t.desc}${t.req.length ? ` <span style="color:var(--mute)">· Prérequis : ${t.req.map((r) => T[r].name).join(', ')}</span>` : ''}`
+    : 'Les technologies se paient en points de recherche (⟁ PR), produits par la base de recherche lunaire. Chacune débloque une méthode de production ou un effet permanent.';
 }
 
 // ---------- Infobulle ----------
@@ -218,6 +311,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 export function refresh() {
   renderHud();
+  renderTree();
   renderUpgrades();
   renderTabs();
   renderList();
@@ -326,7 +420,7 @@ export function captureChance() {
 export function asteroidReward(manual, x, y) {
   state.anomalies++;
   Sfx.capture();
-  const k = manual ? 1 : 0.5;
+  const k = manual ? (hasEffect('traj') ? 2 : 1) : 0.5;
   if (manual && Math.random() < 0.45 && rate() > 0) {
     addBuff('prod', 7, 45, 'Flux ×7');
     toast('<b>Astéroïde capturé</b><br>Noyau riche en antiprotons piégés : production ×7 pendant 45 s.');

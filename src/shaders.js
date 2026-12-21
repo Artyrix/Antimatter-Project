@@ -291,19 +291,56 @@ uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform vec3 uC4;
 uniform float uDev; uniform vec3 uLight;
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
 ${NOISE}
+vec3 hash33(vec3 p){ p=fract(p*vec3(0.1031,0.1030,0.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+// Cratères (bruit cellulaire) : cuvette, rebord surélevé, éjectas ; fresh = cratère jeune et clair.
+float crater(vec3 q, float keep, inout float fresh){
+  float aa=1.0-smoothstep(0.12,0.45,length(fwidth(q)));
+  if(aa<=0.0) return 0.0;
+  vec3 i=floor(q), f=fract(q); float h=0.0;
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) for(int z=-1;z<=1;z++){
+    vec3 g=vec3(x,y,z); vec3 o=hash33(i+g);
+    if(o.z>keep) continue;
+    float r=0.18+0.3*o.y;
+    float d=length(g+o-f)/r;
+    if(d>2.2) continue;
+    float bowl=d<1.0 ? (d*d-1.0) : 0.0;
+    float rim=exp(-pow((d-1.0)/0.18,2.0))*0.35;
+    float ej=0.12*exp(-max(d-1.0,0.0)*3.0)*smoothstep(0.95,1.2,d)*(1.0-smoothstep(1.8,2.2,d));
+    h+=(bowl+rim+ej)*r;
+    if(o.x>0.95) fresh=max(fresh,(1.0-smoothstep(0.8,2.2,d))*aa);
+  }
+  return h*aa;
+}
 void main(){
   vec3 p=normalize(vObj);
   vec3 N=normalize(vN); vec3 L=normalize(uSun-vW);
   float ndl=dot(N,L);
   vec3 albedo;
+  float bump=0.0;
   if(uType==1){
-    float h=fbm(p*2.4+uSeed,7);
-    float cr=smoothstep(0.6,0.75,snoise(p*11.0+uSeed)*0.5+0.5);
-    float mare=smoothstep(0.05,0.25,fbm(p*1.3+uSeed+4.0,4));
-    albedo=mix(uC1,uC2,clamp(h*0.6+0.55,0.0,1.0));
-    albedo=mix(albedo,uC1*0.7,mare*0.6);
-    albedo*=1.0-cr*0.25;
-  } else {
+    // Corps rocheux : mers sombres et lisses, hauts plateaux clairs criblés de cratères.
+    float mare=smoothstep(0.08,0.32,fbm(p*1.25+uSeed+4.0,5)+0.12*fbm(p*5.0+uSeed,3));
+    float hl=fbm(p*6.0+uSeed,6);
+    float fresh=0.0;
+    float h=crater(p*5.0+uSeed,0.35,fresh)*1.0
+           +crater(p*14.0+uSeed*1.7,0.3,fresh)*0.4*(1.0-mare*0.75)
+           +crater(p*38.0+uSeed*2.3,0.3,fresh)*0.15*(1.0-mare*0.85);
+    bump=h*0.01;
+    albedo=mix(uC2,uC1,mare*0.85);
+    albedo*=0.88+0.22*(hl*0.5+0.5);
+    albedo=mix(albedo,uC2*1.25,clamp(fresh,0.0,1.0)*0.5);
+  }
+  // Relief : perturbation de la normale par le gradient de la hauteur à l'écran.
+  if(uType==1){
+    vec3 dpx=dFdx(vW), dpy=dFdy(vW);
+    float dhx=dFdx(bump), dhy=dFdy(bump);
+    vec3 r1=cross(dpy,N), r2=cross(N,dpx);
+    float det=dot(dpx,r1);
+    vec3 grad=sign(det)*(dhx*r1+dhy*r2);
+    N=normalize(abs(det)*N-grad*2.5);
+    ndl=dot(N,L);
+  }
+  if(uType!=1){
     float turb=fbm(p*vec3(1.6,5.0,1.6)+uSeed,7)*0.7;
     float b=sin((p.y*7.0+turb)*3.14159)*0.5+0.5;
     albedo=mix(uC1,uC2,b);

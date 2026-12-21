@@ -18,7 +18,8 @@ puis à l'échelle du système solaire, de la galaxie, de l'amas… jusqu'à l'a
 - `src/aurora.js` : aurores en 3D (rideaux) et ovale auroral, d'où sortent les lignes du champ magnétique.
 - `src/lune.js` : installations lunaires (collisionneur, catapulte et cargos vers la planète).
 - `src/asteroid.js` : astéroïdes de passage (trajectoire intégrée : gravité planète + Lune), capteurs et faisceau tracteur.
-- `src/audio.js` : sons synthétisés (Web Audio).
+- `src/audio.js` : sons synthétisés (Web Audio), sans bourdonnement continu.
+- `src/music.js` : musique de fond (lecteur YouTube invisible, en boucle, suit le volume du jeu ; nécessite Internet).
 - `src/ui.js` : compteur, panneau de production, objectif de phase, pop-up de déblocage, anomalies.
 - `vendor/fonts` : police Rajdhani (licence OFL).
 

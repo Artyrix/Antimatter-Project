@@ -1,5 +1,5 @@
 // État de la partie, économie et sauvegarde.
-import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE } from './data.js';
+import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, TECHS } from './data.js';
 
 export const DEV = location.hash.startsWith('#dev');
 const KEY = DEV ? 'antimatiere.dev3' : 'antimatiere.save.v3';
@@ -8,12 +8,13 @@ const OFFLINE_CAP = 12 * 3600; // secondes
 
 export const B = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
 export const U = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
+export const T = Object.fromEntries(TECHS.map((t) => [t.id, t]));
 
 function fresh() {
   return {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
-    ups: [], seen: [], phase: 0, view: 'planet', buffs: [],
+    ups: [], techs: [], seen: [], phase: 0, view: 'planet', buffs: [],
     last: Date.now(), started: Date.now(),
   };
 }
@@ -97,6 +98,22 @@ export function buyUpgrade(id) {
   return true;
 }
 
+// ---------- Arbre technologique ----------
+export const hasTech = (id) => state.techs.includes(id);
+export const hasEffect = (e) => TECHS.some((t) => t.effect === e && hasTech(t.id));
+// 'done' | 'open' (recherchable) | 'locked'
+export function techStatus(t) {
+  if (hasTech(t.id)) return 'done';
+  if ((t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
+  return 'open';
+}
+export function research(id) {
+  const t = T[id];
+  if (!t || techStatus(t) !== 'open' || state.rp < t.cost) return false;
+  state.rp -= t.cost; state.techs.push(id); invalidate();
+  return true;
+}
+
 export function addBuff(kind, x, secs, name) {
   state.buffs.push({ kind, x, name, until: Date.now() + secs * 1000, secs });
 }
@@ -144,6 +161,13 @@ export function load() {
   if (!raw || raw.v !== 3) return null;
   const f = fresh();
   Object.assign(state, f, raw, { owned: { ...f.owned, ...raw.owned } });
+  // Partie d'avant l'arbre technologique : les méthodes déjà en service sont considérées comme recherchées.
+  for (const b of BUILDINGS) {
+    if (b.tech && state.owned[b.id] > 0 && !state.techs.includes(b.tech)) {
+      const add = (id) => { if (!state.techs.includes(id)) { state.techs.push(id); T[id].req.forEach(add); } };
+      add(b.tech);
+    }
+  }
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
   const gain = rateBase() * secs;

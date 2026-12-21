@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -189,3 +189,34 @@ UPGRADES.push(
 
 // Conversion finale des coûts en points de recherche.
 for (const u of UPGRADES) u.cost = rpCost(u.cost);
+
+// Arbre technologique : chaque technologie se paie en PR, demande ses prérequis
+// et débloque une méthode de production (unlock) ou un effet (effect).
+// col / row : position dans l'arbre.
+export const TECHS = [
+  { id: 't-mag', col: 0, row: 1, cost: 10, req: [], unlock: 'magneto', icon: '◎', color: '#9fb4ff',
+    name: 'Magnétosphère', desc: "Cartographier le champ magnétique de la planète et repérer où il piège les antiprotons." },
+  { id: 't-part', col: 1, row: 0, cost: 40, req: ['t-mag'], unlock: 'accel', icon: '➶', color: '#b48cff',
+    name: 'Physique des particules', desc: "Accélérer des protons et les écraser sur des cibles pour en tirer des antiprotons." },
+  { id: 't-radar', col: 1, row: 2, cost: 60, req: ['t-mag'], effect: 'radar', icon: '⌕', color: '#ffb86b',
+    name: 'Radar orbital', desc: "Un réseau de radars surveille les abords de la planète : deux fois plus d'astéroïdes repérés." },
+  { id: 't-qed', col: 2, row: 0, cost: 250, req: ['t-part'], unlock: 'vide', icon: '⚛', color: '#ff8ce6',
+    name: 'Électrodynamique quantique', desc: "Comprendre comment le vide se polarise, pour séparer ses paires de particules virtuelles." },
+  { id: 't-orb', col: 2, row: 2, cost: 900, req: ['t-radar'], unlock: 'catapulte', icon: '⇡', color: '#cfd6e6',
+    name: 'Mécanique orbitale', desc: "Calculer des transferts Lune → planète assez précis pour y lancer des cargos." },
+  { id: 't-traj', col: 2, row: 1, cost: 400, req: ['t-radar'], effect: 'traj', icon: '⌖', color: '#ffb86b',
+    name: 'Trajectographie', desc: "Les astéroïdes capturés à la main rapportent deux fois plus." },
+  { id: 't-col', col: 3, row: 0, cost: 3000, req: ['t-qed', 't-orb'], unlock: 'collune', icon: '◍', color: '#e6d7a8',
+    name: 'Collisionneur lunaire', desc: "Un anneau autour de la Lune, sans atmosphère et sans séismes : des collisions bien plus propres." },
+  { id: 't-capt', col: 3, row: 2, cost: 6000, req: ['t-orb', 't-traj'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
+    name: "Interception d'astéroïdes", desc: "Des remorqueurs à filet capturent seuls les astéroïdes : plus besoin de cliquer, et une production continue." },
+  { id: 't-gaz', col: 4, row: 0, cost: 20000, req: ['t-col'], phase: 1, unlock: 'gazier', icon: '♃', color: '#ffc48c',
+    name: 'Ingénierie gazière', desc: "Plonger des sondes dans les géantes gazeuses. Nécessite le système solaire." },
+  { id: 't-dys', col: 4, row: 1, cost: 120000, req: ['t-gaz'], phase: 1, unlock: 'dyson', icon: '✺', color: '#ffe08c',
+    name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile. Nécessite le système solaire." },
+  { id: 't-cat', col: 4, row: 2, cost: 600000, req: ['t-dys', 't-capt'], phase: 1, unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
+    name: 'Catalyse stellaire', desc: "Plonger des catalyseurs dans l'étoile elle-même. Nécessite le système solaire." },
+];
+for (const t of TECHS) {
+  if (t.unlock) BUILDINGS.find((b) => b.id === t.unlock).tech = t.id;
+}

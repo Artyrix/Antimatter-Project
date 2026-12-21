@@ -38,6 +38,7 @@ const DEFS = [
 
 const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
+  moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
 };
 
@@ -48,7 +49,7 @@ let dyson, harvest, grid, geo, curtains;
 const orbitLines = [];
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
-let lunar, asteroids, astroCb = null;
+let lunar, asteroids, astroCb = null, onViewCb = () => {};
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const tmp = new THREE.Vector3();
@@ -247,8 +248,9 @@ function buildFx() {
   bodies.colosse.tilt.add(harvest);
 }
 
-export function init(container, { onClick, asteroid }) {
+export function init(container, { onClick, asteroid, onView }) {
   astroCb = asteroid;
+  onViewCb = onView;
   el = container;
   onClickCb = onClick;
   GLOW = glowTexture();
@@ -329,9 +331,17 @@ function bindPointer() {
     if (moved >= 6 || trans) return;
     const hit = pick(e.clientX, e.clientY);
     if (!hit) return;
-    if (view === 'planet') inst.strike(hit.point.clone());
-    else pulse = 1;
+    if (hit.object === home.mesh) inst.strike(hit.point.clone());
+    else if (view === 'system') pulse = 1;
     onClickCb(e.clientX, e.clientY);
+  });
+  // Double-clic sur la Lune : orbite autour d'elle ; sur la planète : retour.
+  cv.addEventListener('dblclick', (e) => {
+    if (trans || view === 'system') return;
+    const hit = pick(e.clientX, e.clientY);
+    if (!hit) return;
+    if (hit.object === moon.mesh && view !== 'moon') onViewCb('moon');
+    else if (hit.object === home.mesh && view !== 'planet') onViewCb('planet');
   });
   let last = 0;
   cv.addEventListener('pointermove', (e) => {
@@ -346,7 +356,7 @@ function pick(x, y) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const targets = view === 'planet' ? [home.mesh] : [sun, sunHit];
+  const targets = view === 'system' ? [sun, sunHit] : [home.mesh, moon.mesh];
   return raycaster.intersectObjects(targets, false)[0] || null;
 }
 
@@ -360,6 +370,7 @@ function placeBodies() {
 let follow = null; // mode dev : la caméra suit un objet
 function focusPos(v, out = new THREE.Vector3()) {
   if (follow && v === 'planet') return follow.getWorldPosition(out);
+  if (v === 'moon') return moon.group.getWorldPosition(out);
   return v === 'planet' ? out.copy(home.group.position) : out.set(0, 0, 0);
 }
 
@@ -368,6 +379,15 @@ function dirFor(v) {
   const toSun = h.clone().negate();
   const tangent = new THREE.Vector3().crossVectors(UP, toSun).normalize();
   if (v === 'planet') return toSun.multiplyScalar(0.45).addScaledVector(tangent, 0.9).addScaledVector(UP, 0.22).normalize();
+  if (v === 'moon') {
+    // Face visible de la Lune (tournée vers la planète), éclairée de biais par l'étoile.
+    const m = moon.group.getWorldPosition(new THREE.Vector3());
+    const toPlanet = home.group.position.clone().sub(m).normalize();
+    // Caméra de biais par rapport à l'étoile : le terminateur fait ressortir les cratères.
+    const side = new THREE.Vector3().crossVectors(UP, toSun).normalize();
+    if (side.dot(toPlanet) < 0) side.negate();
+    return side.multiplyScalar(0.85).addScaledVector(toSun, 0.45).addScaledVector(UP, 0.3).normalize();
+  }
   return h.multiplyScalar(0.55).addScaledVector(UP, 0.75).addScaledVector(tangent, 0.25).normalize();
 }
 
@@ -471,7 +491,7 @@ export function update(dt, vis, extra = {}) {
   curtains.update(time, aurora.material.uniforms.uAur.value);
   // Lumières de la base de recherche lunaire.
   moon.mat.uniforms.uDev.value = o.labo > 0 ? 0.12 + 0.4 * (1 - Math.exp(-o.labo / 40)) : 0;
-  asteroids.update(dt, o, view === 'planet' && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
+  asteroids.update(dt, o, view !== 'system' && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
   const pix = (d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight;
   inst.update(dt, o, { ...extra, pix }, home.group.position);
   lunar.update(dt, o, extra.tiers || {}, pix);

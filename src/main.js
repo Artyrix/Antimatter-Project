@@ -1,32 +1,38 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect } from './game.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
 import * as Sfx from './audio.js';
+import * as Music from './music.js';
 
 Sfx.init();
+Music.init(Sfx.getPrefs());
 
 const offline = load();
 
+function changeView(v) {
+  if (v === state.view) return;
+  state.view = v;
+  Scene.setView(v);
+  UI.setTab(v === 'system' ? 1 : 0);
+}
+
 Scene.init(document.getElementById('scene'), {
+  onView: (v) => changeView(v),
   onClick: (x, y) => { Sfx.click(); UI.floatText(x, y, doClick()); },
   asteroid: {
     alert: (secs, km) => {
       UI.asteroidAlert();
-      UI.toast(`<b>Astéroïde détecté</b><br>Trajectoire calculée : passage au plus près dans ${secs} s, à ${km.toLocaleString('fr-FR')} km d'altitude. Cliquez dessus quand il est à portée.`, 8);
+      UI.toast(`<b>Astéroïde détecté</b><br>Trajectoire calculée : passage au plus près dans ${secs} s, à ${km.toLocaleString('fr-FR')} km d'altitude. Il passe vite : cliquez dessus pour le capturer.`, 8);
     },
     capture: (manual, x, y) => UI.asteroidReward(manual, x, y),
     chance: () => UI.captureChance(),
+    freq: () => (hasEffect('radar') ? 0.5 : 1),
   },
 });
 Scene.setView(state.view, true);
 
 UI.init({
-  onView: (v) => {
-    if (v === state.view) return;
-    state.view = v;
-    Scene.setView(v);
-    UI.setTab(v === 'system' ? 1 : 0);
-  },
+  onView: (v) => changeView(v),
   onExpand: () => {
     UI.phasePopup(1, 'Votre production déborde de la planète. L\'étoile, les autres planètes et la géante gazeuse Colosse sont désormais à portée.');
     state.view = 'system';
@@ -44,7 +50,7 @@ function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') } });
-  if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, tierOf('laser')); }
+  if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

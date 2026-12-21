@@ -6,6 +6,7 @@ import * as THREE from 'three';
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
 const MAX_CAPS = 14;
+const TAIL = 7;
 
 export class LunarWorks {
   constructor(moon, moonR, home, glowTex) {
@@ -52,10 +53,18 @@ export class LunarWorks {
 
     this.caps = [];
     for (let i = 0; i < MAX_CAPS; i++) {
-      const parts = [0, 1, 2, 3].map((j) => this.sprite(home, new THREE.Color(2.4 - j * 0.3, 2.2 - j * 0.4, 1.8 - j * 0.4)));
+      const parts = [...Array(TAIL).keys()].map((j) => this.sprite(home, new THREE.Color(2.6, 2.4, 2.0).multiplyScalar(1 - j / TAIL)));
       const flash = this.sprite(home, new THREE.Color(3.0, 2.0, 1.1));
       this.caps.push({ parts, flash, t0: -1, dur: 0, land: new THREE.Vector3(), landAt: -10 });
     }
+    // Route de transfert : ligne pointillée entre le rail et la planète.
+    this.routeLand = new THREE.Vector3();
+    this.routeGeo = new THREE.BufferGeometry().setFromPoints(new Array(64).fill(0).map(() => new THREE.Vector3()));
+    this.route = new THREE.Line(this.routeGeo, new THREE.LineDashedMaterial({ color: 0x9fd8ff, dashSize: 0.35, gapSize: 0.25,
+      transparent: true, opacity: 0.35, depthWrite: false }));
+    this.route.frustumCulled = false;
+    this.route.visible = false;
+    home.add(this.route);
     this.nextLaunch = 2;
     this.launchAt = -10;
   }
@@ -96,6 +105,7 @@ export class LunarWorks {
   // pix : taille d'un pixel à la distance de la caméra (pour garder les lueurs visibles de loin).
   update(dt, counts, tiers, pix = 0.001) {
     this.time += dt;
+    const tmp = new THREE.Vector3();
     const t = this.time;
 
     // Collisionneur.
@@ -119,7 +129,17 @@ export class LunarWorks {
 
     // Catapulte et cargos.
     const nK = counts.catapulte || 0;
-    this.rail.visible = this.muzzle.visible = nK > 0;
+    this.rail.visible = this.muzzle.visible = this.route.visible = nK > 0;
+    if (nK > 0) {
+      const toMoon = this.toHome(new THREE.Vector3(), new THREE.Vector3()).normalize();
+      const fake = { land: this.routeLand.copy(toMoon).multiplyScalar(1.015) };
+      const arr = this.routeGeo.attributes.position;
+      for (let i = 0; i < 64; i++) { this.capPos(fake, i / 63, tmp); arr.setXYZ(i, tmp.x, tmp.y, tmp.z); }
+      arr.needsUpdate = true;
+      this.route.computeLineDistances();
+      this.route.material.dashSize = Math.max(0.15, pix * 8);
+      this.route.material.gapSize = Math.max(0.1, pix * 6);
+    }
     if (nK > 0) {
       const interval = Math.max(0.5, 7 / Math.sqrt(nK)) / (1 + 0.25 * (tiers.catapulte || 0));
       if (t >= this.nextLaunch) {
@@ -131,17 +151,16 @@ export class LunarWorks {
       this.muzzle.scale.setScalar(Math.max(0.02, pix * 5) + 0.08 * e);
       this.muzzle.material.opacity = 0.4 + 0.6 * e;
     }
-    const tmp = new THREE.Vector3();
     for (const c of this.caps) {
       if (c.t0 >= 0) {
         const s = (t - c.t0) / c.dur;
         if (s >= 1) { c.t0 = -1; c.landAt = t; c.flash.position.copy(c.land); }
         else {
           c.parts.forEach((p, j) => {
-            const sj = Math.max(0, s - j * 0.01);
+            const sj = Math.max(0, s - j * 0.006);
             this.capPos(c, sj, p.position);
-            p.scale.setScalar(Math.max(0.05, pix * 9) * (1 - j * 0.2));
-            p.material.opacity = 1 - j * 0.22;
+            p.scale.setScalar(Math.max(0.03, pix * (j ? 3 : 5)) * (1 - j / (TAIL + 2)));
+            p.material.opacity = 1 - j / TAIL;
             p.visible = true;
           });
         }
@@ -151,10 +170,9 @@ export class LunarWorks {
       const f = t - c.landAt;
       c.flash.visible = f < 0.8;
       if (c.flash.visible) {
-        c.flash.scale.setScalar(Math.max(0.05, pix * 10) * (1 + f * 2));
+        c.flash.scale.setScalar(Math.max(0.04, pix * 7) * (1 + f * 2));
         c.flash.material.opacity = 1 - f / 0.8;
       }
     }
-    void tmp;
   }
 }

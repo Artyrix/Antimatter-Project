@@ -7,7 +7,7 @@ const prefs = (() => {
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignoré */ } };
 
 let ctx = null, master, sfx, amb, verb;
-let laser = null, lastSurge = 0, nextSurge = 0, nextChord = 0, chordIdx = 0;
+let nextSurge = 0, chordIdx = 0;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export const getPrefs = () => ({ ...prefs });
@@ -32,8 +32,6 @@ export function init() {
     sfx = bus(0.9, 0.35);
     amb = bus(0.8, 0.6);
     applyGain();
-    ambient();
-    nextChord = ctx.currentTime + 6;
     document.addEventListener('visibilitychange', () => (document.hidden ? ctx.suspend() : ctx.resume()));
   };
   window.addEventListener('pointerdown', start, { once: true });
@@ -87,31 +85,6 @@ function lfo(param, rate, depth) {
   l.start();
 }
 
-// ---------- Ambiance ----------
-
-function ambient() {
-  const t = ctx.currentTime;
-  // Drone grave : deux dents de scie presque accordées, filtrées, qui respirent lentement.
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 170; lp.Q.value = 2;
-  lfo(lp.frequency, 0.031, 70);
-  const dg = ctx.createGain(); dg.gain.value = 0;
-  dg.gain.linearRampToValueAtTime(0.09, t + 8);
-  for (const f of [41.2, 41.45, 82.2]) { const o = osc(f > 80 ? 'sine' : 'sawtooth', f); o.connect(lp); o.start(); }
-  lp.connect(dg).connect(amb);
-  // Frottement aigu : seconde mineure à peine audible, en trémolo lent.
-  const hg = ctx.createGain(); hg.gain.value = 0.004;
-  lfo(hg.gain, 0.07, 0.0035);
-  for (const f of [659.3, 698.5]) { const o = osc('sine', f); lfo(o.frequency, 0.13, 1.5); o.connect(hg); o.start(); }
-  hg.connect(amb);
-  // Vent spatial : bruit doux et filtré (aucun crépitement).
-  const n = noise(), bp = ctx.createBiquadFilter();
-  bp.type = 'bandpass'; bp.frequency.value = 380; bp.Q.value = 0.8;
-  lfo(bp.frequency, 0.021, 160);
-  const ng = ctx.createGain(); ng.gain.value = 0.018;
-  n.connect(bp).connect(ng).connect(amb);
-  n.start();
-}
-
 // Éclaircies : accords lumineux et lents, de loin en loin.
 const CHORDS = [
   [164.8, 246.9, 370.0, 415.3],   // mi sus2 / add9
@@ -134,17 +107,6 @@ function chord(gain = 0.022, att = 4, rel = 7) {
 
 // ---------- Lasers ----------
 
-function laserHum() {
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320; lp.Q.value = 4;
-  const g = ctx.createGain(); g.gain.value = 0;
-  const a = osc('sawtooth', 55), b = osc('sine', 110.3);
-  lfo(lp.frequency, 0.4, 60);
-  a.connect(lp); b.connect(lp);
-  lp.connect(g).connect(sfx);
-  a.start(); b.start();
-  return { g, a, b, lp };
-}
-
 function surge(level) {
   const t = ctx.currentTime;
   // « Whoum » : souffle qui monte puis retombe, et une basse qui plonge.
@@ -158,25 +120,17 @@ function surge(level) {
   n.start(t); n.stop(t + 1);
   const o = osc('sine', 95), og = ctx.createGain();
   o.frequency.exponentialRampToValueAtTime(48, t + 0.6);
-  env(og, t, 0.03, 0.07 * level, 0.6);
+  env(og, t, 0.03, 0.04 * level, 0.6);
   o.connect(og).connect(sfx);
   o.start(t); o.stop(t + 0.8);
 }
 
-// Appelé régulièrement : nombre de stations laser et palier (le son monte avec la couleur).
-export function update(lasers, tier) {
+// Appelé régulièrement avec le nombre de stations laser.
+export function update(lasers) {
   if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime;
-  if (lasers > 0) {
-    if (!laser) laser = laserHum();
-    const f = 55 * Math.pow(2, tier / 6);
-    laser.a.frequency.setTargetAtTime(f, t, 0.5);
-    laser.b.frequency.setTargetAtTime(f * 2.006, t, 0.5);
-    laser.lp.frequency.setTargetAtTime(260 + tier * 70, t, 0.5);
-    laser.g.gain.setTargetAtTime(Math.min(0.06, 0.014 * Math.log2(1 + lasers)), t, 0.8);
-    if (t >= nextSurge) { surge(Math.min(1, 0.4 + lasers / 60)); nextSurge = t + rand(2, 4); }
-  } else if (laser) laser.g.gain.setTargetAtTime(0, t, 0.5);
-  if (t >= nextChord) { chord(); nextChord = t + rand(25, 45); }
+  // Seul le sursaut de puissance s'entend : plus de bourdonnement continu.
+  if (lasers > 0 && t >= nextSurge) { surge(Math.min(1, 0.4 + lasers / 60)); nextSurge = t + rand(2, 4); }
 }
 
 // ---------- Effets ponctuels ----------
