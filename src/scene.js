@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 620, min: 160, max: 1800 },
+  porte: { dist: 500, min: 120, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -435,10 +435,10 @@ function dirFor(v) {
   const tangent = new THREE.Vector3().crossVectors(UP, toSun).normalize();
   if (v === 'planet') return toSun.multiplyScalar(0.45).addScaledVector(tangent, 0.9).addScaledVector(UP, 0.22).normalize();
   if (v === 'porte') {
-    // De trois quarts : on voit les anneaux s'aligner, et l'étoile au loin dans l'axe.
+    // De flanc, un peu en enfilade : on voit la chaîne de modules filer vers l'avant.
     const ax = GATE_POS.clone().normalize();
     const sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
-    return ax.multiplyScalar(0.55).addScaledVector(sd, 0.75).addScaledVector(UP, 0.35).normalize();
+    return ax.multiplyScalar(0.42).addScaledVector(sd, 0.88).addScaledVector(UP, 0.1).normalize();
   }
   if (isBody(v)) {
     // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.

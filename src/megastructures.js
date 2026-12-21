@@ -200,185 +200,180 @@ export class GasHarvest {
 }
 
 // ---------------------------------------------------------------------------
-// Porte spatiale (phase III) : un canon accélérateur long de plusieurs centaines d'unités.
-// À l'arrière, le réacteur et ses radiateurs ; une poutre en treillis porte une file d'anneaux
-// de plus en plus larges jusqu'à la bouche ; des batteries de condensateurs le long du fût.
-// Chargée, la porte envoie des impulsions qui accélèrent d'anneau en anneau, avec des arcs entre eux.
-// La construction avance de l'arrière vers la bouche.
+// Porte spatiale (phase III) : une chaîne de modules relais qui flottent en ligne, sans se toucher.
+// Chaque module porte un émetteur dans l'axe ; un arc électrique saute d'émetteur en émetteur,
+// et une fois la porte lancée, des traînées d'énergie filent le long de toute la chaîne.
+// Les modules se construisent un à un, de la culasse vers l'avant.
 // ---------------------------------------------------------------------------
+const TRAIL_VS = /* glsl */`
+varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`;
+const TRAIL_FS = /* glsl */`
+uniform float uTime, uSeed, uOn; uniform vec3 uColor;
+varying vec2 vUv;
+void main(){
+  float x = vUv.x;
+  float s = fract(x * 5. - uTime * .55 + uSeed);
+  float streak = smoothstep(0., .55, s) * (1. - smoothstep(.55, 1., s));
+  float ends = smoothstep(0., .08, x) * (1. - smoothstep(.9, 1., x));
+  float a = (0.25 + 0.75 * streak) * ends * uOn;
+  gl_FragColor = vec4(uColor * a, a);
+}`;
+
 export class Gate {
   constructor(parent, pos, glow) {
     this.group = new THREE.Group();
     this.group.position.copy(pos);
-    this.group.lookAt(pos.clone().multiplyScalar(2)); // le canon pointe vers l'extérieur du système
+    this.group.lookAt(pos.clone().multiplyScalar(2));
     parent.add(this.group);
-    this.L = 440; // longueur, de la culasse (z = -L/2) à la bouche (z = +L/2)
-    const z0 = -this.L / 2;
-    this.parts = []; // { obj, t } : t = avancement nécessaire (0 à 1)
-    const metal = new THREE.MeshStandardMaterial({ color: '#6b7280', metalness: 0.8, roughness: 0.38 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#2a2e36', metalness: 0.7, roughness: 0.5 });
-    const rad = new THREE.MeshStandardMaterial({ color: '#4a4f58', metalness: 0.6, roughness: 0.45, emissive: '#000000' });
-    this.rad = rad;
-    this.heat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.45, 0.1) });
-    const glowLine = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.4, 2.2) });
-    this.glowLine = glowLine;
-    const add = (obj, z) => { this.group.add(obj); this.parts.push({ obj, t: (z - z0) / this.L, s: obj.scale.clone() }); obj.visible = false; };
-
-    // Culasse : réacteur cylindrique, bagues, et quatre grands radiateurs en croix.
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(15, 17, 56, 32), metal);
-    core.rotation.x = Math.PI / 2; core.position.z = z0 + 28;
-    add(core, z0);
-    for (let k = 0; k < 3; k++) {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(17.5, 1.2, 8, 48), dark);
-      band.position.z = z0 + 10 + k * 18; add(band, z0 + 2);
-    }
-    for (let k = 0; k < 4; k++) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(1.2, 46, 70), rad);
-      const a = (k / 4) * TAU + Math.PI / 4;
-      fin.position.set(Math.cos(a) * 40, Math.sin(a) * 40, z0 + 30);
-      fin.rotation.z = a - Math.PI / 2;
-      add(fin, z0 + 8);
-      // liseré incandescent au bord extérieur du radiateur
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 70), this.heat);
-      edge.position.set(Math.cos(a) * 63, Math.sin(a) * 63, z0 + 30);
-      edge.rotation.z = a - Math.PI / 2;
-      add(edge, z0 + 8);
-    }
-    // Poutre en treillis : quatre longerons et des entretoises.
-    const spineZ0 = z0 + 56, spineZ1 = this.L / 2 - 8;
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * TAU + Math.PI / 4;
-      const n = 12;
-      for (let j = 0; j < n; j++) {
-        const za = spineZ0 + ((spineZ1 - spineZ0) * j) / n, zb = spineZ0 + ((spineZ1 - spineZ0) * (j + 1)) / n;
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, zb - za), dark);
-        rail.position.set(Math.cos(a) * 10, Math.sin(a) * 10, (za + zb) / 2);
-        add(rail, za);
-      }
-    }
-    // Anneaux accélérateurs, de plus en plus larges vers la bouche, avec leurs aimants.
-    this.rings = [];
-    const NR = 12;
-    for (let i = 0; i < NR; i++) {
-      const f = i / (NR - 1);
-      const z = spineZ0 + 14 + f * (spineZ1 - spineZ0 - 20);
-      const R = 18 + f * 12 + (i === NR - 1 ? 8 : 0);
+    const N = this.N = 8, SP = 74;
+    this.L = (N - 1) * SP;
+    // L'axe de la chaîne : une légère courbe.
+    const axis = (u) => new THREE.Vector3(0, 26 * (1 - (2 * u - 1) ** 2), -this.L / 2 + u * this.L);
+    this.axis = axis;
+    const hull = new THREE.MeshStandardMaterial({ color: '#5f6570', metalness: 0.6, roughness: 0.48 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#3a3e47', metalness: 0.55, roughness: 0.6 });
+    const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 1.0, 1.25) });
+    const tipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.2, 2.9) });
+    const box = (w, h, d, m, x, y, z, rz = 0, ry = 0) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(0, ry, rz); return o;
+    };
+    this.mods = [];
+    this.tipSprites = [];
+    const spr = (col, s) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      sp.scale.setScalar(s); return sp;
+    };
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
       const g = new THREE.Group();
-      g.position.z = z;
-      g.add(new THREE.Mesh(new THREE.TorusGeometry(R, i === NR - 1 ? 3 : 1.8, 10, 96), metal));
-      const line = new THREE.Mesh(new THREE.TorusGeometry(R - 1.9, 0.35, 6, 96), glowLine);
-      g.add(line);
-      const mags = new THREE.InstancedMesh(new THREE.BoxGeometry(3.4, 5, 4.4), dark, 12);
-      const d = new THREE.Object3D();
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * TAU;
-        d.position.set(Math.cos(a) * R, Math.sin(a) * R, 0); d.rotation.set(0, 0, a); d.updateMatrix();
-        mags.setMatrixAt(k, d.matrix);
+      g.position.copy(axis(u));
+      const d = axis(Math.min(1, u + 0.01)).sub(axis(Math.max(0, u - 0.01)));
+      g.rotation.x = -Math.atan2(d.y, d.z);
+      const side = i % 2 ? 1 : -1; // les bras alternent de côté, comme une colonne vertébrale
+      // Coque centrale et émetteur dans l'axe.
+      g.add(box(14, 9, 16, hull, 0, 0, 0));
+      g.add(box(10, 4, 12, dark, 0, -6, -1));
+      const em = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 36, 16), dark);
+      em.rotation.x = Math.PI / 2; g.add(em);
+      for (const z of [-18, 18]) {
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 3, 16), hull);
+        ring.rotation.x = Math.PI / 2; ring.position.z = z * 0.82; g.add(ring);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(1.7, 12, 8), tipMat);
+        tip.position.z = z; g.add(tip);
+        const sp = spr(new THREE.Color(0.7, 1.2, 2.0), 11); sp.position.z = z; g.add(sp);
+        this.tipSprites.push(sp);
       }
-      g.add(mags);
-      // Rayons qui relient l'anneau à la poutre.
-      for (let k = 0; k < 4; k++) {
-        const a = (k / 4) * TAU + Math.PI / 4;
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(R - 10, 1.1, 1.1), dark);
-        spoke.position.set(Math.cos(a) * (R + 10) / 2, Math.sin(a) * (R + 10) / 2, 0); spoke.rotation.z = a;
-        g.add(spoke);
+      // Tour de commande, avec ses baies éclairées.
+      g.add(box(7, 22, 9, hull, 0, 15, -2, 0));
+      g.add(box(9, 5, 12, dark, 0, 27, -3));
+      for (let k = 0; k < 3; k++) for (const sx of [-1, 1]) g.add(box(0.4, 2.6, 4.5, lit, sx * 3.7, 9 + k * 5, -2));
+      g.add(box(0.4, 1.6, 8, lit, 4.6, 27, -3)); g.add(box(0.4, 1.6, 8, lit, -4.6, 27, -3));
+      // Bras coudé : il part sur le côté puis remonte.
+      const arm = new THREE.Group(); arm.rotation.y = Math.PI / 2 - 0.35 * side; // vers l'arrière, en remontant
+      arm.add(box(26, 4.2, 7, hull, 18, 2, 0, 0.18));
+      arm.add(box(20, 3.8, 6.5, hull, 38, 9.5, 0, 0.62));
+      arm.add(box(10, 6, 9, dark, 31, 5, 0, 0.4));
+      for (let k = 0; k < 3; k++) arm.add(box(4, 0.4, 3, lit, 12 + k * 7, 4.6 + k * 1.3, 0, 0.18));
+      arm.add(box(3.5, 0.4, 3, lit, 39, 13.2, 0, 0.62));
+      // grilles d'aération
+      for (let k = 0; k < 4; k++) arm.add(box(0.5, 3, 7.4, dark, 28 + k * 1.6, 3.5 + k * 0.6, 0, 0.4));
+      g.add(arm);
+      // Antennes qui pendent sous le module, lumière au bout.
+      for (const [x, z, h] of [[0, 4, 20], [side * 26, 0, 14], [-side * 6, -5, 12]]) {
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, h, 6), dark);
+        ant.position.set(x, -6 - h / 2, z); g.add(ant);
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), lit); l.position.set(x, -6 - h, z); g.add(l);
       }
-      add(g, z);
-      this.rings.push({ g, z, R, spin: i % 2 ? 1 : -1 });
+      g.visible = false;
+      this.group.add(g);
+      this.mods.push(g);
     }
-    // Batteries de condensateurs : des nacelles le long du fût, entre les anneaux.
-    for (let i = 0; i < NR - 1; i++) {
-      const z = (this.rings[i].z + this.rings[i + 1].z) / 2;
-      for (const side of [-1, 1]) {
-        const pod = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 16, 16), metal);
-        pod.rotation.x = Math.PI / 2;
-        pod.position.set(side * 15, 0, z);
-        add(pod, z);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 1.2, 16), glowLine);
-        cap.rotation.x = Math.PI / 2; cap.position.set(side * 15, 0, z + 8.2);
-        add(cap, z);
+    // Arcs électriques entre émetteurs voisins : un cœur lumineux et des filaments qui sautent.
+    this.gaps = [];
+    const boltMat = new THREE.LineBasicMaterial({ color: new THREE.Color(2.2, 3.0, 4.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (let i = 0; i < N - 1; i++) {
+      const a = this.mods[i].localToWorld(new THREE.Vector3(0, 0, 18)); this.group.worldToLocal(a);
+      this.mods[i].updateMatrixWorld();
+    }
+    this.group.updateMatrixWorld(true);
+    for (let i = 0; i < N - 1; i++) {
+      const A = new THREE.Vector3(0, 0, 18).applyMatrix4(this.mods[i].matrix);
+      const B = new THREE.Vector3(0, 0, -18).applyMatrix4(this.mods[i + 1].matrix);
+      const len = A.distanceTo(B);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, len, 8, 1, true),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.2, 3.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
+      core.position.copy(A).add(B).multiplyScalar(0.5);
+      core.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+      this.group.add(core);
+      const bolts = [];
+      for (let k = 0; k < 3; k++) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3));
+        const l = new THREE.Line(geo, boltMat.clone()); l.visible = false; this.group.add(l);
+        bolts.push({ l, t: 0, life: 0 });
       }
-      if (i % 3 === 1) { // panneaux solaires de service
-        const wing = new THREE.Mesh(new THREE.BoxGeometry(60, 0.6, 12), new THREE.MeshStandardMaterial({ color: '#1b2a48', metalness: 0.4, roughness: 0.4, emissive: '#06102a' }));
-        wing.position.set(0, 22 + i, z); add(wing, z);
+      this.gaps.push({ A, B, core, bolts });
+    }
+    // Traînées d'énergie, le long de toute la chaîne, quand la porte est lancée.
+    this.trails = [];
+    for (let k = 0; k < 5; k++) {
+      const pts = [], ph = Math.random() * TAU, tw = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random());
+      for (let j = 0; j <= 90; j++) {
+        const u = -0.06 + (j / 90) * 1.16;
+        const P = axis(Math.min(1, Math.max(0, u)));
+        P.z = -this.L / 2 + u * this.L;
+        const r = 7 + 5 * Math.sin(u * 9 + ph * 2) + k * 0.8, a = ph + tw * u * TAU;
+        P.x += Math.cos(a) * r; P.y += Math.sin(a) * r;
+        pts.push(P);
       }
+      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 260, 0.22 + Math.random() * 0.22, 5, false);
+      const mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 }, uSeed: { value: Math.random() }, uOn: { value: 0 }, uColor: { value: new THREE.Color(2.4, 0.95, 0.35) } } });
+      const m = new THREE.Mesh(geo, mat); m.visible = false; this.group.add(m);
+      this.trails.push(m);
     }
-    // Faisceau : l'âme du canon, et des impulsions qui accélèrent vers la bouche.
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, spineZ1 - spineZ0, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 1.8, 3.0), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));
-    this.beam.rotation.x = Math.PI / 2; this.beam.position.z = (spineZ0 + spineZ1) / 2;
-    this.group.add(this.beam);
-    this.spineZ0 = spineZ0; this.spineZ1 = spineZ1;
-    this.pulses = [];
-    for (let k = 0; k < 6; k++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(1.2, 2.2, 3.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      sp.scale.setScalar(26); sp.visible = false;
-      this.group.add(sp);
-      this.pulses.push({ sp, u: k / 6 });
-    }
-    this.muzzle = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(0.8, 1.5, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
-    this.muzzle.scale.setScalar(90); this.muzzle.position.z = spineZ1 + 6;
-    this.group.add(this.muzzle);
-    // Arcs électriques entre anneaux voisins.
-    this.arcs = [];
-    const arcMat = new THREE.LineBasicMaterial({ color: new THREE.Color(2.4, 3.4, 4.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (let k = 0; k < 16; k++) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
-      const l = new THREE.Line(geo, arcMat.clone());
-      l.visible = false;
-      this.group.add(l);
-      this.arcs.push({ l, t: 0, life: 0 });
-    }
-    this.light = new THREE.PointLight(0x9fd8ff, 0, 500, 1.2);
-    this.light.position.z = spineZ1;
+    this.light = new THREE.PointLight(0x9fd8ff, 0, 600, 1.2);
+    this.light.position.copy(axis(0.5));
     this.group.add(this.light);
+    // Lumière d'appoint : loin de l'étoile, la structure resterait noire.
+    const fill = new THREE.PointLight(0xffd6a8, 1300, 900, 1.0);
+    fill.position.set(160, 220, -120); this.group.add(fill);
+    const rim = new THREE.PointLight(0x7fb0ff, 800, 900, 1.0);
+    rim.position.set(-200, -60, 160); this.group.add(rim);
   }
 
-  // progress : 0 à 1 (construction, de la culasse à la bouche) ; power : charge des condensateurs (0 à 1).
+  // progress : 0 à 1 (construction, module par module) ; power : charge (0 à 1).
   update(dt, time, progress, power) {
-    for (const p of this.parts) {
-      const on = progress >= p.t - 1e-6;
-      p.obj.visible = on;
-    }
-    const built = this.rings.filter((r) => progress >= (r.z + this.L / 2) / this.L).length;
-    for (const r of this.rings) r.g.rotation.z += dt * 0.15 * r.spin * (0.3 + power);
-    const done = progress >= 1;
-    const live = done ? power : 0;
-    this.glowLine.color.setRGB(0.6 + 1.2 * power, 1.4 + 1.4 * power, 2.2 + 1.6 * power);
-    this.heat.color.setRGB(0.5 + 1.4 * power, 0.15 + 0.35 * power, 0.04 + 0.08 * power); // les radiateurs rougeoient quand la porte se charge
-    this.beam.material.opacity = live * (0.35 + 0.25 * Math.sin(time * 9));
-    // Impulsions : elles partent de la culasse et accélèrent jusqu'à la bouche.
-    for (const p of this.pulses) {
-      p.u += dt * (0.12 + 0.5 * p.u) * (0.4 + live);
-      if (p.u > 1) p.u -= 1;
-      p.sp.visible = live > 0.05;
-      p.sp.position.z = this.spineZ0 + (this.spineZ1 - this.spineZ0) * p.u;
-      p.sp.material.opacity = live * (0.4 + 0.6 * p.u);
-      p.sp.scale.setScalar(14 + 30 * p.u);
-    }
-    this.muzzle.material.opacity = live * (0.35 + 0.2 * Math.sin(time * 3));
-    this.light.intensity = 500 * live;
-    for (const a of this.arcs) {
-      a.t += dt;
-      if (a.t < a.life) continue;
-      a.t = 0; a.life = 0.05 + Math.random() * 0.12;
-      const can = built >= 2 && Math.random() < 0.15 + power * 0.75;
-      a.l.visible = can;
-      if (!can) continue;
-      const i = Math.floor(Math.random() * (built - 1));
-      const r1 = this.rings[i], r2 = this.rings[i + 1];
-      const ang = Math.random() * TAU, ang2 = ang + (Math.random() - 0.5) * 0.6;
-      const P = a.l.geometry.attributes.position.array, n = P.length / 3;
-      for (let k = 0; k < n; k++) {
-        const t = k / (n - 1), mid = k && k < n - 1;
-        const an = ang + (ang2 - ang) * t, rr = r1.R + (r2.R - r1.R) * t - 1.5 + (mid ? (Math.random() - 0.5) * 5 : 0);
-        P[k * 3] = Math.cos(an) * rr + (mid ? (Math.random() - 0.5) * 3 : 0);
-        P[k * 3 + 1] = Math.sin(an) * rr + (mid ? (Math.random() - 0.5) * 3 : 0);
-        P[k * 3 + 2] = r1.z + (r2.z - r1.z) * t;
+    const built = Math.min(this.N, Math.floor(progress * this.N + 1e-6));
+    this.mods.forEach((m, i) => { m.visible = i < built; });
+    for (const s of this.tipSprites) s.material.opacity = 0.3 + 0.7 * power;
+    const live = progress >= 1 ? power : 0;
+    this.gaps.forEach((g, i) => {
+      const on = i < built - 1 && power > 0.02;
+      g.core.material.opacity = on ? power * (0.3 + 0.15 * Math.sin(time * 11 + i)) : 0;
+      for (const b of g.bolts) {
+        b.t += dt;
+        if (b.t < b.life) continue;
+        b.t = 0; b.life = 0.04 + Math.random() * 0.09;
+        b.l.visible = on && Math.random() < 0.3 + 0.7 * power;
+        if (!b.l.visible) continue;
+        const P = b.l.geometry.attributes.position.array, n = P.length / 3;
+        for (let k = 0; k < n; k++) {
+          const t = k / (n - 1), j = k && k < n - 1 ? Math.sin(t * Math.PI) * 2.6 : 0;
+          P[k * 3] = g.A.x + (g.B.x - g.A.x) * t + (Math.random() - 0.5) * j;
+          P[k * 3 + 1] = g.A.y + (g.B.y - g.A.y) * t + (Math.random() - 0.5) * j;
+          P[k * 3 + 2] = g.A.z + (g.B.z - g.A.z) * t + (Math.random() - 0.5) * j * 0.5;
+        }
+        b.l.geometry.attributes.position.needsUpdate = true;
+        b.l.material.opacity = 0.5 + Math.random() * 0.5;
       }
-      a.l.geometry.attributes.position.needsUpdate = true;
-      a.l.material.opacity = 0.6 + Math.random() * 0.4;
+    });
+    for (const t of this.trails) {
+      t.visible = live > 0.05;
+      t.material.uniforms.uTime.value = time;
+      t.material.uniforms.uOn.value = live;
     }
+    this.light.intensity = 250 * power * (built / this.N);
   }
 }
