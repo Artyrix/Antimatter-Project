@@ -165,9 +165,12 @@ export class Installations {
       const phi = i * 2.399963 + 0.3;                  // longitude (angle d'or)
       const lam0 = ovalLat(phi);                       // latitude du pied de la ligne
       const L = 1.0015 / Math.cos(lam0) ** 2;
+      // st : déformation commune du champ (respiration + torsion), appliquée loin des pieds, qui restent ancrés.
+      const st = { a: 0, s: 0 };
       const at = (lam, out = new THREE.Vector3()) => {
-        const r = L * Math.cos(lam) ** 2;
-        return out.set(r * Math.cos(lam) * Math.cos(phi), r * Math.sin(lam), r * Math.cos(lam) * Math.sin(phi));
+        const w = 1 - (lam / lam0) ** 2;
+        const r = L * Math.cos(lam) ** 2 * (1 + st.a * w), ph = phi + st.s * w;
+        return out.set(r * Math.cos(lam) * Math.cos(ph), r * Math.sin(lam), r * Math.cos(lam) * Math.sin(ph));
       };
       const pts = [];
       for (let k = 0; k <= 90; k++) pts.push(at(-lam0 + (2 * lam0 * k) / 90));
@@ -197,7 +200,7 @@ export class Installations {
         return { ring, glow, at: -10 };
       });
       const pulse = this.makeSprite(geo, new THREE.Color(1.0, 1.5, 3.2));
-      this.field.push({ line, traps, pulse, at, lam0, period: rand(3.5, 5.5), ph: rand(0, 10), last: -1 });
+      this.field.push({ line, traps, pulse, at, st, phi, lam0, period: rand(3.5, 5.5), ph: rand(0, 10), last: -1 });
     }
 
     // --- Accélérateurs : anneaux au sol, deux paquets en sens contraire, collision au détecteur ---
@@ -367,6 +370,13 @@ export class Installations {
       F.line.visible = F.pulse.visible = on;
       F.traps.forEach((T) => { T.ring.visible = T.glow.visible = on; });
       if (!on) return;
+      // Mouvement d'ensemble du champ, sans hasard : toute la magnétosphère respire au même rythme,
+      // une onde de compression fait le tour de la planète, et les lignes se tordent toutes ensemble.
+      F.st.a = 0.035 * Math.sin(t * 0.42) + 0.022 * Math.sin(t * 0.7 - F.phi);
+      F.st.s = 0.03 * Math.sin(t * 0.31 + 0.8);
+      const P = F.line.geometry.attributes.position;
+      for (let k = 0; k <= 90; k++) { F.at(-F.lam0 + (2 * F.lam0 * k) / 90, v); P.setXYZ(k, v.x, v.y, v.z); }
+      P.needsUpdate = true;
       const cyc = (t + F.ph) / F.period;
       const n = Math.floor(cyc), f = cyc - n;
       const sg = n % 2 ? 1 : -1;                         // alterne nord / sud
