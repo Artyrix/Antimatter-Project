@@ -1397,12 +1397,14 @@ function renderTopParts() {
   const sig = ids.join(',');
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
-    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><b data-tp="${k}"></b></button>`).join('');
+    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-tp="${k}"></b><em data-tr="${k}"></em></div></button>`).join('');
   }
   for (const k of ids) {
     const net = pr0[k] - use[k], el = box.querySelector(`[data-tp="${k}"]`);
     el.textContent = fmt(state.part[k]);
     el.classList.toggle('red', net < 0 && state.part[k] < Math.max(1, use[k]) * 30);
+    const r = box.querySelector(`[data-tr="${k}"]`);
+    r.textContent = `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; r.classList.toggle('red', net < 0);
   }
 }
 function onInstClick(e) {
