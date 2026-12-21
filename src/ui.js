@@ -428,10 +428,11 @@ function fitTree(force) {
   const x0 = Math.min(...vis.map((p) => p[0])) - 100, x1 = Math.max(...vis.map((p) => p[0])) + 100;
   const y0 = Math.min(...vis.map((p) => p[1])) - 70, y1 = Math.max(...vis.map((p) => p[1])) + 80;
   const RAIL = 90; // la barre d'outils de gauche passe par-dessus l'arbre : on cadre à sa droite
-  const z = Math.max(0.78, Math.min(1.15, (W - RAIL) / (x1 - x0), H / (y1 - y0))); // jamais trop petit pour être lu
+  const TOPB = 64; // la barre du haut passe par-dessus : on cadre en dessous
+  const z = Math.max(0.78, Math.min(1.15, (W - RAIL) / (x1 - x0), (H - TOPB) / (y1 - y0))); // jamais trop petit pour être lu
   // Trop large : on cale le centre à gauche (on découvre la suite en glissant vers la droite).
   const fitsX = (x1 - x0) * z <= W - RAIL;
-  treeView = { x: fitsX ? RAIL + (W - RAIL) / 2 - ((x0 + x1) / 2) * z : RAIL + 20 - x0 * z, y: H / 2 - ((y0 + y1) / 2) * z, z };
+  treeView = { x: fitsX ? RAIL + (W - RAIL) / 2 - ((x0 + x1) / 2) * z : RAIL + 20 - x0 * z, y: TOPB + (H - TOPB) / 2 - ((y0 + y1) / 2) * z, z };
 }
 // On ne se promène pas à l'infini : le centre de la vue reste près de ce qui est découvert.
 let treeBounds = null; // { x0, y0, x1, y1 } en coordonnées du monde
@@ -732,6 +733,12 @@ function renderHud() {
     $('#inject').hidden = true;
     $('#expand').hidden = inGal;
     $('#expand').textContent = 'Traverser le trou de ver';
+    const boss = $('#boss');
+    boss.hidden = inGal; boss.classList.remove('gated'); boss.classList.add('ready');
+    $('#boss-title').textContent = 'Trou de ver ouvert';
+    $('#boss-num').textContent = '';
+    $('#boss-fill').style.width = '100%';
+    $('#boss-sub').textContent = 'L\'autre côté est là : traversez pour découvrir la galaxie.';
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
     $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
@@ -750,9 +757,16 @@ function renderHud() {
       + (p.up > 0 ? `${gateT ? '' : '<br>'}Entretien des phases : −${fmt(p.up)} AM/s` : '');
     // Barre de masse critique, en haut, visible partout (seulement quand la prochaine étape est connue).
     const boss = $('#boss');
-    boss.hidden = !!gateT;
-    if (!boss.hidden) {
-      $('#boss-title').textContent = p.lastPlayable ? 'Masse critique du germe' : `Masse critique · vers ${p.next}`;
+    boss.hidden = false;
+    boss.classList.toggle('gated', !!gateT);
+    if (gateT) {
+      $('#boss-title').textContent = `Phase ${p.num} · ${p.name}`;
+      $('#boss-num').textContent = '';
+      $('#boss-fill').style.width = '0';
+      $('#boss-sub').textContent = `Prochaine étape inconnue : recherchez « ${gateT.name} »`;
+      boss.classList.remove('ready');
+    } else {
+      $('#boss-title').textContent = p.lastPlayable ? `Phase ${p.num} · masse critique du germe` : `Phase ${p.num} · masse critique vers ${p.next}`;
       $('#boss-num').textContent = `${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM`;
       $('#boss-fill').style.width = `${(p.progress * 100).toFixed(3)}%`;
       $('#boss-sub').textContent = p.ready ? `Prête : le passage consommera ${fmt(p.mass)} AM du stock` : net > 0 ? `Atteinte dans ${etaS} au rythme actuel` : 'Production à l\'arrêt';

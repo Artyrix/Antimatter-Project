@@ -94,6 +94,7 @@ function step(now) {
   const dt = Math.max(0, Math.min(0.1, gap / 1000));
   last = now;
   const p0 = performance.now();
+  Scene.setNav({ sys: state.phase >= 1, gal: state.phase >= 3 });
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },

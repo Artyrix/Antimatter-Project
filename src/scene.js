@@ -447,8 +447,58 @@ function resize() {
   sky.material.uniforms.uPix.value = THREE.MathUtils.degToRad(camera.fov) / (h * renderer.getPixelRatio());
 }
 
+// ---------- Navigation libre ----------
+// Molette vers l'arrière au bout du zoom : on monte d'un niveau (Lune → planète → système → galaxie).
+// Molette vers l'avant au plus près, dans le système : on plonge vers l'astre au centre de l'écran.
+// (Dans le système, un clic sur une planète ou le trou de ver y emmène aussi.)
+let nav = { sys: false, gal: false }, navPush = 0, navDir = 0, navAt = 0, navHint = null;
+export function setNav(n) { nav = n; }
+function parentOf(v) {
+  if (v === 'moon') return 'planet';
+  if (v === 'galaxie') return null;
+  if (v === 'system') return nav.gal ? 'galaxie' : null;
+  return nav.sys ? 'system' : null; // Berceau, autres planètes, Soleil, trou de ver
+}
+function centerTarget() {
+  // L'astre le plus proche du centre de l'écran, dans la vue du système.
+  const c = [];
+  for (const b of Object.values(bodies)) c.push([b.group.position, b.def.home ? 'planet' : b.def.id]);
+  c.push([sun.position || new THREE.Vector3(), 'sun']);
+  if (gate.group.visible) c.push([GATE_POS, 'porte']);
+  let best = null, bd = Infinity;
+  for (const [p, id] of c) { const q = p.clone().project(camera); if (q.z >= 1) continue; const d = Math.hypot(q.x, q.y); if (d < bd) { bd = d; best = id; } }
+  return best;
+}
+function showNavHint(text) {
+  if (!navHint) { navHint = document.createElement('div'); navHint.className = 'navhint'; el.appendChild(navHint); }
+  navHint.textContent = text; navHint.classList.add('on');
+  clearTimeout(navHint._t); navHint._t = setTimeout(() => navHint.classList.remove('on'), 1400);
+}
+const LABEL = { planet: 'Berceau', moon: 'la Lune', system: 'le système', galaxie: 'la galaxie', sun: 'le Soleil', porte: 'le trou de ver' };
+function bindWheelNav(cv) {
+  cv.addEventListener('wheel', (e) => {
+    if (trans || paused) return;
+    const now = performance.now();
+    const dir = Math.sign(e.deltaY);
+    if (dir !== navDir || now - navAt > 700) navPush = 0;
+    navDir = dir; navAt = now;
+    const d = camera.position.distanceTo(controls.target);
+    let to = null;
+    if (dir > 0 && d >= controls.maxDistance * 0.97) to = parentOf(view);
+    else if (dir < 0 && d <= controls.minDistance * 1.05) to = view === 'galaxie' ? 'system' : view === 'system' ? centerTarget() : null;
+    if (!to) { navPush = 0; return; }
+    navPush++;
+    // Trois crans au bout du zoom : on change de niveau (pas d'erreur sur un geste un peu long).
+    if (navPush < 3) { showNavHint(`${dir > 0 ? '▲' : '▼'} Continuez vers ${LABEL[to] || PLANET_NAME(to)}`); return; }
+    navPush = 0;
+    onViewCb(to);
+  }, { passive: true });
+}
+const PLANET_NAME = (id) => (bodies[id] ? bodies[id].def.name : id);
+
 function bindPointer() {
   const cv = renderer.domElement;
+  bindWheelNav(cv);
   let down = null;
   cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
   // Un clic sur l'astre suivi produit de l'antimatière ; un clic sur un autre astre y emmène la caméra.
