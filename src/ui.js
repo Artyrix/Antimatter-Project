@@ -9,6 +9,7 @@ import {
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
+import { GUIDE_STEPS, PAGE_NAME } from './guide.js';
 import { TASKS, crewTotal, crewFree, toggleCrew, PLUS } from './automation.js';
 import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
@@ -82,6 +83,7 @@ export function init(callbacks) {
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
   initBelt();
   document.addEventListener('click', onAutoBlockClick, true);
+  initGuide();
   $('#inst').addEventListener('pointermove', (e) => { const cv = instTab === 'dyson' && e.target.closest('#md-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
   $('#inst').addEventListener('pointerdown', (e) => {
     const cv = instTab === 'dyson' && e.target.closest('#md-cv'); if (!cv) return;
@@ -402,6 +404,7 @@ const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], b
 function openPage(p) {
   if (p === page) return;
   page = p;
+  if (p) state.guide.v[p] = 1;
   for (const [k, [sel, btn]] of Object.entries(PAGES)) { $(sel).hidden = k !== p; $(btn).classList.toggle('on', k === p); }
   $('#scene-btn').classList.toggle('on', !p);
   document.body.classList.toggle('tree-open', !!p);
@@ -426,7 +429,7 @@ function toggleTree(on) {
 // Lignes : [domaine de Berceau, catégories du système qui le prolongent] — ordre choisi pour que les domaines liés soient voisins.
 const ROWS = CATS.map((c) => c.id);
 const CAT_BY = Object.fromEntries(CATS.map((c) => [c.id, c]));
-const TR = { X0: 260, CW: 196, SLOT: 78, PAD: 34 };
+const TR = { X0: 260, CW: 210, SLOT: 112, PAD: 30 };
 let LAYOUT = null;
 function treeLayout() {
   if (LAYOUT) return LAYOUT;
@@ -471,7 +474,8 @@ function treeLayout() {
   for (const r of rows) { r.y0 -= oy; r.y1 -= oy; r.cy -= oy; }
   // Débuts de phase (x), pour les séparations verticales.
   const phX = base.map((b) => TR.X0 + b * TR.CW - TR.CW / 2);
-  LAYOUT = { ALL, P, rows, phX, phOf, rowOf, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2 - oy, y1: total / 2 - oy };
+  const colOf = new Map(ALL.map((t) => [t.id, depth.get(t.id)]));
+  LAYOUT = { ALL, P, rows, phX, phOf, rowOf, colOf, maxD, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2 - oy, y1: total / 2 - oy };
   return LAYOUT;
 }
 const laneOf = (t) => CAT_BY[t.cat];
@@ -648,6 +652,25 @@ function renderTree() {
       if (k) svg.push(`<line class="rsep" x1="${TR.X0 - 230}" y1="${r.y0}" x2="${L.x1}" y2="${r.y0}"/>`);
     });
     // Liens : pleins dans une même catégorie ; d'une catégorie à l'autre, discrets (sauf autour de la recherche choisie).
+    // Un lien ne traverse jamais une recherche ni son nom : il tourne dans l'espace libre entre deux colonnes,
+    // et passe les colonnes intermédiaires dans un couloir vide.
+    const occ = Array.from({ length: L.maxD + 1 }, () => []);
+    for (const t of ALL) { const [, y] = pos(t), s0 = st.get(t.id); occ[L.colOf.get(t.id)].push(s0 === 'hidden' ? [y - 12, y + 12] : [y - 27, y + (s0 === 'seen' ? 66 : 80)]); }
+    const route = (p, t) => {
+      const [x1, y1] = p ? pos(p) : [0, 0], [x2, y2] = pos(t), c1 = p ? L.colOf.get(p.id) : -1, c2 = L.colOf.get(t.id), G = 72;
+      const mid = []; for (let c = c1 + 1; c < c2; c++) mid.push(...occ[c]);
+      const free = (y) => mid.every(([a, b]) => y < a - 6 || y > b + 6);
+      let cy = y2;
+      if (!free(cy)) {
+        const cand = [y1, y2, ...mid.flatMap(([a, b]) => [a - 10, b + 10])].filter(free);
+        cy = cand.sort((a, b) => Math.abs(a - y1) + Math.abs(a - y2) - Math.abs(b - y1) - Math.abs(b - y2))[0] ?? y2;
+      }
+      const bend = (xa, ya, xb, yb) => { const m = (xb - xa) / 2; return `C${xa + m},${ya} ${xb - m},${yb} ${xb},${yb}`; };
+      const xa = x1 + (p ? G : 30), xb = x2 - G;
+      if (c2 - c1 <= 1) return `M${x1},${y1} H${xa} ${bend(xa, y1, xb, y2)} H${x2}`;
+      const xm = x1 + TR.CW - G, xn = x2 - TR.CW + G;
+      return `M${x1},${y1} H${xa} ${bend(xa, y1, xm, cy)} H${xn} ${bend(xn, cy, xb, y2)} H${x2}`;
+    };
     const links = [];
     for (const t of ALL) {
       const s0 = st.get(t.id), c = laneOf(t).color;
@@ -658,7 +681,7 @@ function renderTree() {
         const ghost = s0 === 'hidden' || ps === 'hidden';
         const cross = !p || L.rowOf(p) !== L.rowOf(t), hl = pickTech && (t.id === pickTech || (p && p.id === pickTech));
         const cls = `rl ${ghost ? 'ghost' : ps === 'done' ? 'on' : ''}${cross ? ' x' : ''}${hl ? ' hl' : ''}`;
-        (hl ? links : svg).push(`<path class="${cls}" d="${curve(x1, y1, x2, y2)}" style="--c:${hl ? '#ffffff' : c}"/>`);
+        (hl ? links : svg).push(`<path class="${cls}" data-f="${p ? p.id : ""}" data-t="${t.id}" d="${route(p, t)}" style="--c:${hl ? '#ffffff' : c}"/>`);
       }
     }
     svg.push(...links);
@@ -1097,9 +1120,96 @@ export function refresh() {
   renderTree();
   renderList();
   checkUnlocks();
+  renderGuide();
   if (tipFor && document.body.contains(tipFor) && tipFor.dataset.id) showTip(tipFor);
   else if (tipFor) hideTip();
 }
+
+// ---------- Guide intégré : une bulle à côté de l'élément concerné, un cadre autour ----------
+let gdKey = '', gdShown = null, gdTarget = null;
+const gdVis = (el) => { if (!el || el.closest('[hidden]')) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+function guideFind() {
+  const g = state.guide;
+  if (g.off) return null;
+  const c = { page, tab: instTab, pick: pickTech };
+  for (const s of GUIDE_STEPS) {
+    if (g.done.includes(s.id)) continue;
+    let ok = false; try { ok = !s.when || !!s.when(); } catch { ok = false; }
+    if (!ok) continue;
+    if (s.until) { let u = false; try { u = !!s.until(c); } catch { u = false; } if (u) { g.done.push(s.id); continue; } }
+    if (s.page !== '*' && s.page !== page) {
+      if (!s.lead || !s.page) continue;
+      const btn = $(PAGES[s.page][1]);
+      if (gdVis(btn)) return { s, el: btn, go: `Ouvrez la page <b>${PAGE_NAME[s.page]}</b>.` };
+      continue;
+    }
+    if (s.tab && instTab !== s.tab) {
+      if (!s.lead) continue;
+      const tb = $(`#in-tabs [data-itab="${s.tab}"]`);
+      if (gdVis(tb)) return { s, el: tb, go: `Ouvrez l'onglet <b>${TAB_NAME[s.tab]}</b>.` };
+      continue;
+    }
+    if (s.sel === '@planet') { if (page) continue; return { s, el: 'planet' }; }
+    const el = document.querySelector(s.sel);
+    if (gdVis(el)) return { s, el };
+  }
+  return null;
+}
+function renderGuide() {
+  let f = guideFind();
+  if (!$('#modal').hidden) f = null;
+  // Une étape « once » (événement du ciel) est apprise dès qu'elle a été montrée puis a disparu.
+  if (gdShown && gdShown.once && (!f || f.s !== gdShown) && !state.guide.done.includes(gdShown.id)) state.guide.done.push(gdShown.id);
+  gdShown = f ? f.s : null;
+  const box = $('#gd');
+  if (!f) { box.hidden = true; $('#gd-ring').hidden = true; gdTarget = null; gdKey = ''; return; }
+  const key = f.s.id + (f.go || '');
+  if (key !== gdKey) {
+    gdKey = key;
+    const n = GUIDE_STEPS.filter((s) => state.guide.done.includes(s.id)).length;
+    box.innerHTML = `<div class="gd-k"><span>Guide</span><em>${n + 1} / ${GUIDE_STEPS.length}</em></div><b class="gd-t">${f.s.t}</b><p>${f.go || f.s.x}</p>
+      <div class="gd-a">${f.s.ok && !f.go ? '<button class="gd-ok" data-gd="ok">Compris</button>' : ''}<button data-gd="skip">Passer</button><button data-gd="off">Couper le guide</button></div><i class="gd-ar"></i>`;
+  }
+  gdTarget = f.el;
+  box.hidden = false; $('#gd-ring').hidden = false;
+  guidePlace();
+}
+function guidePlace() {
+  const box = $('#gd');
+  if (box.hidden || !gdTarget) return;
+  let r;
+  if (gdTarget === 'planet') { const W = innerWidth, H = innerHeight, s = Math.min(W, H) * 0.32; r = { left: W / 2 - s, top: H / 2 - s, right: W / 2 + s, bottom: H / 2 + s }; }
+  else { if (!document.body.contains(gdTarget)) return; r = gdTarget.getBoundingClientRect(); }
+  const ring = $('#gd-ring'), P = 5;
+  Object.assign(ring.style, { left: `${r.left - P}px`, top: `${r.top - P}px`, width: `${r.right - r.left + 2 * P}px`, height: `${r.bottom - r.top + 2 * P}px` });
+  ring.classList.toggle('round', gdTarget === 'planet');
+  const bw = box.offsetWidth, bh = box.offsetHeight, W = innerWidth, H = innerHeight, G = 16, cy = (r.top + r.bottom) / 2, cx = (r.left + r.right) / 2;
+  const clampY = (v) => Math.max(70, Math.min(H - bh - 10, v)), clampX = (v) => Math.max(10, Math.min(W - bw - 10, v));
+  const opts = [
+    ['r', r.right + G, clampY(cy - bh / 2), r.right + G + bw <= W - 10],
+    ['l', r.left - G - bw, clampY(cy - bh / 2), r.left - G - bw >= 10],
+    ['b', clampX(cx - bw / 2), r.bottom + G, r.bottom + G + bh <= H - 10],
+    ['t', clampX(cx - bw / 2), r.top - G - bh, r.top - G - bh >= 70],
+  ];
+  const o = opts.find((q) => q[3]) || ['i', clampX(r.right - bw - 12), clampY(r.top + 12), true];
+  box.style.left = `${o[1]}px`; box.style.top = `${o[2]}px`; box.dataset.side = o[0];
+  const ar = box.querySelector('.gd-ar');
+  if (ar) { if (o[0] === 'r' || o[0] === 'l') { ar.style.top = `${Math.max(12, Math.min(bh - 12, cy - o[2]))}px`; ar.style.left = ''; } else { ar.style.left = `${Math.max(12, Math.min(bw - 12, cx - o[1]))}px`; ar.style.top = ''; } }
+}
+function initGuide() {
+  $('#gd').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-gd]'); if (!b || !gdShown) return;
+    if (b.dataset.gd === 'off') { state.guide.off = true; toast('Guide coupé. Paramètres › Guide pour le remettre.', 4); syncGuideOpt(); }
+    else state.guide.done.push(gdShown.id);
+    Sfx.tick(); save(); gdKey = ''; renderGuide();
+  });
+  $('#gd-on').addEventListener('change', (e) => { state.guide.off = !e.target.checked; save(); renderGuide(); });
+  $('#gd-reset').addEventListener('click', () => { state.guide.done = []; state.guide.off = false; syncGuideOpt(); save(); gdKey = ''; renderGuide(); toast('Les explications reviendront au fil de la partie.', 3); });
+  syncGuideOpt();
+  const loop = () => { requestAnimationFrame(loop); guidePlace(); };
+  requestAnimationFrame(loop);
+}
+const syncGuideOpt = () => { $('#gd-on').checked = !state.guide.off; };
 
 export function setTab() { listSig = ''; hideTip(); refresh(true); }
 
