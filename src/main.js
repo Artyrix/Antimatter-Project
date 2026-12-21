@@ -9,6 +9,14 @@ const offline = load();
 
 Scene.init(document.getElementById('scene'), {
   onClick: (x, y) => { Sfx.click(); UI.floatText(x, y, doClick()); },
+  asteroid: {
+    alert: (secs, km) => {
+      UI.asteroidAlert();
+      UI.toast(`<b>Astéroïde détecté</b><br>Trajectoire calculée : passage au plus près dans ${secs} s, à ${km.toLocaleString('fr-FR')} km d'altitude. Cliquez dessus quand il est à portée.`, 8);
+    },
+    capture: (manual, x, y) => UI.asteroidReward(manual, x, y),
+    chance: () => UI.captureChance(),
+  },
 });
 Scene.setView(state.view, true);
 
@@ -35,8 +43,8 @@ let lastUi = 0, lastSave = Date.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel') });
-  if (now - lastUi > 100) { lastUi = now; UI.refresh(); UI.updateAnomaly(); Sfx.update(state.owned.laser, tierOf('laser')); }
+  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') } });
+  if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, tierOf('laser')); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

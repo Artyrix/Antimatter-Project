@@ -11,7 +11,7 @@ export const U = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
 function fresh() {
   return {
-    v: 3, am: 0, total: 0, clicks: 0, clickTotal: 0, anomalies: 0,
+    v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], seen: [], phase: 0, view: 'planet', buffs: [],
     last: Date.now(), started: Date.now(),
@@ -35,12 +35,17 @@ function compute() {
     else if (u.type === 'synergy') bm[u.b] *= 1 + u.pct * state.owned[u.per];
   }
   const each = {};
-  let base = 0;
+  let base = 0, rp = 0;
   for (const b of BUILDINGS) {
-    each[b.id] = b.prod * bm[b.id] * global;
-    base += each[b.id] * state.owned[b.id];
+    if (b.res === 'rp') {
+      each[b.id] = b.prod * bm[b.id];
+      rp += each[b.id] * state.owned[b.id];
+    } else {
+      each[b.id] = b.prod * bm[b.id] * global;
+      base += each[b.id] * state.owned[b.id];
+    }
   }
-  cache = { each, base, clickMult, clickPct };
+  cache = { each, base, rp, clickMult, clickPct };
   return cache;
 }
 const C = () => cache || compute();
@@ -54,6 +59,7 @@ function buffMult(kind) {
 
 export const rateBase = () => C().base;
 export const rate = () => C().base * buffMult('prod');
+export const rpRate = () => C().rp;
 export const prodEach = (id) => C().each[id];
 export const clickValue = () => {
   const c = C();
@@ -86,8 +92,8 @@ export const upgradesAvailable = () =>
 
 export function buyUpgrade(id) {
   const u = U[id];
-  if (!u || state.ups.includes(id) || state.am < u.cost) return false;
-  state.am -= u.cost; state.ups.push(id); invalidate();
+  if (!u || state.ups.includes(id) || state.rp < u.cost) return false;
+  state.rp -= u.cost; state.ups.push(id); invalidate();
   return true;
 }
 
@@ -98,17 +104,21 @@ export function addBuff(kind, x, secs, name) {
 export function tick(dt) {
   const g = rate() * dt;
   state.am += g; state.total += g;
+  const r = rpRate() * dt;
+  state.rp += r; state.rpTotal += r;
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
 }
 
 export function phaseInfo() {
   const p = PHASES[state.phase];
-  return { ...p, progress: Math.min(1, state.total / p.goal), ready: state.total >= p.goal, lastPlayable: state.phase >= MAX_PHASE };
+  // La jauge suit la production par seconde (sans les bonus temporaires).
+  const r = rateBase();
+  return { ...p, rate: r, progress: Math.min(1, r / p.goal), ready: r >= p.goal, lastPlayable: state.phase >= MAX_PHASE };
 }
 
 export function expand() {
   const p = PHASES[state.phase];
-  if (state.total < p.goal || state.phase >= MAX_PHASE) return false;
+  if (rateBase() < p.goal || state.phase >= MAX_PHASE) return false;
   state.phase++;
   return true;
 }
@@ -138,6 +148,7 @@ export function load() {
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
   const gain = rateBase() * secs;
   state.am += gain; state.total += gain;
+  state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   return { secs, gain };
 }
 

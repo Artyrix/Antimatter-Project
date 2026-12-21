@@ -11,6 +11,8 @@ import {
 import { bakePlanet, bakeSky } from './bake.js';
 import { Installations } from './stations.js';
 import { Aurora } from './aurora.js';
+import { LunarWorks } from './lune.js';
+import { Asteroids } from './asteroid.js';
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -46,6 +48,7 @@ let dyson, harvest, grid, geo, curtains;
 const orbitLines = [];
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
+let lunar, asteroids, astroCb = null;
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const tmp = new THREE.Vector3();
@@ -244,7 +247,8 @@ function buildFx() {
   bodies.colosse.tilt.add(harvest);
 }
 
-export function init(container, { onClick }) {
+export function init(container, { onClick, asteroid }) {
+  astroCb = asteroid;
   el = container;
   onClickCb = onClick;
   GLOW = glowTexture();
@@ -289,12 +293,14 @@ export function init(container, { onClick }) {
   moonOrbit = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(mpts), new THREE.LineBasicMaterial({
     color: '#4f8c99', transparent: true, opacity: 0, depthWrite: false }));
   home.group.add(moonOrbit);
+  lunar = new LunarWorks(moon.group, 0.27, home.group, GLOW);
   moon.label = document.createElement('div');
   moon.label.className = 'label';
   moon.label.innerHTML = 'Lune<span>191 000 km</span>';
   labelLayer.appendChild(moon.label);
   buildOrbits();
   buildFx();
+  asteroids = new Asteroids(home.group, labelLayer, camera, el, GLOW, astroCb, location.hash.startsWith('#dev'));
   placeBodies();
 
   new ResizeObserver(resize).observe(el);
@@ -392,7 +398,7 @@ export function setView(v, instant = false) {
 }
 
 export const currentView = () => view;
-export const _debug = () => ({ camera, controls, inst, home, THREE });
+export const _debug = () => ({ camera, controls, inst, home, moon, asteroids, lunar, THREE });
 export function _follow(obj, dist = 0.05) {
   follow = obj;
   controls.minDistance = 0.005;
@@ -463,8 +469,12 @@ export function update(dt, vis, extra = {}) {
   aurora.material.uniforms.uAur.value = o.magneto > 0 ? 0.25 + 0.75 * (1 - Math.exp(-o.magneto / 40)) : 0;
   aurora.material.uniforms.uTime.value = time;
   curtains.update(time, aurora.material.uniforms.uAur.value);
-  moon.mat.uniforms.uDev.value = o.dyson > 0 ? 0.2 + 0.8 * (1 - Math.exp(-o.dyson / 25)) : 0;
-  inst.update(dt, o, { ...extra, pix: (d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight }, home.group.position);
+  // Lumières de la base de recherche lunaire.
+  moon.mat.uniforms.uDev.value = o.labo > 0 ? 0.12 + 0.4 * (1 - Math.exp(-o.labo / 40)) : 0;
+  asteroids.update(dt, o, view === 'planet' && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
+  const pix = (d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight;
+  inst.update(dt, o, { ...extra, pix }, home.group.position);
+  lunar.update(dt, o, extra.tiers || {}, pix);
   dyson.geometry.setDrawRange(0, Math.min(5000, o.dyson * 40));
   dyson.rotation.y += dt * 0.03;
   harvest.geometry.setDrawRange(0, Math.min(500, o.gazier * 8));

@@ -1,10 +1,11 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.3.6';
+export const VERSION = '0.4.0';
 
 export const PHASES = [
-  { id: 'planete', num: 'I', name: 'Planète', goal: 1e7, next: 'le système solaire', cta: 'Étendre au système solaire' },
-  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e12, next: 'la galaxie', cta: 'Étendre à la galaxie' },
+  // goal : production à atteindre (AM/s) pour passer à la phase suivante.
+  { id: 'planete', num: 'I', name: 'Planète', goal: 4000, next: 'le système solaire', cta: 'Étendre au système solaire' },
+  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'la galaxie', cta: 'Étendre à la galaxie' },
 ];
 // Dernière phase jouable dans cette version.
 export const MAX_PHASE = 1;
@@ -21,6 +22,16 @@ export const BUILDINGS = [
       ['Laser excimère', 'Faisceau ultraviolet (351 nm).'],
       ['Ultraviolet extrême', 'Faisceau à 13 nm, à la limite des rayons X.'],
       ['Laser à rayons X', 'Laser à électrons libres : le faisceau devient blanc.'],
+    ] },
+  { id: 'labo', phase: 0, res: 'rp', icon: '⟁', color: '#7fffd4', cost: 50, prod: 0.25,
+    name: 'Base de recherche lunaire', unit: 'laboratoire', units: 'laboratoires',
+    desc: "Des laboratoires enterrés sous la surface de la Lune, loin des vibrations de la planète. Ils produisent les points de recherche qui financent toutes les améliorations.",
+    tiers: [
+      ['Calcul distribué', 'Les laboratoires partagent leurs données.'],
+      ['Télescopes de face cachée', 'Un ciel sans aucune interférence.'],
+      ['Intelligence de laboratoire', 'Les expériences se conçoivent seules.'],
+      ['Ordinateurs quantiques', 'Des simulations exactes du vide.'],
+      ['Théorie unifiée', 'Plus rien n\'échappe aux équations.'],
     ] },
   { id: 'magneto', phase: 0, icon: '◎', color: '#9fb4ff', cost: 100, prod: 1,
     name: 'Pièges magnétiques', unit: 'piège', units: 'pièges',
@@ -52,8 +63,38 @@ export const BUILDINGS = [
       ['Champ critique', 'Chaque plateforme opère à la limite du vide.'],
       ['Rupture contrôlée du vide', 'Le vide cède à la demande.'],
     ] },
+  { id: 'catapulte', phase: 0, icon: '⇡', color: '#cfd6e6', cost: 60000, prod: 190,
+    name: 'Catapulte lunaire', unit: 'catapulte', units: 'catapultes',
+    desc: "Des mines lunaires extraient métaux et cibles ; un rail électromagnétique les lance vers la planète. Sans atmosphère ni champ magnétique, la Lune est le chantier idéal.",
+    tiers: [
+      ['Rail supraconducteur', 'Les capsules partent plus vite.'],
+      ['Mines automatisées', 'L\'extraction ne s\'arrête jamais.'],
+      ['Capsules à freinage aérien', 'Les cargos arrivent intacts.'],
+      ['Double rail', 'Deux fois plus de lancements.'],
+      ['Pont orbital', 'Un flux continu entre la Lune et la planète.'],
+    ] },
+  { id: 'collune', phase: 0, icon: '◍', color: '#e6d7a8', cost: 300000, prod: 760,
+    name: 'Collisionneur lunaire', unit: 'section', units: 'sections',
+    desc: "Un anneau d'accélérateur qui fait le tour de la Lune. Pas d'air, pas de pompes à vide : le vide spatial suffit, et la circonférence n'a plus de limite.",
+    tiers: [
+      ['Aimants lunaires', 'Fabriqués sur place avec le métal des mines.'],
+      ['Faisceaux croisés', 'Deux faisceaux en sens contraire.'],
+      ['Énergie de la face éclairée', 'Le Soleil alimente l\'anneau sans interruption.'],
+      ['Détecteurs géants', 'Chaque collision est exploitée.'],
+      ['Anneau polaire', 'Un second anneau passe par les pôles.'],
+    ] },
+  { id: 'capteur', phase: 0, icon: '⊛', color: '#ffb86b', cost: 1.5e6, prod: 2600,
+    name: "Capteurs d'astéroïdes", unit: 'capteur', units: 'capteurs',
+    desc: "Des remorqueurs en orbite haute guettent les astéroïdes de passage et les détournent vers les raffineries. Chaque capteur peut aussi intercepter seul un astéroïde qui frôle la planète.",
+    tiers: [
+      ['Radars à longue portée', 'Les astéroïdes sont détectés plus tôt.'],
+      ['Faisceaux tracteurs', 'Prise plus sûre au passage.'],
+      ['Raffineries orbitales', 'Le métal capturé est traité sur place.'],
+      ['Flotte de remorqueurs', 'Plusieurs interceptions à la fois.'],
+      ['Déviation gravitationnelle', 'Plus aucun astéroïde ne passe sans être pris.'],
+    ] },
 
-  { id: 'gazier', phase: 1, icon: '♃', color: '#ffc48c', cost: 1.4e6, prod: 1400,
+  { id: 'gazier', phase: 1, icon: '♃', color: '#ffc48c', cost: 8e6, prod: 9000,
     name: 'Moissonneurs gazeux', unit: 'moissonneur', units: 'moissonneurs',
     desc: "Des vaisseaux plongent dans l'atmosphère de Colosse. La géante gazeuse fournit l'hydrogène des faisceaux, et sa magnétosphère piège des antiprotons par milliards.",
     tiers: [
@@ -63,7 +104,7 @@ export const BUILDINGS = [
       ['Siphon atmosphérique', 'Un flux continu remonte vers l\'orbite.'],
       ['Pompage du noyau', 'L\'hydrogène métallique du cœur est exploité.'],
     ] },
-  { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 2e7, prod: 7800,
+  { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 1e8, prod: 60000,
     name: 'Essaim de Dyson', unit: 'essaim', units: 'essaims',
     desc: "Des milliards de collecteurs en orbite de l'étoile captent sa lumière. L'énergie, renvoyée par faisceaux, alimente des usines de paires.",
     tiers: [
@@ -73,7 +114,7 @@ export const BUILDINGS = [
       ['Coquille partielle', 'Un dixième de l\'étoile est couvert.'],
       ['Sphère complète', 'Plus un photon ne s\'échappe.'],
     ] },
-  { id: 'catalyseur', phase: 1, icon: '☀', color: '#ff9c7a', cost: 3.3e8, prod: 44000,
+  { id: 'catalyseur', phase: 1, icon: '☀', color: '#ff9c7a', cost: 1.5e9, prod: 400000,
     name: 'Catalyse stellaire', unit: 'catalyseur', units: 'catalyseurs',
     desc: "On ensemence le cœur de l'étoile. Une partie de sa fusion produit directement des paires matière-antimatière, extraites par les pôles magnétiques.",
     tiers: [
@@ -99,11 +140,19 @@ export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 export const UPGRADES = [];
 
+// Les améliorations se paient en points de recherche (PR). On part d'un coût de référence en AM
+// et on le comprime : la recherche progresse bien moins vite que la production.
+function rpCost(am) {
+  const v = 10 * Math.pow(am / 100, 0.35);
+  const m = Math.pow(10, Math.floor(Math.log10(v)) - 1);
+  return Math.max(5, Math.round(v / m) * m);
+}
+
 BUILDINGS.forEach((b) => TIERS.forEach((t, i) => UPGRADES.push({
   id: `${b.id}-${i + 1}`, type: 'tier', b: b.id, tier: i + 1, x: 2, cost: b.cost * t.c,
   icon: b.icon, badge: ROMAN[i], color: b.id === 'laser' ? LASER_COLORS[i + 1] : b.color,
   name: b.tiers[i][0], group: b.name,
-  desc: `${b.tiers[i][1]} Production des ${b.units} ×2.`,
+  desc: `${b.tiers[i][1]} ${b.res === 'rp' ? 'Recherche' : 'Production'} des ${b.units} ×2.`,
   req: (s) => s.owned[b.id] >= t.n,
 })));
 
@@ -137,3 +186,6 @@ UPGRADES.push(
   { id: 'syn-4', type: 'synergy', b: 'vide', per: 'dyson', pct: 0.02, cost: 5e8, icon: '⇄', color: '#ff8ce6', group: 'Synergie',
     name: 'Vide sous tension solaire', desc: 'Extraction du vide +2 % par essaim de Dyson.', req: (s) => s.owned.dyson >= 5 },
 );
+
+// Conversion finale des coûts en points de recherche.
+for (const u of UPGRADES) u.cost = rpCost(u.cost);

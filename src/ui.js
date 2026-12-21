@@ -1,10 +1,10 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
 import { BUILDINGS, PHASES, VERSION } from './data.js';
 import {
-  state, B, U, rate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade, tierOf,
+  state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade, tierOf,
   phaseInfo, expand, addBuff, reset, save, DEV,
 } from './game.js';
-import { duration, fmt, am } from './format.js';
+import { duration, fmt, am, pr, unitOf } from './format.js';
 import * as Sfx from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -57,7 +57,6 @@ export function init(callbacks) {
   $('#reset').addEventListener('click', () => {
     if (confirm('Effacer complètement la partie ?')) { reset(); location.reload(); }
   });
-  $('#anomaly').addEventListener('click', clickAnomaly);
   $('#modal').addEventListener('click', (e) => { if (e.target.closest('.cta')) closeModal(); });
   window.addEventListener('keydown', (e) => { if (!$('#modal').hidden && (e.key === 'Enter' || e.key === 'Escape')) closeModal(); });
 
@@ -71,7 +70,6 @@ export function init(callbacks) {
   }
   // Une partie reprise ne rejoue pas les pop-up des méthodes déjà en service.
   for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !state.seen.includes(b.id)) state.seen.push(b.id);
-  scheduleAnomaly(true);
   refresh(true);
 }
 
@@ -119,7 +117,7 @@ function renderList() {
     const n = state.owned[b.id];
     row.querySelector('.cost').textContent = am(c);
     row.querySelector('.count').textContent = n || '';
-    const sub = `${pips(tierOf(b.id))}<span>${n ? `${fmt(prodEach(b.id) * n)} AM/s` : 'Hors service'}</span>`;
+    const sub = `${pips(tierOf(b.id))}<span>${n ? `${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : 'Hors service'}</span>`;
     const s = row.querySelector('.sub');
     if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
     row.classList.toggle('poor', state.am < c);
@@ -135,7 +133,7 @@ function renderUpgrades() {
       ? ups.map((u) => `<div class="up" data-id="${u.id}" style="--c:${u.color}">${u.icon}${u.badge ? `<i>${u.badge}</i>` : ''}</div>`).join('')
       : '<div class="none">Aucune recherche disponible</div>';
   }
-  for (const t of document.querySelectorAll('#upgrades .up')) t.classList.toggle('poor', state.am < U[t.dataset.id].cost);
+  for (const t of document.querySelectorAll('#upgrades .up')) t.classList.toggle('poor', state.rp < U[t.dataset.id].cost);
 }
 
 function renderTabs() {
@@ -155,7 +153,7 @@ function showTip(t) {
     const u = U[t.dataset.id];
     tip.style.setProperty('--c', u.color);
     tip.innerHTML = `<div class="tt-kick">${u.group}${u.badge ? ` · palier ${u.badge}` : ''}</div>
-      <div class="tt-head"><b>${u.name}</b><span class="${state.am < u.cost ? 'red' : ''}">${am(u.cost)}</span></div>
+      <div class="tt-head"><b>${u.name}</b><span class="rp ${state.rp < u.cost ? 'red' : ''}">${pr(u.cost)}</span></div>
       <div class="tt-desc">${u.desc}</div>`;
   } else {
     const b = B[t.dataset.id];
@@ -164,8 +162,9 @@ function showTip(t) {
     tip.innerHTML = `<div class="tt-kick">Méthode de production · palier ${tierOf(b.id)}/5</div>
       <div class="tt-head"><b>${b.name}</b><span class="${state.am < costOf(b, qty) ? 'red' : ''}">${am(costOf(b, qty))}</span></div>
       <div class="tt-desc">${b.desc}</div>
-      <div class="tt-stats"><span>Par ${b.unit} : <b>${fmt(each)} AM/s</b></span>
-      ${n ? `<span>${n} ${n > 1 ? b.units : b.unit} : <b>${fmt(tot)} AM/s</b> · ${r ? Math.round((tot / r) * 100) : 0} % du total</span>` : ''}</div>`;
+      <div class="tt-stats"><span>Par ${b.unit} : <b>${fmt(each)} ${unitOf(b)}/s</b></span>
+      ${n ? `<span>${n} ${n > 1 ? b.units : b.unit} : <b>${fmt(tot)} ${unitOf(b)}/s</b>${b.res === 'rp' ? '' : ` · ${r ? Math.round((tot / r) * 100) : 0} % du total`}</span>` : ''}
+      ${b.id === 'capteur' && n ? `<span>Interception automatique : <b>${Math.round(captureChance() * 100)} %</b> des astéroïdes</span>` : ''}</div>`;
   }
   tip.style.display = 'block';
   const r = t.getBoundingClientRect();
@@ -182,6 +181,9 @@ function renderHud() {
   $('#am').textContent = fmt(state.am, true);
   const r = rate();
   $('#rate').innerHTML = `<span class="tri">▲</span>${fmt(r)} <span class="per">AM/s</span>`;
+  const rr = rpRate();
+  $('#rp').hidden = state.rp <= 0 && rr <= 0;
+  $('#rp').innerHTML = `<span class="sym">⟁</span>${fmt(state.rp)} <span class="per">PR</span><span class="rps">+${fmt(rr)}/s</span>`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
@@ -202,7 +204,7 @@ function renderHud() {
     $('#goal-title').textContent = 'Objectif de phase';
     $('#goal-label').textContent = p.ready ? `${cap(p.next)} est à portée` : `Atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
-    $('#goal-num').textContent = `${am(Math.min(state.total, p.goal))} produits sur ${am(p.goal)}`;
+    $('#goal-num').textContent = `Production ${fmt(p.rate)} AM/s sur ${fmt(p.goal)} AM/s requis`;
     $('#expand').hidden = !p.ready;
     $('#expand').textContent = p.cta;
   }
@@ -263,7 +265,7 @@ function methodPopup(b) {
     <div class="m-sub">Phase ${p.num} · ${p.name}</div>
     <p class="m-desc">${b.desc}</p>
     <div class="m-stats">
-      <div><label>Par ${b.unit}</label><b>${fmt(b.prod)} AM/s</b></div>
+      <div><label>Par ${b.unit}</label><b>${fmt(b.prod)} ${unitOf(b)}/s</b></div>
       <div><label>Coût</label><b>${am(costOf(b, 1))}</b></div>
       <div><label>Améliorations</label><b>5 paliers</b></div>
     </div>
@@ -311,49 +313,37 @@ export function banner(title, sub) {
   b.classList.add('show');
 }
 
-// ---------- Anomalies (bonus à cliquer) ----------
+// ---------- Astéroïdes (bonus à capturer) ----------
 
-let anomalyAt = 0, anomalyUntil = 0;
-function scheduleAnomaly(first = false) {
-  const [a, b] = DEV ? [5, 10] : first ? [60, 120] : [90, 210];
-  anomalyAt = Date.now() + (a + Math.random() * (b - a)) * 1000;
+// Probabilité qu'un astéroïde soit intercepté seul par les capteurs.
+export function captureChance() {
+  const n = state.owned.capteur || 0;
+  if (!n) return 0;
+  return Math.min(0.95, 0.15 + 0.08 * Math.log2(1 + n) + 0.05 * tierOf('capteur'));
 }
 
-export function updateAnomaly() {
-  const el = $('#anomaly');
-  const now = Date.now();
-  if (!anomalyUntil && now >= anomalyAt) {
-    const area = $('#scene').getBoundingClientRect();
-    el.style.left = `${area.left + 170 + Math.random() * (area.width - 340)}px`;
-    el.style.top = `${area.top + 170 + Math.random() * (area.height - 330)}px`;
-    el.className = 'show';
-    Sfx.anomaly();
-    anomalyUntil = now + 13000;
-  } else if (anomalyUntil && now >= anomalyUntil) {
-    el.className = '';
-    anomalyUntil = 0;
-    scheduleAnomaly();
-  }
-}
-
-function clickAnomaly(e) {
-  if (!anomalyUntil) return;
-  $('#anomaly').className = '';
-  anomalyUntil = 0;
-  scheduleAnomaly();
+// manual : clic du joueur au bon moment ; sinon interception automatique (récompense réduite).
+export function asteroidReward(manual, x, y) {
   state.anomalies++;
   Sfx.capture();
-  if (Math.random() < 0.5 && rate() > 0) {
+  const k = manual ? 1 : 0.5;
+  if (manual && Math.random() < 0.45 && rate() > 0) {
     addBuff('prod', 7, 45, 'Flux ×7');
-    toast('<b>Rayon cosmique capturé</b><br>Gerbe de particules exploitée : production ×7 pendant 45 s.');
+    toast('<b>Astéroïde capturé</b><br>Noyau riche en antiprotons piégés : production ×7 pendant 45 s.');
   } else {
-    const g = Math.max(13, Math.min(state.am * 0.15, rate() * 900) + 13);
+    const g = Math.max(13, Math.min(state.am * 0.15, rate() * 900) + 13) * k;
     state.am += g; state.total += g;
-    toast(`<b>Antinoyau capturé</b><br>+${am(g)} récupérés dans la gerbe.`);
-    floatText(e.clientX, e.clientY, g);
+    const rp = Math.max(5, rpRate() * 120) * k;
+    state.rp += rp; state.rpTotal += rp;
+    toast(manual
+      ? `<b>Astéroïde capturé</b><br>Minerai raffiné : +${am(g)} et +${pr(rp)}.`
+      : `<b>Interception automatique</b><br>Les capteurs ont détourné l'astéroïde : +${am(g)} et +${pr(rp)}.`);
+    if (x != null) floatText(x, y, g);
   }
   save();
 }
+
+export function asteroidAlert() { Sfx.anomaly(); }
 
 export function offlineReport(r) {
   if (r && r.secs > 60 && r.gain > 0) {

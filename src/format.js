@@ -28,6 +28,9 @@ export function fmt(n, precise = false) {
 }
 
 export const am = (n, precise = false) => `${fmt(n, precise)} AM`;
+export const pr = (n) => `${fmt(n)} PR`;
+// Unité de production d'une méthode (AM ou points de recherche).
+export const unitOf = (b) => (b.res === 'rp' ? 'PR' : 'AM');
 
 export function duration(secs) {
   secs = Math.round(secs);
