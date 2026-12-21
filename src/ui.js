@@ -79,7 +79,8 @@ export function init(callbacks) {
   // Arbre de recherche : fenêtre libre. Échap ou un clic ailleurs la ferme.
   $('#tree-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTree(); });
   $('#rt-close').addEventListener('click', () => toggleTree(false));
-  makeFloat($('#rtree'), 'rtree', { at: 'center' });
+  makeFloat($('#rt-cardw'), 'rtcard');
+  $('#rt-cardx').addEventListener('click', () => { $('#rt-cardw').hidden = true; Sfx.tick(); });
   makeFloat($('#rwid'), 'rwid', { at: 'left' });
   $('#rwid').addEventListener('click', (e) => { if (e.target.closest('.fw-body')) toggleTree(true); });
   window.addEventListener('keydown', (e) => {
@@ -89,7 +90,7 @@ export function init(callbacks) {
   });
   window.addEventListener('pointerdown', (e) => {
     if ($('#rtree').hidden || !$('#modal').hidden) return;
-    if (e.target.closest('#rtree, #tree-btn, #rwid, #opts')) return;
+    if (e.target.closest('#rtree, #tree-btn, #rwid, #opts, #scene')) return;
     toggleTree(false);
   }, true);
   // Glisser pour se déplacer, molette pour zoomer (autour du pointeur).
@@ -116,7 +117,7 @@ export function init(callbacks) {
   $('#rt-grid').addEventListener('click', (e) => {
     if (drag && drag.moved) return;
     const n = e.target.closest('.rn[data-id]');
-    if (n) { pickTech = n.dataset.id; Sfx.tick(); cardSig = ''; treeSig = ''; refresh(true); }
+    if (n) { pickTech = n.dataset.id; $('#rt-cardw').hidden = false; Sfx.tick(); cardSig = ''; treeSig = ''; refresh(true); }
   });
   $('#rt-card').addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
@@ -365,44 +366,39 @@ function toggleTree(on) {
   Sfx.tick();
   hideTip();
   treeSig = ''; cardSig = '';
-  if (open) { treeView = null; renderTree(); }
+  if (open) { treeView = null; $('#rt-cardw').hidden = false; renderTree(); }
 }
 
-// Ordre des domaines choisi pour que ceux qui dépendent l'un de l'autre soient voisins.
-const LANE_ANG = [-125, -62, 0, 132, 66]; // Optique, Magnétisme, Particules, Astéroïdes, Lune (degrés)
+// Rangé par catégorie : chaque domaine a son secteur ; la profondeur dans le domaine éloigne du centre.
+// Berceau au centre (5 domaines), le système autour (6 domaines), chacun près du domaine dont il prolonge la recherche.
+const LANE_ANG = [-54, -126, 18, 162, 90];          // Optique, Magnétisme, Particules, Astéroïdes, Lune (degrés)
+const SYS_ANG = [-50, 150, -100, -158, 12, 82];       // Ardentes, Rocheuses, Gazeuses, Glacées, Étoile, Logistique
+const TR = { R0: 210, ST: 125, GAP: 118 };           // premier anneau, pas entre anneaux, écart minimal entre deux nœuds
 let LAYOUT = null;
 function treeLayout() {
   if (LAYOUT) return LAYOUT;
   const ALL = [...TECHS, ...SYS_TECHS];
   const P = new Map();
-  const R0 = 170, ST = 118, SPREAD = 95;
-  const order = [...ALL].sort((a, b) => (!!a.sys - !!b.sys) || (a.col - b.col));
-  const ang = new Map(), depth = new Map();
-  for (let pass = 0; pass < 3; pass++) for (const t of order) {
-    const ps = t.req.filter((r) => ang.has(r));
-    let a = t.sys ? SYS_LANES[t.lane].ang : LANE_ANG[t.lane];
-    if (ps.length) {
-      const m = ps.reduce((s0, r) => s0 + ang.get(r), 0) / ps.length;
-      a = t.sys ? m : 0.55 * a + 0.45 * m;
-    }
-    ang.set(t.id, a);
-    const d = ps.length ? Math.max(...ps.map((r) => depth.get(r))) + 1 : (t.sys ? 1 : t.col);
-    depth.set(t.id, Math.max(d, t.sys ? 0 : t.col));
-  }
+  const RS0 = TR.R0 + 5.3 * TR.ST;
+  const groups = new Map(); // domaine + anneau → nœuds
   for (const t of ALL) {
-    const a = (ang.get(t.id) * Math.PI) / 180, r = R0 + depth.get(t.id) * ST, o = (t.off || 0) * SPREAD;
-    P.set(t.id, [Math.cos(a) * r - Math.sin(a) * o, Math.sin(a) * r + Math.cos(a) * o]);
+    const k = `${t.sys ? 's' : 'b'}${t.lane}|${t.col}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
   }
-  // Écarter les nœuds trop proches (le centre reste fixe).
-  for (let it = 0; it < 80; it++) {
-    for (let i = 0; i < ALL.length; i++) for (let j = i + 1; j < ALL.length; j++) {
-      const a = P.get(ALL[i].id), b = P.get(ALL[j].id);
-      const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, m = 112;
-      if (d < m) { const k = (m - d) / 2 / d; a[0] -= dx * k; a[1] -= dy * k; b[0] += dx * k; b[1] += dy * k; }
-    }
-    for (const t of ALL) { const p = P.get(t.id), d = Math.hypot(p[0], p[1]); if (d < 150) { p[0] *= 150 / d; p[1] *= 150 / d; } }
+  for (const [, ts] of groups) {
+    ts.sort((a, b) => (a.off || 0) - (b.off || 0));
+    const t0 = ts[0];
+    const r = t0.sys ? RS0 + t0.col * TR.ST : TR.R0 + t0.col * TR.ST;
+    const width = ((t0.sys ? 46 : 62) * Math.PI) / 180; // largeur utile du secteur
+    const step = ts.length > 1 ? Math.max(TR.GAP / r, Math.min(width / (ts.length - 1), (1.5 * TR.GAP) / r)) : 0;
+    const c = ((t0.sys ? SYS_ANG : LANE_ANG)[t0.lane] * Math.PI) / 180;
+    ts.forEach((t, i) => {
+      const a = ts.length === 1 ? c + (t.off || 0) * 0.25 * (width / 2) : c + (i - (ts.length - 1) / 2) * step;
+      P.set(t.id, [Math.cos(a) * r, Math.sin(a) * r]);
+    });
   }
-  LAYOUT = { ALL, P };
+  LAYOUT = { ALL, P, RS0 };
   return LAYOUT;
 }
 const laneOf = (t) => (t.sys ? SYS_LANES : LANES)[t.lane];
@@ -423,7 +419,7 @@ function fitTree(force) {
   const vis = ALL.filter((t) => nodeState(t) !== 'hidden').map((t) => P.get(t.id)).concat([[0, 0]]);
   const x0 = Math.min(...vis.map((p) => p[0])) - 100, x1 = Math.max(...vis.map((p) => p[0])) + 100;
   const y0 = Math.min(...vis.map((p) => p[1])) - 70, y1 = Math.max(...vis.map((p) => p[1])) + 80;
-  const z = Math.max(0.45, Math.min(1.15, W / (x1 - x0), H / (y1 - y0)));
+  const z = Math.max(0.78, Math.min(1.15, W / (x1 - x0), H / (y1 - y0))); // jamais trop petit pour être lu
   treeView = { x: W / 2 - ((x0 + x1) / 2) * z, y: H / 2 - ((y0 + y1) / 2) * z, z };
 }
 function applyTreeView() {
@@ -432,7 +428,7 @@ function applyTreeView() {
 }
 
 // Brouillard : nébuleuse sombre, percée autour de ce qui est connu (calculée une fois par changement).
-const FOG_EXT = 1500, FOG_STEP = 6; // demi-taille du monde couvert, pixels du monde par pixel de brouillard
+const FOG_EXT = 1900, FOG_STEP = 7; // demi-taille du monde couvert, pixels du monde par pixel de brouillard
 let fogNoise = null;
 function drawFog(canvas, holes) {
   const N = Math.round((FOG_EXT * 2) / FOG_STEP);
@@ -462,7 +458,7 @@ function drawFog(canvas, holes) {
   const g = canvas.getContext('2d'), img = g.createImageData(N, N), D = img.data;
   for (let i = 0; i < N * N; i++) {
     const n = fogNoise[i], edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
-    D[i * 4] = 10 + 22 * n; D[i * 4 + 1] = 9 + 14 * n; D[i * 4 + 2] = 22 + 30 * n; D[i * 4 + 3] = (1 - edge) * (0.92 + 0.08 * n) * 255;
+    D[i * 4] = 10 + 22 * n; D[i * 4 + 1] = 9 + 14 * n; D[i * 4 + 2] = 22 + 30 * n; D[i * 4 + 3] = (1 - edge) * (0.62 + 0.2 * n) * 255;
   }
   g.putImageData(img, 0, 0);
 }
@@ -506,15 +502,20 @@ function renderTree() {
         svg.push(`<line class="rl ${ps === 'done' ? 'on' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="--c:${c}"/>`);
       }
     }
-    // Noms des domaines : seulement là où l'on voit déjà quelque chose.
-    const names = [...LANES.map((L, i) => [L, ALL.filter((t) => !t.sys && t.lane === i)]), ...SYS_LANES.map((L, i) => [L, ALL.filter((t) => t.sys && t.lane === i)])]
-      .map(([L, ts]) => {
-        const v = ts.filter((t) => st.get(t.id) !== 'hidden');
-        if (!v.length) return '';
-        const n = v.reduce((a, b) => (Math.hypot(...pos(a)) < Math.hypot(...pos(b)) ? a : b));
-        const [x, y] = pos(n), d = Math.hypot(x, y) || 1;
-        return `<div class="rt-lane" style="left:${x + (x / d) * 30}px;top:${y + (y / d) * 30 - (y < 0 ? 46 : -58)}px;--c:${L.color}">${L.name}</div>`;
+    // Catégories : un nom au bord intérieur de chaque secteur, seulement là où l'on voit déjà quelque chose.
+    const { RS0 } = treeLayout();
+    const names = [...LANES.map((L, i) => [L, LANE_ANG[i], TR.R0 - 62, ALL.filter((t) => !t.sys && t.lane === i)]),
+      ...SYS_LANES.map((L, i) => [L, SYS_ANG[i], RS0 - 66, ALL.filter((t) => t.sys && t.lane === i)])]
+      .map(([L, deg, r, ts]) => {
+        if (!ts.some((t) => st.get(t.id) !== 'hidden')) return '';
+        const a = (deg * Math.PI) / 180;
+        return `<div class="rt-lane" style="left:${Math.cos(a) * r}px;top:${Math.sin(a) * r - 7}px;--c:${L.color}">${L.name}</div>`;
       }).join('');
+    // Séparations entre secteurs (le brouillard les cache là où rien n'est exploré).
+    const sepA = (arr) => { const v = [...arr].sort((a, b) => a - b); return v.map((x, i) => { const y = i + 1 < v.length ? v[i + 1] : v[0] + 360; return (x + y) / 2; }); };
+    for (const d of sepA(LANE_ANG)) { const a = (d * Math.PI) / 180; svg.unshift(`<line class="rsep" x1="${Math.cos(a) * 120}" y1="${Math.sin(a) * 120}" x2="${Math.cos(a) * (RS0 - 90)}" y2="${Math.sin(a) * (RS0 - 90)}"/>`); }
+    for (const d of sepA(SYS_ANG)) { const a = (d * Math.PI) / 180; svg.unshift(`<line class="rsep" x1="${Math.cos(a) * (RS0 - 40)}" y1="${Math.sin(a) * (RS0 - 40)}" x2="${Math.cos(a) * (RS0 + 3.6 * TR.ST)}" y2="${Math.sin(a) * (RS0 + 3.6 * TR.ST)}"/>`); }
+    svg.unshift(`<circle class="rsep" cx="0" cy="0" r="${RS0 - 70}" fill="none"/>`);
     const nodes = ALL.filter((t) => st.get(t.id) !== 'hidden').map((t) => {
       const [x, y] = pos(t), s0 = st.get(t.id), seen = s0 === 'seen';
       return `<div class="rn ${s0}${t.id === pickTech ? ' pick' : ''}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${laneOf(t).color}">

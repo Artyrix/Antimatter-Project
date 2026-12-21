@@ -966,3 +966,23 @@ body.tree-open #shop { visibility: hidden; }
 #rwid.idle #rw-name { color: var(--dim); font-weight: 600; }
 #rtree.fw { background: #07071a; }
 #rt-card { background: #090919; }
+
+/* Arbre plein écran (v0.19.1) : toute la zone sous la barre du haut, transparent sur la scène. */
+#rtree { position: absolute; left: 0; right: 0; top: 64px; bottom: 0; z-index: 14; display: flex; flex-direction: column;
+  background: rgba(4, 4, 14, .55); backdrop-filter: blur(1.5px); }
+#rtree[hidden] { display: none; }
+.rt-top { display: flex; align-items: center; gap: 16px; height: 44px; padding: 0 16px 0 20px; flex: none;
+  background: linear-gradient(180deg, rgba(6, 7, 18, .85), rgba(6, 7, 18, .5)); border-bottom: 1px solid var(--line); }
+.rt-t { font-size: 14px; font-weight: 700; letter-spacing: .3em; text-transform: uppercase; }
+.rt-help { margin-left: auto; font-size: 12px; color: var(--mute); letter-spacing: .06em; }
+#rtree .fw-x { width: 28px; height: 28px; color: var(--dim); }
+#rtree .fw-x:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+#rt-grid { flex: 1; background: none; }
+.rsep { stroke: rgba(150, 140, 200, .16); stroke-width: 1.2; stroke-dasharray: 2 6; }
+.rt-lane { font-size: 12px; transform: translate(-50%, 0); text-shadow: 0 1px 4px #000; }
+#rt-cardw.fw { width: 330px; top: 70px; z-index: 3; }
+#rt-cardw .fw-body { padding: 0; }
+#rt-card { border-left: 0; background: none; max-height: calc(100vh - 220px); }
+#rt-cardw #rt-card { padding: 12px 14px 14px; }
+.rn .rnm { font-size: 13px; }
+body.tree-open #scene .labels, body.tree-open #rwid, body.tree-open #goal, body.tree-open #views { visibility: hidden; }
