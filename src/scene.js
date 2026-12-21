@@ -423,6 +423,14 @@ export function init(container, { onClick, asteroid, onView }) {
   buildFx();
   asteroids = new Asteroids(home.group, labelLayer, camera, el, GLOW, astroCb, location.hash.startsWith('#dev'));
   placeBodies();
+  // Matériaux des astéroïdes préparés dès le chargement : plus d'à-coup à leur première apparition.
+  {
+    const objs = [asteroids.mesh, asteroids.trail, asteroids.flash, asteroids.beam, ...asteroids.catchers.map((c) => c.m)];
+    const was = objs.map((o) => o.visible);
+    objs.forEach((o) => { o.visible = true; });
+    try { renderer.compile(home.group, camera); } catch (e) { /* sans gravité */ }
+    objs.forEach((o, i) => { o.visible = was[i]; });
+  }
 
   new ResizeObserver(resize).observe(el);
   resize();

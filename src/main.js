@@ -84,8 +84,15 @@ UI.offlineReport(offline);
 let last = performance.now();
 let lastUi = 0, lastSave = Date.now();
 function frame(now) {
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+  // L'image suivante est demandée d'abord : une erreur dans une image ne peut plus figer le jeu.
+  requestAnimationFrame(frame);
+  try { step(now); } catch (err) { console.error(err); (window.__errors = window.__errors || []).push(String(err && err.stack || err)); }
+}
+function step(now) {
+  const gap = now - last;
+  const dt = Math.max(0, Math.min(0.1, gap / 1000));
   last = now;
+  const p0 = performance.now();
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 ? Math.min(1, injRate() / PHASES[2].goal) : 0 },
@@ -100,8 +107,16 @@ function frame(now) {
     else if (e.type === 'suck') Sfx.suck(wa.near);
     else if (e.type === 'boom') Sfx.boom(wa.near);
   }
+  const p1 = performance.now();
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
-  requestAnimationFrame(frame);
+  const p2 = performance.now();
+  // Sonde de blocages : toute image anormalement longue est notée (console : __perf).
+  if (gap > 250 || p2 - p0 > 120) {
+    const e = { t: Math.round(now / 1000), gap: Math.round(gap), scene: Math.round(p1 - p0), ui: Math.round(p2 - p1), view: state.view };
+    (window.__perf = window.__perf || []).push(e);
+    if (window.__perf.length > 50) window.__perf.shift();
+    if (DEV) console.warn('image longue', JSON.stringify(e));
+  }
 }
 requestAnimationFrame(frame);
 

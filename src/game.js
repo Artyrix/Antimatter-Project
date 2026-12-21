@@ -121,7 +121,7 @@ export function buyUpgrade(id) {
 
 // ---------- Arbre technologique ----------
 export const hasTech = (id) => state.techs.includes(id);
-export const hasEffect = (e) => TECHS.some((t) => t.effect === e && hasTech(t.id));
+export const hasEffect = (e) => ALL_TECHS.some((t) => t.effect === e && hasTech(t.id));
 // 'done' | 'open' (recherchable) | 'locked'
 export function techStatus(t) {
   if (hasTech(t.id)) return 'done';
