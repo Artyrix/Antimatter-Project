@@ -1,7 +1,7 @@
 // État de la partie, économie et sauvegarde.
-import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS } from './data.js';
+import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
-export const DEV = location.hash.startsWith('#dev');
+export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
 const KEY = DEV ? 'antimatiere.dev3' : 'antimatiere.save.v3';
 const OLD_KEYS = ['antimatiere.save.v2', 'antimatiere.save.v1'];
 const OFFLINE_CAP = 12 * 3600; // secondes
@@ -16,7 +16,7 @@ function fresh() {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
-    wormPeak: 0, wormOpen: false, res: null, resDone: [],
+    wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -49,6 +49,19 @@ function compute() {
     if (e.colony) global *= 1 + e.colony * state.colonies.length;
     if (e.home) for (const b of BUILDINGS) if (b.phase === 0 && !b.res) bm[b.id] *= e.home;
   }
+  // Héritage : les anciennes méthodes nourrissent les nouvelles.
+  const feed = (target, pct, n) => {
+    if (!n) return;
+    if (target.startsWith('ptype:')) { const ty = target.slice(6); for (const b of BUILDINGS) if (b.ptype === ty) bm[b.id] *= 1 + pct * n; }
+    else bm[target] *= 1 + pct * n;
+  };
+  for (const [src, [target, pct]] of Object.entries(FEEDS)) feed(target, pct, state.owned[src]);
+  for (const [ty, [target, pct]] of Object.entries(TYPE_FEEDS)) {
+    let n = 0; for (const b of BUILDINGS) if (b.ptype === ty) n += state.owned[b.id];
+    feed(target, pct, n);
+  }
+  // Hauts faits : +1 % de production chacun.
+  global *= 1 + 0.01 * (state.ach ? state.ach.length : 0);
   const each = {};
   let base = 0, rp = 0;
   for (const b of BUILDINGS) {
@@ -87,16 +100,29 @@ export function doClick() {
   return g;
 }
 
+// Croissance du prix à chaque exemplaire : plus forte aux grandes échelles.
+export const growth = (b) => b.r || (b.phase >= 2 ? 1.2 : b.phase === 1 ? 1.18 : 1.15);
 export function costOf(b, q = 1) {
-  const r = 1.15;
+  const r = growth(b);
   return b.cost * Math.pow(r, state.owned[b.id]) * (Math.pow(r, q) - 1) / (r - 1);
 }
 
-// En phase II, Berceau est achevé : ses méthodes tournent toujours mais ne s'achètent plus.
-export const frozen = (b) => b.phase === 0 && state.phase >= 1;
-
+// Une méthode est disponible à l'achat : sa phase est atteinte, sa recherche faite, sa planète colonisée.
+// (Passer une phase n'en ferme aucune : chaque échelle s'ajoute aux précédentes.)
+export function available(b) {
+  if (b.phase > state.phase) return false;
+  if (b.planet) return colonized(b.planet) && (b.ki === 0 || hasTech(b.tech));
+  if (b.tech) return hasTech(b.tech);
+  return true;
+}
+// Combien on peut en acheter avec le stock (achat « Max »).
+export function maxAfford(b, budget = state.am) {
+  const r = growth(b), c0 = b.cost * Math.pow(r, state.owned[b.id]);
+  if (budget < c0) return 0;
+  return Math.max(1, Math.floor(Math.log(1 + (budget * (r - 1)) / c0) / Math.log(r)));
+}
 export function buy(id, q = 1) {
-  if (frozen(B[id])) return false;
+  if (!available(B[id]) || q < 1) return false;
   const c = costOf(B[id], q);
   if (state.am < c) return false;
   state.am -= c; state.owned[id] += q; invalidate();
@@ -133,7 +159,31 @@ export const doctrine = () => state.techs.map((id) => T[id]).find((t) => t.effec
 // Durée d'une recherche (secondes) : quelques secondes au début, plusieurs minutes ensuite (plafond 30 min).
 export const researchTime = (t) => Math.round(Math.min(1800, 3 * Math.pow(t.cost, 0.4)));
 // Vitesse de recherche (plus tard : laboratoires, accélérateurs…).
-export const researchSpeed = () => 1;
+export function researchSpeed() {
+  let s = 1;
+  for (const id of state.techs) { const e = T[id] && T[id].effect; if (e && e.rspeed) s *= e.rspeed; }
+  // Les laboratoires et les observatoires accélèrent aussi la recherche (rendements décroissants).
+  s *= 1 + 0.05 * Math.log2(1 + state.owned.labo + 3 * state.owned.observ);
+  return s;
+}
+// File de recherches (après « Protocoles d'expérience ») : jusqu'à trois en attente.
+export const queueMax = () => (hasEffect('queue') ? 3 : 0);
+export function enqueue(id) {
+  if (!state.res) return research(id);
+  if (state.rq.includes(id) || state.res.id === id || state.rq.length >= queueMax() || hasTech(id)) return false;
+  state.rq.push(id);
+  return true;
+}
+export function dequeue(id) { state.rq = state.rq.filter((x) => x !== id); }
+function pumpQueue() {
+  if (state.res || !state.rq.length) return;
+  // La première recherche de la file qui peut partir part ; celles devenues impossibles sont retirées.
+  state.rq = state.rq.filter((id) => !hasTech(id) && T[id]);
+  for (const id of state.rq) {
+    const t = T[id];
+    if (techStatus(t) === 'open' && state.rp >= t.cost) { dequeue(id); research(id); return; }
+  }
+}
 // Une seule recherche à la fois : les points sont dépensés au lancement, la technologie arrive à la fin.
 export function research(id) {
   const t = T[id];
@@ -161,9 +211,10 @@ function finishResearch() {
 // Avancement de la recherche en cours (0..1), ou null.
 export const researchProgress = () => state.res ? 1 - state.res.left / state.res.dur : null;
 function advanceResearch(dt) {
+  pumpQueue();
   if (!state.res) return;
   state.res.left -= dt * researchSpeed();
-  if (state.res.left <= 0) finishResearch();
+  if (state.res.left <= 0) { const over = -state.res.left / researchSpeed(); finishResearch(); pumpQueue(); if (over > 0 && state.res) advanceResearch(over); }
 }
 
 // ---------- Colonies (phase II) ----------
@@ -191,15 +242,8 @@ export function addBuff(kind, x, secs, name) {
   state.buffs.push({ kind, x, name, until: Date.now() + secs * 1000, secs });
 }
 
-// Entretien : chaque phase passée coûte en continu 10 % de la production qu'elle exigeait
-// (le trou de ver ouvert aussi). Un coût fixe, jamais plus que la production.
-export const UPKEEP_K = 0.1;
-export function upkeep() {
-  let u = 0;
-  for (let i = 0; i < state.phase; i++) u += PHASES[i].goal * UPKEEP_K;
-  if (state.wormOpen) u += PHASES[MAX_PHASE].goal * UPKEEP_K;
-  return Math.min(u, rate());
-}
+// Plus d'entretien : avancer ne coûte que la masse critique du passage.
+export const upkeep = () => 0;
 // Plus d'injection : passer une phase consomme une masse critique prise sur le stock d'antimatière.
 export const injRate = () => 0;
 export const netRate = () => Math.max(0, rate() - upkeep());
@@ -209,7 +253,29 @@ export const critMass = (ph = state.phase) => PHASES[ph].goal * 90;
 // Le trou de ver (phase III) n'existe qu'une fois son germe recherché, depuis le système.
 export const phaseGate = () => (state.phase >= 1 && !hasTech('w-germe') ? 'w-germe' : null);
 
+// ---------- Automatisation ----------
+// auto0 : Berceau et Lune ; auto1 : tout le reste. Un achat automatique ne dépense jamais plus de 10 % du stock.
+export const AUTO_SHARE = 0.1, AUTO_TIER_SHARE = 0.25;
+export const canAuto = (b) => (b.phase === 0 ? hasEffect('auto0') : hasEffect('auto1'));
+let autoAcc = 0;
+function runAuto(dt) {
+  autoAcc += dt;
+  if (autoAcc < 0.5) return;
+  autoAcc = 0;
+  for (const b of BUILDINGS) {
+    if (!state.auto[b.id] || !canAuto(b) || !available(b)) continue;
+    let guard = 20;
+    while (guard-- > 0 && costOf(b, 1) <= state.am * AUTO_SHARE) { state.am -= costOf(b, 1); state.owned[b.id]++; invalidate(); }
+    if (hasEffect('autotier')) {
+      const nt = nextTier(b.id);
+      if (nt && nt.ready && nt.u.cost <= state.rp * AUTO_TIER_SHARE) buyUpgrade(nt.u.id);
+    }
+  }
+}
+
 export function tick(dt) {
+  state.playTime = (state.playTime || 0) + dt;
+  runAuto(dt);
   state.total += rate() * dt;
   state.am += netRate() * dt;
   const r = rpRate() * dt;
@@ -230,9 +296,8 @@ export function phaseInfo() {
 }
 
 export function expand() {
-  // Trou de ver ouvert : on le traverse, la galaxie s'ouvre (phase IV, première version : la vue seule).
-  if (state.wormOpen && state.phase === MAX_PHASE) { state.phase = MAX_PHASE + 1; return true; }
-  if (state.phase > MAX_PHASE) return false;
+  // Alpha : le trou de ver ouvert est la fin du voyage (la galaxie viendra plus tard).
+  if (state.wormOpen || state.phase > MAX_PHASE) return false;
   const info = phaseInfo();
   if (!info.ready) return false;
   state.am -= info.mass; // la masse critique est prise sur le stock
@@ -277,6 +342,12 @@ export function load() {
   }
   delete state.owned.gazier;
   if (state.techs.includes('t-dys') && !state.techs.includes('e-helio')) state.techs.push('e-helio');
+  // Alpha : la galaxie est retirée ; une partie qui l'avait atteinte revient au trou de ver ouvert.
+  if (state.phase > MAX_PHASE) { state.phase = MAX_PHASE; state.wormOpen = true; state.alphaDone = true; }
+  if (state.view === 'galaxie') state.view = 'porte';
+  if (!Array.isArray(state.rq)) state.rq = [];
+  if (!state.auto || typeof state.auto !== 'object') state.auto = {};
+  if (!Array.isArray(state.ach)) state.ach = [];
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
   const addReq = (id) => T[id].req.forEach((r) => { if (!state.techs.includes(r)) { state.techs.push(r); addReq(r); } });
@@ -290,7 +361,7 @@ export function load() {
   }
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
-  const gain = Math.max(0, rateBase() - upkeep()) * secs; // hors ligne : pas d'injection, l'entretien court
+  const gain = rateBase() * secs;
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   if (state.res && !T[state.res.id]) state.res = null;

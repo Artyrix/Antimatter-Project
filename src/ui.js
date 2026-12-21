@@ -153,7 +153,7 @@ function ctx() {
   if (state.phase < 1) return { kind: 'home' };
   if (state.view === 'system' || state.view === 'porte' || state.view === 'sun' || state.view === 'galaxie') return { kind: 'system' };
   if (PL[state.view]) return { kind: 'planet', p: PL[state.view] };
-  return { kind: 'origin' };
+  return { kind: 'home' }; // Berceau et la Lune restent constructibles à toutes les phases
 }
 
 // Une méthode est révélée quand on approche de son prix (ou si c'est la première de sa phase).

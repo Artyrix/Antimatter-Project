@@ -1,15 +1,15 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.21.0';
+export const VERSION = '0.22.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
   { id: 'planete', num: 'I', name: 'Planète', goal: 4000, next: 'le système solaire', cta: 'Étendre au système solaire' },
   { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'le trou de ver', cta: 'Viser au-delà du système' },
-  { id: 'porte', num: 'III', name: 'Trou de ver', goal: 1e10, next: 'la galaxie', cta: 'Faire imploser le germe' },
+  { id: 'porte', num: 'III', name: 'Trou de ver', goal: 1e12, next: 'la galaxie', cta: 'Faire imploser le germe' },
   { id: 'galaxie', num: 'IV', name: 'Galaxie', goal: 1e14, next: 'l\'amas de galaxies', cta: '' },
 ];
-// Dernière phase jouable dans cette version.
+// Dernière phase jouable dans cette version (alpha : on s'arrête au trou de ver ouvert).
 export const MAX_PHASE = 2;
 // Porte spatiale : nombre de segments pour la terminer (6 anneaux).
 export const GATE_SEGMENTS = 60;
@@ -98,7 +98,7 @@ export const BUILDINGS = [
       ['Déviation gravitationnelle', 'Plus aucun astéroïde ne passe sans être pris.'],
     ] },
 
-  { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 1e8, prod: 60000,
+  { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 1e8, prod: 5e4,
     name: 'Essaim de Dyson', unit: 'essaim', units: 'essaims',
     desc: "Des milliards de collecteurs en orbite de l'étoile captent sa lumière. L'énergie, renvoyée par faisceaux, alimente des usines de paires.",
     tiers: [
@@ -108,7 +108,7 @@ export const BUILDINGS = [
       ['Coquille partielle', 'Un dixième de l\'étoile est couvert.'],
       ['Sphère complète', 'Plus un photon ne s\'échappe.'],
     ] },
-  { id: 'catalyseur', phase: 1, icon: '☀', color: '#ff9c7a', cost: 1.5e9, prod: 400000,
+  { id: 'catalyseur', phase: 1, icon: '☀', color: '#ff9c7a', cost: 1.5e9, prod: 5e5,
     name: 'Catalyse stellaire', unit: 'catalyseur', units: 'catalyseurs',
     desc: "On ensemence le cœur de l'étoile. Une partie de sa fusion produit directement des paires matière-antimatière, extraites par les pôles magnétiques.",
     tiers: [
@@ -118,7 +118,7 @@ export const BUILDINGS = [
       ['Catalyse résonante', 'L\'étoile entière entre en résonance.'],
       ['Étoile domestiquée', 'L\'étoile travaille pour vous.'],
     ] },
-  { id: 'gate', phase: 2, icon: '◯', color: '#9fd8ff', cost: 5e9, prod: 2e6,
+  { id: 'gate', phase: 2, icon: '◯', color: '#9fd8ff', cost: 5e9, prod: 2.5e6,
     name: 'Émetteurs de l\'anneau', unit: 'émetteur', units: 'émetteurs',
     desc: "Un grand anneau encercle la graine, avec sa station. Chaque émetteur posé sur l'anneau tire des impulsions dans la graine pour forcer l'espace à s'ouvrir, et récupère au passage l'énergie qui en jaillit.",
     tiers: [
@@ -128,7 +128,7 @@ export const BUILDINGS = [
       ['Géométrie exotique', 'L\'espace se courbe autour du germe.'],
       ['Seuil', 'Le germe touche l\'autre côté.'],
     ] },
-  { id: 'cond', phase: 2, icon: 'ϟ', color: '#c6a8ff', cost: 8e10, prod: 2.5e7,
+  { id: 'cond', phase: 2, icon: 'ϟ', color: '#c6a8ff', cost: 8e10, prod: 3e7,
     name: 'Injecteurs de matière exotique', unit: 'injecteur', units: 'injecteurs',
     desc: "De la matière à énergie négative, envoyée par la station. Plus il y en a, plus les émetteurs tirent vite et plus la graine brille.",
     tiers: [
@@ -137,6 +137,26 @@ export const BUILDINGS = [
       ['Injection pulsée', 'Le germe respire au rythme des injecteurs.'],
       ['Résonance', 'Le germe vibre à sa propre fréquence.'],
       ['Gorge stable', 'Le germe ne se referme plus.'],
+    ] },
+  { id: 'sonde', phase: 2, icon: '⌁', color: '#8fe3d0', cost: 1e12, prod: 3e8,
+    name: 'Sondes de marée', unit: 'sonde', units: 'sondes',
+    desc: "Des sondes plongent au bord du germe et se laissent étirer par ses marées. L'énergie de la chute, captée jusqu'au dernier instant, devient des paires.",
+    tiers: [
+      ['Coques déformables', 'Les sondes plient sans rompre.'],
+      ['Chute guidée', 'Chaque sonde suit la meilleure trajectoire.'],
+      ['Essaims de sondes', 'Des milliers de sondes en même temps.'],
+      ['Récupération', 'Les sondes remontent pour replonger.'],
+      ['Marée apprivoisée', 'Le germe nourrit lui-même les sondes.'],
+    ] },
+  { id: 'ancre', phase: 2, icon: '⚓', color: '#b9a3ff', cost: 3e13, prod: 7e9,
+    name: 'Ancres de Casimir', unit: 'ancre', units: 'ancres',
+    desc: "Des plaques géantes, posées en couronne autour du germe, tiennent l'espace ouvert. Le vide, pincé entre elles, se vide de ses paires.",
+    tiers: [
+      ['Plaques miroirs', 'Un écart de quelques atomes à peine.'],
+      ['Couronne complète', 'Le germe est cerné de toutes parts.'],
+      ['Ancrage profond', 'Les plaques s\'accrochent à l\'autre côté.'],
+      ['Résonance de couronne', 'Toutes les ancres vibrent ensemble.'],
+      ['Gorge tenue', 'L\'espace ne se referme plus jamais.'],
     ] },
   { id: 'observ', phase: 1, res: 'rp', icon: '⌕', color: '#7fffd4', cost: 2e6, prod: 12,
     name: 'Observatoires interplanétaires', unit: 'observatoire', units: 'observatoires',
@@ -149,6 +169,27 @@ export const BUILDINGS = [
       ['Regard sur le vide', 'On observe le vide lui-même.'],
     ] },
 ];
+
+// Où se trouve chaque méthode (onglets de la fenêtre de production).
+const LOC = { laser: 'planet', magneto: 'planet', accel: 'planet', vide: 'planet', capteur: 'planet',
+  labo: 'moon', catapulte: 'moon', collune: 'moon', dyson: 'sun', catalyseur: 'sun', observ: 'system', gate: 'porte', cond: 'porte', sonde: 'porte', ancre: 'porte' };
+for (const b of BUILDINGS) b.loc = LOC[b.id];
+// Héritage : une échelle nourrit la suivante. Chaque exemplaire d'une méthode ancienne
+// augmente de pct la production de sa cible (une méthode, ou toutes les méthodes d'un type de planète).
+export const FEEDS = {
+  laser: ['ptype:ardente', 0.005],    // les stations servent de relais aux miroirs des mondes brûlants
+  magneto: ['ptype:gazeuse', 0.005],  // la science des pièges sert aux ceintures des géantes
+  accel: ['catalyseur', 0.005],       // les faisceaux ensemencent l'étoile
+  vide: ['cond', 0.005],              // l'extraction du vide fournit l'énergie négative
+  catapulte: ['ptype:rocheuse', 0.005], // les rails lunaires lancent les foreuses
+  collune: ['gate', 0.005],           // le collisionneur règle les émetteurs de l'anneau
+  capteur: ['ptype:glacee', 0.005],   // les remorqueurs ramènent les glaces
+  labo: ['observ', 0.005],            // les laboratoires forment les astronomes
+  dyson: ['sonde', 0.003],            // l'essaim éclaire la chute des sondes
+  catalyseur: ['ancre', 0.003],       // l'étoile domestiquée alimente la couronne
+};
+// Les colonies, à leur tour, nourrissent l'étoile et le trou de ver.
+export const TYPE_FEEDS = { ardente: ['dyson', 0.002], rocheuse: ['gate', 0.002], gazeuse: ['catalyseur', 0.002], glacee: ['cond', 0.002] };
 
 // ---------- Phase II : planètes du système, par type ----------
 // Chaque type a trois méthodes ; chaque planète colonisée a ses propres exemplaires (prix et production × m).
@@ -190,7 +231,7 @@ export const PLANETS = [
   { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8 },
   { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9 },
 ];
-const KIND_BASE = [{ cost: 4e5, prod: 600 }, { cost: 5e6, prod: 5000 }, { cost: 6e7, prod: 45000 }];
+const KIND_BASE = [{ cost: 4e5, prod: 150 }, { cost: 5e6, prod: 1100 }, { cost: 6e7, prod: 8000 }];
 const KIND_TIERS = [
   ['Automatisation', 'Les installations tournent sans équipage.'],
   ['Production en série', 'Les usines locales fabriquent les pièces.'],
@@ -201,7 +242,7 @@ const KIND_TIERS = [
 for (const P of PLANETS) {
   const T = PTYPES[P.type];
   T.kinds.forEach((K, i) => BUILDINGS.push({
-    id: `${P.id}-${K.k}`, phase: 1, planet: P.id, ptype: P.type, kind: K.k, ki: i,
+    id: `${P.id}-${K.k}`, phase: 1, planet: P.id, loc: P.id, ptype: P.type, kind: K.k, ki: i,
     icon: K.icon, color: T.color, cost: KIND_BASE[i].cost * P.m, prod: KIND_BASE[i].prod * P.m,
     name: K.name, unit: K.unit, units: K.units, desc: K.desc, tiers: KIND_TIERS,
   }));
@@ -223,8 +264,8 @@ export const UPGRADES = [];
 
 // Les améliorations se paient en points de recherche (PR). On part d'un coût de référence en AM
 // et on le comprime : la recherche progresse bien moins vite que la production.
-function rpCost(am) {
-  const v = 10 * Math.pow(am / 100, 0.35);
+function rpCost(am, k = 0.35) {
+  const v = 10 * Math.pow(am / 100, k);
   const m = Math.pow(10, Math.floor(Math.log10(v)) - 1);
   return Math.max(5, Math.round(v / m) * m);
 }
@@ -237,8 +278,9 @@ BUILDINGS.forEach((b) => TIERS.forEach((t, i) => UPGRADES.push({
   req: (s) => s.owned[b.id] >= t.n,
 })));
 
-// Conversion finale des coûts en points de recherche.
-for (const u of UPGRADES) u.cost = rpCost(u.cost);
+// Conversion finale des coûts en points de recherche (plus chère aux grandes échelles).
+const B0 = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
+for (const u of UPGRADES) u.cost = rpCost(u.cost, B0[u.b].phase >= 1 ? 0.45 : 0.35);
 
 // Arbre technologique général, en cercle : l'antimatière au centre, une branche par domaine (lane),
 // les anneaux (col) s'éloignent du centre ; off décale un nœud dans sa branche (-1 à 1).
@@ -287,6 +329,8 @@ export const TECHS = [
     name: 'Radar orbital', desc: "Un réseau de radars surveille les abords de la planète : deux fois plus d'astéroïdes repérés." },
   { id: 't-traj', lane: 3, col: 2, off: -0.3, cost: 400, req: ['t-radar'], effect: 'traj', icon: '⌖', color: '#ffb86b',
     name: 'Trajectographie', desc: "Les astéroïdes capturés à la main rapportent deux fois plus." },
+  { id: 'a-veille', lane: 3, cost: 150, req: ['t-radar'], effect: 'veille', icon: '✧', color: '#ffb86b',
+    name: 'Veille du ciel', desc: "Des télescopes guettent les phénomènes rares : les anomalies à attraper apparaissent deux fois plus souvent et restent plus longtemps." },
   { id: 't-capt', lane: 3, col: 3, off: 0, cost: 6000, req: ['t-traj', 't-orb'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
     name: "Interception d'astéroïdes", desc: "Des remorqueurs à filet capturent seuls les astéroïdes : plus besoin de cliquer." },
   { id: 'a-mine', lane: 3, col: 4, off: 0, cost: 25000, req: ['t-capt'], effect: 'mine', icon: '⛏', color: '#ffb86b',
@@ -298,6 +342,12 @@ export const TECHS = [
     name: 'Calcul distribué', desc: "Les laboratoires partagent leurs données avec la planète. Recherche ×2." },
   { id: 't-orb', lane: 4, col: 2, off: -0.3, cost: 900, req: ['l-geo', 't-part'], unlock: 'catapulte', icon: '⇡', color: '#cfd6e6',
     name: 'Mécanique orbitale', desc: "Calculer des trajectoires Lune → planète assez précises pour y lancer des cargos." },
+  { id: 'l-file', lane: 4, cost: 300, req: ['l-calc'], effect: 'queue', icon: '☰', color: '#7fffd4',
+    name: 'Protocoles d\'expérience', desc: "Les laboratoires enchaînent seuls les expériences : vous pouvez préparer une file de trois recherches." },
+  { id: 'l-reseau', lane: 4, cost: 1500, req: ['l-file'], effect: { rspeed: 1.5 }, icon: '⟁', color: '#7fffd4',
+    name: 'Laboratoires en réseau', desc: "Toutes les expériences sont partagées en direct. Les recherches avancent 50 % plus vite." },
+  { id: 'l-auto', lane: 4, cost: 2500, req: ['t-orb'], effect: 'auto0', icon: '⚙', color: '#7fffd4',
+    name: 'Chantiers automatiques', desc: "Des robots construisent seuls sur Berceau et la Lune. Activez l'achat automatique méthode par méthode : il ne dépense jamais plus de 10 % de votre stock." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
     name: 'Régolithe enrichi', desc: "Le sol lunaire, bombardé de vent solaire depuis des milliards d'années, sert de cible. Catapulte +50 %." },
 ];
@@ -328,6 +378,7 @@ const typeLane = (lane, type, ic, c, names) => [
   { id: `d-${type}`, lane, col: 3, off: 0, cost: c[4], req: [`x-${type}-m`, `x-${type}-3`], effect: { doctrine: type, ptype: type, x: 4 }, icon: '✪',
     name: names[4][0], desc: `${names[4][1]} Production de ces planètes ×4. Une seule doctrine à la fois : en choisir une autre remplace celle-ci.` },
 ];
+export const SYS_COST_K = 20;
 export const SYS_TECHS = [
   ...typeLane(0, 'ardente', ['☀', '♨', '✹'], [100, 1500, 6000, 15000, 120000], [
     ['Boucliers thermiques', "Des habitats qui résistent à 500 °C."],
@@ -373,6 +424,18 @@ export const SYS_TECHS = [
     name: 'Germe de trou de ver', desc: "On pince l'espace-temps jusqu'à faire naître un germe : le trou de ver devient la prochaine étape. Une fois là-bas, il grossit avec votre stock d'antimatière." },
   { id: 'w-exo', p3: true, lane: 4, col: 5, off: 0.2, cost: 2e7, req: ['w-germe'], unlock: 'cond', icon: 'ϟ', color: '#c6a8ff',
     name: 'Matière exotique', desc: "De l'énergie négative pour garder la gorge ouverte : débloque les injecteurs." },
+  { id: 'w-sonde', p3: true, lane: 4, cost: 4e7, req: ['w-exo'], unlock: 'sonde', icon: '⌁', color: '#8fe3d0',
+    name: 'Physique des marées', desc: "Survivre assez longtemps au bord du germe pour en tirer quelque chose : débloque les sondes de marée." },
+  { id: 'w-stab', p3: true, lane: 4, cost: 6e7, req: ['w-exo'], effect: { mult: 'gate', x: 3 }, icon: '◯', color: '#9fd8ff',
+    name: 'Stabilisation de la gorge', desc: "Les émetteurs tirent en cadence avec les battements du germe. Émetteurs de l'anneau ×3." },
+  { id: 'w-lent', p3: true, lane: 4, cost: 1e8, req: ['w-sonde'], effect: { global: 1.5 }, icon: '◌', color: '#c6a8ff',
+    name: 'Lentille du germe', desc: "Le germe courbe la lumière de l'étoile vers les collecteurs. Toute la production +50 %." },
+  { id: 'w-ancre', p3: true, lane: 4, cost: 2e8, req: ['w-stab', 'w-lent'], unlock: 'ancre', icon: '⚓', color: '#b9a3ff',
+    name: 'Ancrage de l\'espace', desc: "Tenir l'espace ouvert avec des plaques plutôt qu'avec de l'énergie : débloque les ancres de Casimir." },
+  { id: 'w-echo', p3: true, lane: 4, cost: 3e8, req: ['w-ancre'], effect: { mult: 'cond', x: 3 }, icon: '≋', color: '#c6a8ff',
+    name: 'Échos de l\'autre côté', desc: "Quelque chose répond depuis l'autre côté du germe. Injecteurs de matière exotique ×3." },
+  { id: 'w-horizon', p3: true, lane: 4, cost: 5e8, req: ['w-echo'], effect: { global: 2 }, icon: '◉', color: '#e8dcff',
+    name: 'Horizon apprivoisé', desc: "On sait enfin ce qui se passe au bord du germe. Toute la production ×2." },
   // Logistique
   { id: 'g-obs', lane: 5, col: 0, cost: 150, req: ['t-orb'], unlock: 'observ', icon: '⌕', color: '#7fffd4',
     name: 'Astronomie interplanétaire', desc: "Des télescopes sur toutes les orbites : la recherche de la phase II." },
@@ -382,10 +445,17 @@ export const SYS_TECHS = [
     name: 'Calcul à la vitesse de la lumière', desc: "Les observatoires calculent ensemble. Recherche des observatoires ×2." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',
     name: 'Flotte de transport', desc: "Des cargos relient toutes les planètes en continu. Toute la production +25 %." },
+  { id: 'g-auto', lane: 5, cost: 8000, req: ['g-obs', 'l-auto'], effect: 'auto1', icon: '⚙', color: '#7fffd4',
+    name: 'Chantiers interplanétaires', desc: "L'achat automatique s'étend aux colonies, à l'étoile et au trou de ver." },
+  { id: 'g-ingen', lane: 5, cost: 50000, req: ['g-auto', 'g-calc'], effect: 'autotier', icon: '⚙', color: '#7fffd4',
+    name: 'Ingénieurs autonomes', desc: "Les paliers des méthodes en achat automatique s'achètent seuls, sans jamais dépenser plus du quart de vos points de recherche." },
+  { id: 'g-plan', lane: 5, cost: 200000, req: ['g-ingen'], effect: { rspeed: 2 }, icon: '☰', color: '#7fffd4',
+    name: 'Planification à long terme', desc: "Les observatoires et les laboratoires travaillent ensemble. Les recherches avancent deux fois plus vite." },
   { id: 'g-berceau', lane: 5, col: 3, off: 0, cost: 100000, req: ['g-flotte', 'g-calc'], effect: { home: 10 }, icon: '◈', color: '#8fd8e8',
     name: 'Retour aux sources', desc: "Les techniques du système reviennent sur Berceau : sa production ×10." },
 ];
-for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; }
+// Recherches du système : à l'échelle des points produits à ce stade (le trou de ver a déjà ses prix).
+for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; if (!t.p3 && t.id !== 'w-germe') t.cost *= SYS_COST_K; }
 
 // Anciennes améliorations (grille retirée) → technologies équivalentes, pour les parties en cours.
 export const OLD_UPS = { 'clic-1': 'o-point', 'clic-2': 'o-femto', 'clic-3': 'o-femto', 'clic-4': 'o-visee', 'clic-5': 'o-visee',

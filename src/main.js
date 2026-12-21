@@ -1,4 +1,4 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, injRate, netRate } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, netRate } from './game.js';
 import { PHASES } from './data.js';
 import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
