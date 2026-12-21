@@ -422,15 +422,15 @@ void main(){
   float band=exp(-pow((b+warp)/width,2.0));
   float bulge=exp(-(b*b/0.02+l*l/0.09));
   float mot=fbm(d*9.0,6)*0.5+0.5;
-  float glow=band*(0.25+0.75*core)*(0.35+0.9*mot)+bulge*0.9;
+  float glow=band*(0.3+0.25*core)*(0.35+0.9*mot)+bulge*0.15;
   float dust=smoothstep(0.48,0.72,fbm(d*7.0+vec3(fbm(d*3.0,3)),7)*0.5+0.5);
   float lane=exp(-pow((b-0.006+fbm(d*5.0,4)*0.035)/(width*0.28),2.0));
-  glow*=1.0-clamp(dust*band*0.85+lane*0.6*(0.4+0.6*mot),0.0,0.94);
+  glow*=1.0-clamp(dust*band*0.45+lane*0.3*(0.4+0.6*mot),0.0,0.7);
   // Teinte de la bande : bleus et violets froids sur les bras, or chaud vers le centre.
   float hue=fbm(d*2.2+7.0,4)*0.5+0.5, hue2=fbm(d*4.5+19.0,3)*0.5+0.5;
   vec3 cool=mix(vec3(0.38,0.48,1.0),vec3(0.72,0.44,1.0),smoothstep(0.35,0.7,hue));
   cool=mix(cool,vec3(0.32,0.82,0.95),smoothstep(0.6,0.85,hue2)*0.6);
-  vec3 tint=mix(cool,vec3(1.0,0.74,0.46),clamp(core*0.85+bulge*0.4,0.0,1.0));
+  vec3 tint=mix(cool,vec3(1.0,0.7,0.62),clamp(core*0.35+bulge*0.2,0.0,1.0));
   vec3 col=tint*glow*0.065;
   // Régions d'hydrogène ionisé : petits amas roses le long de la bande.
   float hii=pow(max(fbm(d*8.0+11.0,5),0.0),2.5)*band*(0.5+mot);
