@@ -393,16 +393,6 @@ export class Wormhole {
       b.position.set(Math.cos(a) * RR, Math.sin(a) * RR, 0); b.rotation.z = a; this.spin.add(b);
     }
     const add = (o) => { this.spin.add(o); return o; };
-    // Émetteurs + faisceaux de maintien (une fois le trou ouvert).
-    this.emit = [];
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * TAU + TAU / 24, g = new THREE.Group();
-      g.position.set(Math.cos(a) * (RR - 0.12), Math.sin(a) * (RR - 0.12), 0); g.rotation.z = a;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.22, 10), dark); body.rotation.z = Math.PI / 2; body.position.x = -0.06; g.add(body);
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), this.lit); tip.position.x = -0.19; g.add(tip);
-      tip.visible = false; add(g);
-      this.emit.push({ g, tip, a, cd: Math.random() });
-    }
     // Impulsions.
     this.pulses = [];
     for (let k = 0; k < 24; k++) {
@@ -545,8 +535,10 @@ export class Wormhole {
     this.radius = this.R * o;
     const su = this.swirl.material.uniforms;
     su.uTime.value = time;
-    su.uCore.value = Math.max(this.germR, this.radius) / this.swirlR;
-    su.uOn.value = this.stage === 'collapse' ? (T < 3.1 ? 1 : 0) : this.stage === 'open' ? 0 : 0.6 + 0.4 * w.grow;
+    const swR = Math.max(this.swirlR, this.radius * 2.8);
+    this.swirl.scale.setScalar(swR);
+    su.uCore.value = Math.max(this.germR, this.radius) / swR;
+    su.uOn.value = this.stage === 'collapse' ? (T < 3.1 ? 1 : 0.5 * o) : this.stage === 'open' ? 0.5 * o : 0.6 + 0.4 * w.grow;
     this.shock.visible = shockT >= 0 && shockT < 1;
     this.shock.scale.setScalar(40); this.shock.material.uniforms.uT.value = Math.max(0, shockT);
     this.flash.material.opacity = flash; this.flash.scale.setScalar(3 + 30 * (1 - flash));
@@ -558,22 +550,21 @@ export class Wormhole {
     const tu = this.throat.material.uniforms;
     tu.uR.value = Math.max(0.001, this.radius * breathe); tu.uOpen.value = Math.min(1, o * 1.5); tu.uTime.value = time;
     // Émetteurs : tirent pendant la graine (de plus en plus vite), puis maintiennent la gorge par des faisceaux.
-    const nOn = Math.min(12, w.stab | 0);
     this.lit.color.setRGB(0.45 + 0.35 * w.power + 0.4 * tension, 0.6 + 0.4 * w.power + 0.4 * tension, 0.9 + 0.5 * w.power + 0.6 * tension);
     const firing = this.stage === 'germ' || (this.stage === 'collapse' && T < 3.1);
     this.spin.rotation.z += dt * (0.05 + 0.1 * w.power + 0.25 * tension);
-    this.emit.forEach((e, i) => {
-      e.tip.visible = i < nOn || this.stage !== 'germ';
-      if (!firing || (i >= nOn && this.stage === 'germ')) return;
-      e.cd -= dt * (0.35 + 1.2 * w.power) * (1 + 4 * tension);
-      if (e.cd > 0) return;
-      e.cd = 1 + Math.random() * 0.6;
+    // Impulsions : l'anneau tire d'un point au hasard ; la cadence suit ce qu'on lui donne
+    // (émetteurs et injecteurs achetés), et s'emballe quand la graine est prête.
+    const feed = Math.min(1, (w.stab || 0) / 40) * 0.6 + w.power * 0.4;
+    this.pulseAcc = (this.pulseAcc || 0) + (firing ? dt * (0.3 + 7 * feed) * (1 + 2.5 * tension) : 0);
+    while (this.pulseAcc >= 1) {
+      this.pulseAcc -= 0.6 + Math.random() * 0.8;
       const p = this.pulses.find((q) => !q.live);
-      if (!p) return;
+      if (!p) break;
+      const ea = Math.random() * TAU;
       p.live = true; p.t = 0;
-      const ea = e.a + this.spin.rotation.z;
-      p.from.set(Math.cos(ea) * (this.RR - 0.32), Math.sin(ea) * (this.RR - 0.32), 0);
-    });
+      p.from.set(Math.cos(ea) * (this.RR - 0.1), Math.sin(ea) * (this.RR - 0.1), 0);
+    }
     for (const p of this.pulses) {
       if (!p.live) { p.s.visible = false; continue; }
       p.t += dt * 1.4 * (4.4 / this.RR) * (1 + tension);
