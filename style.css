@@ -1708,7 +1708,7 @@ body.tree-open #pins { display: none; }
 #prod { width: 400px; }
 #pr-list { column-count: 1; }
 #pins { left: auto; right: 426px; top: 76px; bottom: 16px; width: 292px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: none; }
-#pins > .fw.pin { position: relative; left: auto !important; top: auto !important; width: 100%; flex: none; max-height: none !important;
+#pins > .fw.pin {
   background: linear-gradient(180deg, rgba(12, 15, 30, .95), rgba(7, 8, 18, .95)); box-shadow: inset 3px 0 0 var(--c), 0 10px 30px rgba(0, 0, 0, .5); }
 .pin .fw-head { cursor: default; height: 34px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 12%, transparent), transparent 70%); }
 .pin .fw-t { font-size: 12px; letter-spacing: .24em; color: #eef1ff; }
@@ -1746,3 +1746,10 @@ body.tree-open #pins { display: none; }
 .pin-k span { display: flex; flex-direction: column; padding: 3px 8px; background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); flex: 1; min-width: 70px; }
 .pin-k i { font-style: normal; font-size: 9.5px; letter-spacing: .18em; text-transform: uppercase; color: #6d7695; }
 .pin-k b { font-size: 13.5px; color: #eef1ff; } .pin-k b.ok { color: #7fffd4; } .pin-k b.red { color: #ff7a7a; }
+/* v0.37.1 : épingles de nouveau libres ; bobines progressives */
+#pins { left: 0; right: 0 !important; top: 0; bottom: 0; width: auto; display: block; overflow: visible; }
+#pins > .fw.pin { position: absolute; width: 296px; }
+.pin .fw-head { cursor: move; }
+.psl-z { left: 32%; width: 36%; top: 6px; height: 14px; box-shadow: none;
+  background: linear-gradient(90deg, rgba(127, 255, 212, 0), rgba(127, 255, 212, .45) 50%, rgba(127, 255, 212, 0)); }
+.psl-z::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #7fffd4; box-shadow: 0 0 6px #7fffd4; }

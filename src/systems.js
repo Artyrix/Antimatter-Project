@@ -42,7 +42,10 @@ export const laserMult = (s) => 0.7 + 0.6 * absorb(s.lfreq, laserPeak(s));
 // ---------- Pièges : trois bobines à équilibrer (0,5 = équilibre) ----------
 export const COIL_OK = 0.06; // écart toléré sans perte
 export const coilImb = (s) => Math.max(...s.coils.map((c) => Math.abs(c - 0.5)));
-export const coilMult = (s) => Math.max(0.5, Math.min(1.1, 1.1 - 1.4 * Math.max(0, coilImb(s) - COIL_OK)));
+// Progressif : plus une bobine est centrée, mieux c'est (100 % au milieu exact, 78 % au bord de la zone verte).
+export const coilQ = (s, i) => Math.exp(-(((s.coils[i] - 0.5) / 0.12) ** 2));
+export const coilCenter = (s) => (coilQ(s, 0) + coilQ(s, 1) + coilQ(s, 2)) / 3;
+export const coilMult = (s) => 0.5 + 0.6 * coilCenter(s);
 // ---------- Accélérateurs : les paquets qui se croisent ----------
 export const PACK_W = 0.5; // vitesse angulaire des paquets (rad/s) : un croisement toutes les π/W s
 export const PACK_T = Math.PI / PACK_W, PACK_WIN = 0.4, PACK_BOOST = 10, PACK_LOCK = 2.5;

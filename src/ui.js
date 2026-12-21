@@ -15,7 +15,7 @@ import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, b
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap, sysMult } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
-  laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
+  laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, coilQ, coilCenter, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
   CREW, crewMax, crewUsed, setCrew, obsMult, campMult, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
@@ -1783,7 +1783,7 @@ const pinSlider = (attr, v, extra = '', cls = '') => `<div class="psl ${cls}">${
 function pinBody(id) {
   const cv = `<div class="pin-scr"><canvas class="pin-cv" data-pcv="${id}"></canvas></div>`;
   if (id === 'laser') return `${cv}<div class="pin-lab"><span>Fréquence des lasers</span><em data-pl="nm"></em></div>${pinSlider('data-freq="1"', state.lfreq, '<i class="psl-pk" data-pl="pk"></i>', 'spec')}`;
-  if (id === 'magneto') return `${cv}${[0, 1, 2].map((k) => `<div class="pin-lab"><span>Bobine ${k + 1}</span><em data-pl="coil:${k}"></em></div>${pinSlider(`data-coil="${k}"`, state.coils[k], `<i class="psl-z" style="left:${(0.5 - COIL_OK) * 100}%;width:${COIL_OK * 200}%"></i>`)}`).join('')}`;
+  if (id === 'magneto') return `${cv}${[0, 1, 2].map((k) => `<div class="pin-lab"><span>Bobine ${k + 1}</span><em data-pl="coil:${k}"></em></div>${pinSlider(`data-coil="${k}"`, state.coils[k], '<i class="psl-z"></i>')}`).join('')}`;
   if (id === 'accel') return `${cv}<button class="pin-go" data-hit="1">Collision</button>`;
   if (id === 'vide') return `${cv}<div class="pin-lab"><span>Particule prioritaire</span></div><div class="pin-ch">${PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => `<button class="${state.vfocus === k ? 'on' : ''}" data-focus="${k}" style="--pc:${PARTS[k].c}"><i>${PARTS[k].icon}</i>${PARTS[k].name}</button>`).join('')}</div>`;
   if (id === 'labo') return `${cv}${Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('')}`;
@@ -1797,7 +1797,7 @@ function pinLive(id) {
   const auto = PIN_AUTO[id] && autoOn(PIN_AUTO[id]) ? chip('Mode', 'automatique', 'ok') : '';
   const prod = chip('Production', `${B[id].res === 'rp' ? pr(modProd(id)) : am(modProd(id))}/s`);
   if (id === 'laser') { const a = absorb(state.lfreq, laserPeak(state)); return chip('Rendement', x2(laserMult(state)), laserMult(state) >= 1.2 ? 'ok' : laserMult(state) < 1 ? 'red' : '') + chip('Absorption', `${Math.round(a * 100)} %`) + prod + auto; }
-  if (id === 'magneto') return chip('Rendement', x2(coilMult(state)), coilMult(state) < 1 ? 'red' : 'ok') + chip('Écart', `${Math.round(coilImb(state) * 100)} %`) + prod + auto;
+  if (id === 'magneto') return chip('Rendement', x2(coilMult(state)), coilMult(state) >= 1.05 ? 'ok' : coilMult(state) < 0.9 ? 'red' : '') + chip('Centrage', `${Math.round(coilCenter(state) * 100)} %`) + prod + auto;
   if (id === 'accel') return chip('État', state.accBoost > 0 ? `×2 · ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `bloqué ${state.accLock.toFixed(1)} s` : state.autoSync ? `synchro ${x2(state.autoSync)}` : 'prêt', state.accBoost > 0 ? 'ok' : state.accLock > 0 ? 'red' : '') + prod + auto;
   if (id === 'collune') return chip('Campagne', dur(state.camp || 0)) + chip('Rendement', x2(campMult(state))) + prod + auto;
   if (id === 'dyson') return chip('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + chip('Réseau', x2(dysonMult(state))) + prod + auto;
@@ -1817,17 +1817,20 @@ function renderPins() {
       const fresh = !el;
       if (fresh) {
         el = document.createElement('aside'); el.className = 'fw pin'; el.dataset.pinw = id; el.style.setProperty('--c', B[id].color);
-        el.innerHTML = `<div class="fw-head"><i class="pin-i">${B[id].icon}</i><span class="fw-t">${TAB_NAME[id]}</span><button class="pin-h" data-pingo="${id}" title="Ouvrir le module">⤢</button><button class="pin-h" data-pinx="${id}" title="Fermer le raccourci">✕</button></div><div class="fw-body"><div class="pin-in"></div><div class="pin-k" data-pl="st"></div></div>`;
+        el.innerHTML = `<div class="fw-head" title="Glisser pour déplacer"><i class="pin-i">${B[id].icon}</i><span class="fw-t">${TAB_NAME[id]}</span><button class="pin-h" data-pingo="${id}" title="Ouvrir le module">⤢</button><button class="pin-h" data-pinx="${id}" title="Fermer le raccourci">✕</button></div><div class="fw-body"><div class="pin-in"></div><div class="pin-k" data-pl="st"></div></div>`;
         box.appendChild(el);
         el.querySelector('.pin-in').innerHTML = pinBody(id);
-// Partie fixe : les réglages s'empilent dans une colonne, à gauche de la Production.
+// Place par défaut : la première case libre (de gauche à droite, puis en dessous), sans chevaucher les autres épingles.
+        const others = [...box.children].filter((o) => o !== el).map((o) => o.getBoundingClientRect()), bw = 296, bh = el.offsetHeight || 280, A = box.getBoundingClientRect();
+        let px = 96, py = 90, found = false;
+        for (let yy = 76; yy + bh <= A.height - 8 && !found; yy += 20) for (let xx = 96; xx + bw <= A.width - 430 && !found; xx += 20) {
+          if (others.every((o) => xx + bw <= o.left - A.left - 6 || xx >= o.right - A.left + 6 || yy + bh <= o.top - A.top - 6 || yy >= o.bottom - A.top + 6)) { px = xx; py = yy; found = true; }
+        }
+        makeFloat(el, `pin-${id}`, { at: 'left', x: px, y: py });
       }
       if (!(instDrag && el.contains(instDrag))) el.querySelector('.pin-in').innerHTML = pinBody(id);
     });
   }
-  // La colonne se range contre la fenêtre Production (où qu'on l'ait mise), sinon contre le bord droit.
-  { const P = $('#prod').getBoundingClientRect(), right = P.width && P.left > innerWidth / 2 ? innerWidth - P.left + 10 : 16;
-    if (box.dataset.r !== String(right)) { box.dataset.r = String(right); box.style.right = `${right}px`; } }
   for (const el of box.children) {
     const id = el.dataset.pinw, st = el.querySelector('[data-pl="st"]'), h = pinLive(id);
     if (st.innerHTML !== h) st.innerHTML = h;
@@ -1836,7 +1839,7 @@ function renderPins() {
       const v = inp.dataset.freq ? state.lfreq : state.coils[+inp.dataset.coil];
       if (Math.abs(+inp.value - v) > 0.0005) inp.value = v;
     }
-    for (const c of el.querySelectorAll('[data-pl^="coil:"]')) { const i = +c.dataset.pl.split(':')[1], d = Math.abs(state.coils[i] - 0.5); c.textContent = d <= COIL_OK ? 'stable' : state.coils[i] > 0.5 ? 'fort' : 'faible'; c.className = d <= COIL_OK ? 'ok' : 'red'; }
+    for (const c of el.querySelectorAll('[data-pl^="coil:"]')) { const i = +c.dataset.pl.split(':')[1], q = coilQ(state, i), t = `${q < 0.97 ? (state.coils[i] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; if (c.textContent !== t) c.textContent = t; c.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; }
     const pk = el.querySelector('[data-pl="pk"]'); if (pk) pk.style.left = `${laserPeak(state) * 100}%`;
     const nmE = el.querySelector('[data-pl="nm"]'); if (nmE) { const t = `${(400 + state.lfreq * 600).toFixed(0)} nm`; if (nmE.textContent !== t) nmE.textContent = t; }
   }
