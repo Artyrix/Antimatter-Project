@@ -995,3 +995,8 @@ body.tree-open #scene .labels, body.tree-open #rwid, body.tree-open #goal, body.
 .rsep.sys { stroke: rgba(255, 224, 140, .3); stroke-dasharray: 6 6; stroke-width: 1.4; }
 .rt-lane.band { transform: translate(-100%, 0); font-size: 13px; letter-spacing: .32em; }
 .rt-zone { position: absolute; transform: translateX(-50%); font-size: 11.5px; font-weight: 700; letter-spacing: .34em; text-transform: uppercase; color: #ffe08c; opacity: .75; white-space: nowrap; }
+/* v0.20.2 : brouillard à l'écran, animé ; liens en courbes. */
+#rt-fog { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rl { fill: none; }
+.rt-lane.band.sys { font-size: 11px; opacity: .75; }
+.rt-lane.sysname { transform: translateX(-50%); font-size: 10.5px; letter-spacing: .26em; }

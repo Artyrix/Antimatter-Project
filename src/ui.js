@@ -366,49 +366,46 @@ function toggleTree(on) {
   if (open) { treeView = null; $('#rt-cardw').hidden = false; renderTree(); }
 }
 
-// Rangé par catégorie, en lignes : une ligne par domaine de Berceau, de gauche à droite selon l'avancée.
-// Les branches du système prolongent, à droite de la séparation « Système solaire », la ligne du domaine
-// dont elles partent. L'ordre des lignes met côte à côte les domaines qui dépendent l'un de l'autre.
-const BANDS = [
-  { lane: 0, h: 180, sys: [[0, 0]] },              // Optique → Ardentes
-  { lane: 1, h: 290, sys: [[2, -75], [3, 75]] },   // Magnétisme → Gazeuses, Glacées
-  { lane: 2, h: 200, sys: [[4, 0]] },              // Particules → Étoile
-  { lane: 4, h: 200, sys: [[5, 0]] },              // Lune → Logistique
-  { lane: 3, h: 180, sys: [[1, 0]] },              // Astéroïdes → Rocheuses
-];
-const TR = { X0: 340, CW: 205, SYS: 5.5, SPREAD: 100 };
+// Règles de rangement de l'arbre :
+//  1. une ligne par domaine de Berceau ; les catégories du système continuent la ligne du domaine dont elles partent ;
+//  2. la colonne d'une recherche = le nombre d'étapes depuis l'Antimatière (la plus longue chaîne de prérequis) :
+//     tous les liens vont de gauche à droite ;
+//  3. dans une même case (ligne × colonne), les recherches sont empilées dans l'ordre de leurs prérequis,
+//     pour que les liens se croisent le moins possible.
+// Lignes : [domaine de Berceau, catégories du système qui le prolongent] — ordre choisi pour que les domaines liés soient voisins.
+const ROWS = [[0, [0]], [1, [2, 3]], [2, [4]], [4, [5]], [3, [1]]];
+const TR = { X0: 260, CW: 196, SLOT: 86, PAD: 40 };
 let LAYOUT = null;
 function treeLayout() {
   if (LAYOUT) return LAYOUT;
   const ALL = [...TECHS, ...SYS_TECHS];
+  const depth = new Map();
+  const dep = (t) => {
+    if (depth.has(t.id)) return depth.get(t.id);
+    const d = t.req.length ? Math.max(...t.req.map((r) => dep(T[r]))) + 1 : 0;
+    depth.set(t.id, d); return d;
+  };
+  ALL.forEach(dep);
+  const rowOf = (t) => ROWS.findIndex(([b, sl]) => (t.sys ? sl.includes(t.lane) : t.lane === b));
+  const cells = new Map();
+  for (const t of ALL) { const k = `${rowOf(t)}|${depth.get(t.id)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
+  // Hauteur de chaque ligne : sa plus grande pile.
+  const hRow = ROWS.map((_, r) => Math.max(1, ...[...cells].filter(([k]) => +k.split('|')[0] === r).map(([, v]) => v.length)) * TR.SLOT + TR.PAD);
+  const total = hRow.reduce((a, b) => a + b, 0);
+  const rows = []; let y = -total / 2;
+  ROWS.forEach(([b, sl], r) => { rows.push({ lane: b, sysLanes: sl, y0: y, y1: y + hRow[r], cy: y + hRow[r] / 2 }); y += hRow[r]; });
   const P = new Map();
-  const total = BANDS.reduce((a, b) => a + b.h, 0);
-  let y = -total / 2;
-  const bandY = new Map(), sysY = new Map(), bands = [];
-  for (const b of BANDS) {
-    const cy = y + b.h / 2;
-    bandY.set(b.lane, cy);
-    for (const [sl, dy] of b.sys) sysY.set(sl, cy + dy);
-    bands.push({ ...b, y0: y, y1: y + b.h, cy });
-    y += b.h;
-  }
-  const xSys = TR.X0 + TR.SYS * TR.CW;
-  for (const t of ALL) {
-    const x = t.sys ? xSys + 60 + t.col * TR.CW : TR.X0 + t.col * TR.CW;
-    const cy = t.sys ? sysY.get(t.lane) : bandY.get(t.lane);
-    const sub = t.sys && BANDS.some((b) => b.sys.length > 1 && b.sys.some(([l]) => l === t.lane)) ? 0.62 : 1;
-    P.set(t.id, [x, cy + (t.off || 0) * TR.SPREAD * sub]);
-  }
-  // Deux recherches à la même place : on les écarte verticalement.
-  for (let it = 0; it < 40; it++) for (let i = 0; i < ALL.length; i++) for (let j = i + 1; j < ALL.length; j++) {
-    const a = P.get(ALL[i].id), b = P.get(ALL[j].id);
-    if (Math.abs(a[0] - b[0]) < 150 && Math.abs(a[1] - b[1]) < 84) {
-      const d = (84 - Math.abs(a[1] - b[1])) / 2, sg = a[1] <= b[1] ? 1 : -1;
-      a[1] -= d * sg; b[1] += d * sg;
+  const maxD = Math.max(...depth.values());
+  for (let d = 0; d <= maxD; d++) {
+    for (let r = 0; r < ROWS.length; r++) {
+      const ts = cells.get(`${r}|${d}`);
+      if (!ts) continue;
+      const bary = (t) => { const ps = t.req.map((q) => P.get(q)).filter(Boolean); return ps.length ? ps.reduce((a, p) => a + p[1], 0) / ps.length : rows[r].cy + (t.off || 0); };
+      ts.sort((a, b) => bary(a) - bary(b) || (a.off || 0) - (b.off || 0));
+      ts.forEach((t, k) => P.set(t.id, [TR.X0 + d * TR.CW, rows[r].cy + (k - (ts.length - 1) / 2) * TR.SLOT]));
     }
   }
-  const xs = [...P.values()].map((p) => p[0]);
-  LAYOUT = { ALL, P, bands, xSys, x1: Math.max(...xs) + 140, y0: -total / 2, y1: total / 2 };
+  LAYOUT = { ALL, P, rows, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2, y1: total / 2 };
   return LAYOUT;
 }
 const laneOf = (t) => (t.sys ? SYS_LANES : LANES)[t.lane];
@@ -435,48 +432,67 @@ function fitTree(force) {
   const fitsX = (x1 - x0) * z <= W - RAIL;
   treeView = { x: fitsX ? RAIL + (W - RAIL) / 2 - ((x0 + x1) / 2) * z : RAIL + 20 - x0 * z, y: H / 2 - ((y0 + y1) / 2) * z, z };
 }
+// On ne se promène pas à l'infini : le centre de la vue reste près de ce qui est découvert.
+let treeBounds = null; // { x0, y0, x1, y1 } en coordonnées du monde
 function applyTreeView() {
   const w = $('#rt-world');
-  if (w && treeView) w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
+  if (!w || !treeView) return;
+  if (treeBounds) {
+    const g = $('#rt-grid'), W = g.clientWidth, H = g.clientHeight, z = treeView.z, M = 260;
+    const cx = (W / 2 - treeView.x) / z, cy = (H / 2 - treeView.y) / z;
+    const nx = Math.max(treeBounds.x0 - M, Math.min(treeBounds.x1 + M, cx)), ny = Math.max(treeBounds.y0 - M, Math.min(treeBounds.y1 + M, cy));
+    treeView.x = W / 2 - nx * z; treeView.y = H / 2 - ny * z;
+  }
+  w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
 }
 
-// Brouillard : nébuleuse sombre, percée autour de ce qui est connu (calculée une fois par changement).
-const FOG_STEP = 7;
-let FOG_B = null; // { x, y, w, h } : rectangle du monde couvert par le brouillard // demi-taille du monde couvert, pixels du monde par pixel de brouillard
-let fogNoise = null;
-function drawFog(canvas, holes) {
-  const B = FOG_B, NX = Math.round(B.w / FOG_STEP), NY = Math.round(B.h / FOG_STEP);
-  canvas.width = NX; canvas.height = NY;
-  if (!fogNoise || fogNoise.length !== NX * NY) {
-    const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
-    const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-      return (hash(xi, yi) * (1 - u) + hash(xi + 1, yi) * u) * (1 - v) + (hash(xi, yi + 1) * (1 - u) + hash(xi + 1, yi + 1) * u) * v; };
-    fogNoise = new Float32Array(NX * NY);
-    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
-      let s0 = 0, a = 0.5, fx = (x * FOG_STEP) / 150, fy = (y * FOG_STEP) / 150;
-      for (let o = 0; o < 5; o++) { s0 += a * vn(fx, fy); fx *= 2.03; fy *= 2.03; a *= 0.5; }
-      fogNoise[y * NX + x] = s0;
-    }
-  }
+// Brouillard : calculé à l'écran (sans bord, à l'infini) et animé ; percé autour de ce qui est connu.
+const FOG_PX = 6; // pixels d'écran par pixel de brouillard
+let fogHoles = [], fogRaf = 0, fogT0 = 0;
+const fhash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+const fvn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return (fhash(xi, yi) * (1 - u) + fhash(xi + 1, yi) * u) * (1 - v) + (fhash(xi, yi + 1) * (1 - u) + fhash(xi + 1, yi + 1) * u) * v; };
+function fogFrame(now) {
+  fogRaf = 0;
+  const tree = $('#rtree');
+  if (tree.hidden) return;
+  fogRaf = requestAnimationFrame(fogFrame);
+  if (now - fogT0 < 33) return; // ~30 images/s suffisent
+  fogT0 = now;
+  const cv = $('#rt-fog'), g0 = $('#rt-grid');
+  const NX = Math.ceil(g0.clientWidth / FOG_PX), NY = Math.ceil(g0.clientHeight / FOG_PX);
+  if (cv.width !== NX || cv.height !== NY) { cv.width = NX; cv.height = NY; }
+  if (!treeView) return;
+  const z = treeView.z, t = now / 1000;
   const clear = new Float32Array(NX * NY);
-  for (const h of holes) {
-    const cx = (h.x - B.x) / FOG_STEP, cy = (h.y - B.y) / FOG_STEP, R = (h.r * 1.6) / FOG_STEP;
+  for (const h of fogHoles) {
+    const cx = (treeView.x + h.x * z) / FOG_PX, cy = (treeView.y + h.y * z) / FOG_PX, R = (h.r * 1.6 * z) / FOG_PX;
+    if (cx + R < 0 || cy + R < 0 || cx - R > NX || cy - R > NY) continue;
     for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(NY, Math.ceil(cy + R)); y++) {
       for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(NX, Math.ceil(cx + R)); x++) {
-        const d = (Math.hypot(x - cx, y - cy) * FOG_STEP) / h.r;
+        const d = (Math.hypot(x - cx, y - cy) * FOG_PX) / (h.r * z);
         const c = 1 - Math.max(0, (d - 0.55) / 1.05);
         if (c > clear[y * NX + x]) clear[y * NX + x] = c;
       }
     }
   }
-  const g = canvas.getContext('2d'), img = g.createImageData(NX, NY), D = img.data;
-  for (let i = 0; i < NX * NY; i++) {
-    const n = fogNoise[i], edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
-    D[i * 4] = 10 + 22 * n; D[i * 4 + 1] = 9 + 14 * n; D[i * 4 + 2] = 22 + 30 * n; D[i * 4 + 3] = (1 - edge) * (0.9 + 0.1 * n) * 255;
+  const ctx2 = cv.getContext('2d'), img = ctx2.createImageData(NX, NY), D = img.data;
+  const sc = FOG_PX / z / 170; // le bruit est attaché au monde : il suit le déplacement
+  const ox = -treeView.x / z / 170, oy = -treeView.y / z / 170;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const wx = ox + x * sc, wy = oy + y * sc;
+    // deux couches qui dérivent en sens contraires : le brouillard ondule lentement
+    const n1 = fvn(wx + t * 0.05, wy) * 0.5 + fvn(wx * 2.03 - t * 0.08, wy * 2.03) * 0.25 + fvn(wx * 4.1, wy * 4.1 + t * 0.11) * 0.125;
+    const n2 = fvn(wx * 0.7 - t * 0.03, wy * 0.7 + t * 0.02);
+    const n = n1 / 0.875 * 0.7 + n2 * 0.3;
+    const i = y * NX + x, edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
+    D[i * 4] = 10 + 24 * n; D[i * 4 + 1] = 9 + 15 * n; D[i * 4 + 2] = 22 + 34 * n; D[i * 4 + 3] = (1 - edge) * (0.88 + 0.12 * n) * 255;
   }
-  g.putImageData(img, 0, 0);
+  ctx2.putImageData(img, 0, 0);
 }
+function startFog() { if (!fogRaf) fogRaf = requestAnimationFrame(fogFrame); }
 
+const curve = (x1, y1, x2, y2) => { const m = (x2 - x1) * 0.5; return `M${x1},${y1} C${x1 + m},${y1} ${x2 - m},${y2} ${x2},${y2}`; };
 const dur = (s) => s < 60 ? `${Math.ceil(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min${s % 60 >= 1 && s < 600 ? ` ${String(Math.floor(s % 60)).padStart(2, '0')} s` : ''}` : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 
 function renderTree() {
@@ -508,54 +524,49 @@ function renderTree() {
         const [x1, y1] = p ? pos(p) : [0, 0], [x2, y2] = pos(t);
         if (s0 === 'hidden') {
           if (ps !== 'done') continue; // amorce : un lien qui part dans le brouillard
-          svg.push(`<line class="rl stub" x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * 0.42}" y2="${y1 + (y2 - y1) * 0.42}" style="--c:${c}"/>`);
+          svg.push(`<path class="rl stub" d="${curve(x1, y1, x1 + (x2 - x1) * 0.45, y1 + (y2 - y1) * 0.45)}" style="--c:${c}"/>`);
           continue;
         }
         if (ps === 'hidden') continue;
-        svg.push(`<line class="rl ${ps === 'done' ? 'on' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="--c:${c}"/>`);
+        svg.push(`<path class="rl ${ps === 'done' ? 'on' : ''}" d="${curve(x1, y1, x2, y2)}" style="--c:${c}"/>`);
       }
     }
-    // Catégories : bandes horizontales, nom à gauche ; noms des branches du système au début de leur ligne.
+    // Catégories : une ligne chacune, nom à gauche, fines séparations (sous le brouillard là où rien n'est connu).
     const Lb = treeLayout();
-    const seenLane = (sys, l) => ALL.some((t) => !!t.sys === sys && t.lane === l && st.get(t.id) !== 'hidden');
     let names = '';
-    Lb.bands.forEach((b, k) => {
-      if (k) svg.unshift(`<line class="rsep" x1="${TR.X0 - 120}" y1="${b.y0}" x2="${Lb.x1}" y2="${b.y0}"/>`);
-      if (seenLane(false, b.lane)) names += `<div class="rt-lane band" style="left:${TR.X0 - 78}px;top:${b.cy - 9}px;--c:${LANES[b.lane].color}">${LANES[b.lane].name}</div>`;
-      for (const [sl] of b.sys) {
-        if (!seenLane(true, sl)) continue;
-        const ts = ALL.filter((t) => t.sys && t.lane === sl).map((t) => pos(t));
-        const yy = Math.min(...ts.map((p) => p[1]));
-        names += `<div class="rt-lane" style="left:${Lb.xSys + 60}px;top:${yy - 52}px;--c:${SYS_LANES[sl].color}">${SYS_LANES[sl].name}</div>`;
+    Lb.rows.forEach((r, k) => {
+      if (k) svg.unshift(`<line class="rsep" x1="${TR.X0 - 150}" y1="${r.y0}" x2="${Lb.x1}" y2="${r.y0}"/>`);
+      if (ALL.some((t) => !t.sys && t.lane === r.lane && st.get(t.id) !== 'hidden')) {
+        names += `<div class="rt-lane band" style="left:${TR.X0 - 64}px;top:${r.cy - 9}px;--c:${LANES[r.lane].color}">${LANES[r.lane].name}</div>`;
+      }
+      // Catégorie du système : son nom au-dessus de sa première recherche (couleur de la catégorie).
+      for (const sl of r.sysLanes) {
+        const ts = ALL.filter((t) => t.sys && t.lane === sl && st.get(t.id) !== 'hidden');
+        if (!ts.length) continue;
+        const first = ts.reduce((a, b) => (pos(a)[0] < pos(b)[0] || (pos(a)[0] === pos(b)[0] && pos(a)[1] < pos(b)[1]) ? a : b));
+        const [x, y] = pos(first);
+        names += `<div class="rt-lane sysname" style="left:${x}px;top:${y - 48}px;--c:${SYS_LANES[sl].color}">${SYS_LANES[sl].name}</div>`;
       }
     });
-    svg.unshift(`<line class="rsep sys" x1="${Lb.xSys - 40}" y1="${Lb.y0}" x2="${Lb.xSys - 40}" y2="${Lb.y1}"/>`);
-    if (state.phase >= 1 || ALL.some((t) => t.sys && st.get(t.id) !== 'hidden')) names += `<div class="rt-zone" style="left:${Lb.xSys - 40}px;top:${Lb.y1 + 14}px">Système solaire →</div>`;
     const nodes = ALL.filter((t) => st.get(t.id) !== 'hidden').map((t) => {
       const [x, y] = pos(t), s0 = st.get(t.id), seen = s0 === 'seen';
       return `<div class="rn ${s0}${t.id === pickTech ? ' pick' : ''}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${laneOf(t).color}">
         <div class="ri">${seen ? '?' : t.icon}</div><div class="rx"><div class="rnm">${seen ? 'Inconnue' : t.name}</div><div class="rst"></div></div></div>`;
     }).join('');
     const world = $('#rt-world');
-    let fog = world.querySelector('canvas');
     world.innerHTML = `<svg class="rt-links" style="overflow:visible">${svg.join('')}</svg>${names}
       <div class="rt-core"><b>✺</b><span>Antimatière</span></div>${nodes}`;
-    if (!fog || refog) {
-      fog = document.createElement('canvas');
-      const holes = [{ x: 0, y: 0, r: 190 }];
-      for (const t of ALL) {
-        const s0 = st.get(t.id), [x, y] = pos(t);
-        if (s0 === 'done') holes.push({ x, y, r: 135 });
-        else if (s0 === 'open' || s0 === 'run') holes.push({ x, y, r: 85 });
-        else if (s0 === 'seen') holes.push({ x, y, r: 62 });
-      }
-      const Lf = treeLayout();
-      FOG_B = { x: -500, y: Lf.y0 - 500, w: Lf.x1 + 1000, h: Lf.y1 - Lf.y0 + 1000 };
-      drawFog(fog, holes);
+    // Trous dans le brouillard et limites de promenade : ce qui est acquis, disponible ou entrevu.
+    fogHoles = [{ x: 0, y: 0, r: 190 }];
+    const vis = [[0, 0]];
+    for (const t of ALL) {
+      const s0 = st.get(t.id), [x, y] = pos(t);
+      if (s0 === 'hidden') continue;
+      vis.push([x, y]);
+      fogHoles.push({ x, y, r: s0 === 'done' ? 135 : s0 === 'seen' ? 66 : 88 });
     }
-    fog.className = 'rt-fog';
-    fog.style.cssText = `left:${FOG_B.x}px;top:${FOG_B.y}px;width:${FOG_B.w}px;height:${FOG_B.h}px`;
-    world.insertBefore(fog, world.querySelector('.rt-lane') || world.querySelector('.rt-core'));
+    treeBounds = { x0: Math.min(...vis.map((p) => p[0])), x1: Math.max(...vis.map((p) => p[0])), y0: Math.min(...vis.map((p) => p[1])), y1: Math.max(...vis.map((p) => p[1])) };
+    startFog();
   }
   applyTreeView();
   for (const n of $('#rt-world').querySelectorAll('.rn')) {
