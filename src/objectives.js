@@ -13,7 +13,7 @@ export const OBJECTIVES = [
     { t: 'Construisez 5 lasers orbitaux', h: 'Ils produisent seuls, sans clic.', test: () => own('laser') >= 5, prog: () => [own('laser'), 5], go: { loc: 'planet' } },
     { t: 'Installez un laboratoire sur la Lune', h: 'Il produit les points de recherche.', test: () => own('labo') >= 1, go: { loc: 'moon' } },
     { t: 'Recherchez la magnétosphère', h: 'Première recherche : de nouveaux pièges à antimatière.', test: () => has('t-mag'), go: { tech: 't-mag' } },
-    { t: 'Videz les pièges magnétiques', h: 'Ils retiennent l\'antimatière : videz-les depuis la page Installations.', test: () => (state.flushes || 0) >= 1 || has('m-transfert'), go: { page: 'inst' } },
+    { t: 'Équilibrez les bobines des pièges', h: 'Page Industrie, onglet Pièges : ramenez les trois bobines dans la zone verte.', test: () => (state.coilFix || 0) >= 1 || has('m-transfert'), go: { page: 'inst', b: 'magneto' } },
     { t: 'Atteignez 25 AM par seconde', test: () => rate() >= 25, prog: () => [rate(), 25] },
     { t: 'Recherchez la physique des particules', h: 'Les accélérateurs de particules.', test: () => has('t-part'), go: { tech: 't-part' } },
     { t: 'Atteignez 300 AM par seconde', test: () => rate() >= 300, prog: () => [rate(), 300] },

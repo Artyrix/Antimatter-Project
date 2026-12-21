@@ -1449,3 +1449,31 @@ canvas.atom { display: block; width: 40px; height: 40px; flex: none; }
 #toppart .tpg s { display: block; height: 100%; width: 0; background: var(--pc); opacity: .8; text-decoration: none; }
 #toppart .tp.full .tpg s { background: #ff7a7a; }
 #toppart em { white-space: nowrap; font-variant-numeric: tabular-nums; margin-top: 0; }
+/* v0.27 : gameplays de l'Industrie */
+.ic-cv { display: block; width: 100%; height: 170px; background: rgba(0, 0, 0, .25); }
+.ic-rg { width: 100%; accent-color: #6fe8ff; margin: 2px 0; cursor: pointer; }
+.ic-coils { display: flex; flex-direction: column; gap: 10px; }
+.ic-coil { display: grid; grid-template-columns: 90px 1fr 90px; align-items: center; gap: 14px; font-size: 13px; color: #cfd6ea; }
+.ic-coil em { font-style: normal; font-size: 12.5px; } .ic-coil em.ok, .ok { color: #7fffd4; }
+.ic-cw { position: relative; height: 26px; display: flex; align-items: center; background: rgba(255, 255, 255, .04); }
+.ic-cw i { position: absolute; left: 44%; width: 12%; top: 0; bottom: 0; background: rgba(127, 255, 212, .18); box-shadow: inset 1px 0 0 rgba(127,255,212,.5), inset -1px 0 0 rgba(127,255,212,.5); }
+.ic-cw input { position: relative; accent-color: #9fb4ff; }
+.ic-acc { display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: center; }
+.ic-cv.ring { height: 240px; }
+.ic-accr { display: flex; flex-direction: column; gap: 10px; }
+.ic-go.big { font-size: 18px; padding: 16px; letter-spacing: .1em; }
+.ic-crew, .ic-cargo { display: grid; gap: 10px; } .ic-crew { grid-template-columns: repeat(3, 1fr); }
+.ic-cr { padding: 12px; background: rgba(255, 255, 255, .035); box-shadow: inset 0 2px 0 var(--cc); display: flex; flex-direction: column; gap: 8px; }
+.ic-cr b { color: var(--cc); font-size: 15px; } .ic-cr span { font-size: 12.5px; color: #8f9abb; }
+.ic-dots { display: flex; flex-wrap: wrap; gap: 5px; } .ic-dots i { width: 12px; height: 12px; transform: rotate(45deg); background: rgba(255, 255, 255, .08); } .ic-dots i.on { background: var(--cc); }
+.ic-pm { display: flex; align-items: center; gap: 10px; } .ic-pm button { width: 32px; height: 28px; font: inherit; font-size: 18px; font-weight: 700; color: #eef1ff; background: rgba(255, 255, 255, .08); border: 0; cursor: pointer; }
+.ic-pm button:hover { background: rgba(255, 255, 255, .16); } .ic-pm em { font-style: normal; font-size: 16px; min-width: 18px; text-align: center; color: #eef1ff; }
+.ic-cg { display: grid; grid-template-columns: 30px 1fr auto auto; align-items: center; gap: 14px; padding: 10px 12px; background: rgba(255, 255, 255, .035); box-shadow: inset 3px 0 0 var(--cc); }
+.ic-cg > i { font-style: normal; font-size: 20px; color: var(--cc); } .ic-cg b { display: block; font-size: 14px; color: #eef1ff; } .ic-cg span { font-size: 12px; color: #8f9abb; }
+.ic-slots { display: flex; gap: 4px; } .ic-slots s { width: 18px; height: 24px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(140, 190, 255, .15); text-decoration: none; }
+.ic-slots s.on { background: var(--cc); opacity: .75; }
+#in-cards .ic { max-height: 100%; }
+.ic-two { display: grid; grid-template-columns: 340px 1fr; gap: 22px; align-items: start; }
+.ic-two .ic-rs { gap: 4px; } .ic-two .ic-r { padding: 6px 9px; }
+.ic-two p { margin-bottom: 8px !important; }
+.ic-cv.ring { height: 250px; }

@@ -1,6 +1,6 @@
 // État de la partie, économie et sauvegarde.
 import { artFx, tickForge, MAT_IDS, A as ARTS_BY_ID } from './forge.js';
-import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, flushTraps, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX, trapCap } from './systems.js';
+import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -293,21 +293,19 @@ function runAuto(dt) {
 }
 
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
-export const trapRate = () => (C().each.magneto || 0) * state.owned.magneto * buffMult('prod');
-export const trapFull = () => state.trap >= trapCap(state, trapRate()) * 0.999 && trapRate() > 0;
-export const AUTO = () => ({ focus: hasEffect('autofocus'), recipe: hasEffect('autorecipe'), trap: hasEffect('autotrap'), aim: hasEffect('autoaim'),
-  regul: hasEffect('autoregul'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch') });
+export const AUTO = () => ({ focus: hasEffect('autofocus'), recipe: hasEffect('autorecipe'), coil: hasEffect('autocoil'), aim: hasEffect('autoaim'),
+  sync: hasEffect('autosync'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch') });
 export const events = []; // sondes arrivées, etc. (lues par l'interface)
 export function tick(dt) {
   state.playTime = (state.playTime || 0) + dt;
   runAuto(dt);
-  const auto = AUTO(), tr = trapRate();
-  const r0 = tickSystems(state, dt, { hasTech, auto, trapRate: tr, onBuilt: (k) => events.push({ type: 'built', k }) });
+  const auto = AUTO();
+  const r0 = tickSystems(state, dt, { hasTech, auto, onBuilt: (k) => events.push({ type: 'built', k }) });
   if (r0.changed) invalidate();
   for (const f of r0.arrived) arrive(f);
   runYardAuto(auto);
   state.total += rate() * dt;
-  state.am += (netRate() - (auto.trap ? 0 : tr)) * dt;
+  state.am += netRate() * dt;
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
@@ -371,7 +369,6 @@ function runYardAuto(auto) {
     while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id);
   }
 }
-export function flush() { const g = flushTraps(state); state.am += g; if (g > 0) state.flushes = (state.flushes || 0) + 1; return g; }
 
 // Taille du germe (0 à 1) : il grossit avec le stock d'antimatière, jusqu'à sa masse critique.
 export const wormGrow = () => !hasTech('w-germe') || state.phase < 2 ? 0 : state.wormOpen ? 1 : Math.min(1, state.am / critMass(2));
@@ -459,9 +456,7 @@ export function load() {
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
   // Hors ligne : les pièges se remplissent jusqu'à leur capacité (sauf transfert continu).
-  const trOff = hasEffect('autotrap') ? 0 : trapRate();
-  if (trOff > 0) state.trap = Math.min(trapCap(state, trOff), state.trap + trOff * secs);
-  const gain = (rateBase() - trOff) * secs * (1 + artFx(state, 'offline'));
+  const gain = rateBase() * secs * (1 + artFx(state, 'offline'));
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   if (state.res && !T[state.res.id]) state.res = null;

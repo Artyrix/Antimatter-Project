@@ -58,20 +58,21 @@ const CHORE = +(process.argv[4] || 45);
 let lastChore = 0;
 function chores() {
   if (t - lastChore < CHORE) return; lastChore = t;
-  if (!G.hasEffect('autotrap')) G.flush();
-  const best = Object.keys(S.ZONES).sort((a, b) => state.zones[b] - state.zones[a])[0];
-  if (state.zones[state.ltarget] < state.zones[best] - 0.1) state.ltarget = best;
+  // Réglages faits à la main toutes les CHORE secondes : fréquence sur le pic, bobines remises à l'équilibre.
+  state.lfreq = S.laserPeak(state);
+  for (let k = 0; k < 3; k++) S.setCoil(state, k, 0.5);
   const pr = S.partRates(state, hasTech);
   for (const b of ['accel', 'collune']) {
     const n = state.owned[b] || 0; if (!n) continue;
     const ok = S.RECIPES[b].filter((x) => (!x.tech || hasTech(x.tech)) && (!x.part || pr[x.part] >= x.use * n * 0.5 || state.part[x.part] > x.use * n * CHORE)).sort((x, y) => y.x - x.x)[0];
-    if (ok) state.recipe[b] = ok.id;
+    if (ok && (b === 'accel' || state.supply.collune < 0.5 || ok.x > S.recipeOf(state, b).x * 1.3)) state.recipe[b] = ok.id;
   }
   const use = S.partUse(state);
   const want = S.PART_IDS.filter((k) => use[k] > 0).sort((a, b) => use[b] - use[a])[0];
   if (want) state.vfocus = want;
-  if (state.owned.catapulte && !state.cat.cool) state.cat.over = state.cat.heat < 60;
-  state.labMode = 'exp';
+  // Chercheurs : tout en théorie ; soutes : tout en régolithe.
+  while (S.setCrew(state, 'theo', 1));
+  while (S.setCargo(state, 'reg', 1, S.catSlots(state, G.hasEffect)));
   G.invalidate();
   // Chantier et sondes.
   if (G.yardOpen()) {

@@ -5,11 +5,13 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  trapRate, trapFull, flush, AUTO, events as gameEvents, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, events as gameEvents, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { partCap } from './systems.js';
-import { PARTS, PART_IDS, RECIPES, ZONES, PROBES, recipeOf, partRates, partUse, trapCap, yardSpeed, YARD_MAX, YARD_QMAX, flightTime, setOver } from './systems.js';
+import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
+  laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
+  CREW, crewMax, crewUsed, setCrew, obsMult, campMult } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
@@ -57,6 +59,15 @@ export function init(callbacks) {
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
   $('#inst').addEventListener('click', onInstClick);
+  $('#inst').addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.freq) state.lfreq = +t.value;
+    else if (t.dataset.coil) { setCoil(state, +t.dataset.coil, +t.value); state.coilFix = (state.coilFix || 0) + 1; }
+    else return;
+    invalidate();
+  });
+  $('#inst').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
+  window.addEventListener('pointerup', () => { if (instDrag) { instDrag = null; save(); } });
   startAtoms();
   $('#yard').addEventListener('click', onYardClick);
   $('#toppart').addEventListener('click', (e) => { if (e.target.closest('[data-page]')) { e.stopPropagation(); openPage('inst'); } });
@@ -297,7 +308,7 @@ function renderList() {
     const pe = it.querySelector('.pr'); if (pe.innerHTML !== p) pe.innerHTML = p;
     const q = qtyOf(b), c = costOf(b, q), ok = state.am >= c;
     const bt = it.querySelector('.buy');
-    if (b.id === 'magneto') it.classList.toggle('alert', trapFull());
+    if (b.id === 'magneto') it.classList.toggle('alert', coilMult(state) < 0.85);
     if (!bt.classList.contains('yardbtn')) {
       bt.classList.toggle('ok', ok); bt.classList.toggle('no', !ok);
       bt.querySelector('span').textContent = q > 1 ? `Construire ×${q}` : 'Construire';
@@ -784,19 +795,19 @@ export function techInfo(t) {
       cap1: ['Capteurs', 'Capte seuls les éruptions solaires et les sursauts gamma manqués : plasma coronal et photons gamma pour la forge'],
       cap2: ['Capteurs', 'Capte seuls les fluctuations du vide et les échos manqués : écume du vide et échos pour la forge'],
       nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
-      autoaim: ['Automatisation', 'Les lasers changent seuls de zone visée quand la leur s\'épuise (commande « zone visée » de la page Installations)'],
-      autotrap: ['Automatisation', 'Les pièges magnétiques se vident en continu vers le stock : plus rien n\'est perdu quand ils sont pleins'],
+      autoaim: ['Automatisation', 'La fréquence des lasers suit seule le pic d\'absorption (page Industrie, onglet Lasers) : environ ×1,2 au lieu de ×1,3 réglé à la main'],
+      autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Industrie, onglet Pièges)'],
+      autosync: ['Automatisation', 'Les accélérateurs gardent ×1,5 en continu sans cliquer ; le clic au croisement donne toujours ×2'],
+      catslots: ['Catapulte', 'Deux soutes de plus à remplir (régolithe, hélium-3 ou glace)'],
       autofocus: ['Automatisation', 'L\'extraction du vide favorise seule la particule la plus demandée par les recettes'],
       autorecipe: ['Automatisation', 'Accélérateurs et collisionneur prennent seuls la meilleure recette dont ils ont les particules'],
       ions: ['Particules', 'L\'extraction du vide produit des ions lourds ; deux recettes nouvelles : ions sur plomb (×2,2) et ions contre ions au collisionneur (×2,6)'],
       autobuild: ['Automatisation', 'Le chantier stellaire fabrique en continu le modèle de sonde choisi (jamais plus de 10 % du stock par sonde)'],
-      autoregul: ['Automatisation', 'La catapulte passe seule en surrégime et en ressort avant la surchauffe'],
       autolaunch: ['Automatisation', 'Les sondes prêtes partent seules : l\'essaim vers l\'étoile, l\'exploration vers le monde inconnu le plus proche'],
     }[e];
     if (S) { tag = S[0]; gains.push(S[1]); }
     if (e === 'nav') gains.push('Ouvre le chantier stellaire de Berceau : on y fabrique les sondes d\'exploration (et plus tard celles de l\'essaim de Dyson)');
     if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur : l\'automatisation sert à ne plus avoir à y penser.');
-    if (e === 'autotrap') costs.push('Le vidage à la main donnait 10 % de compression en plus : le transfert continu ne l\'a pas');
         if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure ne donne qu\'une matière et aucun bonus : l\'attraper au clic en donne deux, plus un bonus.');
   } else if (e) {
     if (e.mult) gains.push(`${bName(e.mult)} : ${B[e.mult].res === 'rp' ? 'recherche' : 'production'} ×${String(e.x).replace('.', ',')}`);
@@ -1205,7 +1216,7 @@ const EVK = {
 };
 const CAP_NAME = { cap0: 'Les filets de Lagrange', cap1: 'Les écopes coronales', cap2: 'Les nasses de vide' };
 let evNext = Date.now() + 90e3, evCur = null;
-function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1) / (1 + artFx(state, 'evfreq')); }
+function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1) / (1 + artFx(state, 'evfreq')) / obsMult(state); }
 export function devSky(id) { if (evCur) { evCur.done = true; evCur = null; } spawnEvent(id); evNext = Date.now() + 9e5; }
 function spawnEvent(force) {
   const pool = Object.entries(EVK).filter(([, k]) => k.ph <= state.phase);
@@ -1243,7 +1254,48 @@ function gainMats(m, q) {
   return n;
 }
 // Chaque image : place la cible du clic sur le phénomène, ou une flèche au bord de l'écran s'il est hors champ.
+// Dessins animés de la page Industrie (courbe des lasers, anneau des accélérateurs, campagne).
+function drawInst() {
+  if ($('#inst').hidden) return;
+  const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
+  let cv = $('#lz-cv');
+  if (cv && cv.clientWidth) {
+    const [x, W, H] = fit(cv), pk = laserPeak(state), b = H - 18;
+    x.strokeStyle = 'rgba(140,190,255,.15)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
+    // spectre visible en fond, très discret
+    const g = x.createLinearGradient(0, 0, W, 0); ['#7a3cff', '#3c7aff', '#3cffb0', '#e8ff3c', '#ff9c3c', '#ff3c3c'].forEach((c, i) => g.addColorStop(i / 5, c));
+    x.globalAlpha = 0.08; x.fillStyle = g; x.fillRect(0, 0, W, b); x.globalAlpha = 1;
+    x.strokeStyle = '#ff6a5a'; x.lineWidth = 2; x.beginPath();
+    for (let i = 0; i <= W; i += 2) { const f = i / W, y = b - absorb(f, pk) * (b - 14); i ? x.lineTo(i, y) : x.moveTo(i, y); }
+    x.stroke();
+    const fx = state.lfreq * W, ok = absorb(state.lfreq, pk);
+    x.strokeStyle = ok > 0.6 ? '#7fffd4' : '#ffffff'; x.lineWidth = 2; x.beginPath(); x.moveTo(fx, 4); x.lineTo(fx, b); x.stroke();
+    x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('400 nm', 4, H - 4); x.textAlign = 'right'; x.fillText('1 000 nm', W - 4, H - 4); x.textAlign = 'left';
+  }
+  cv = $('#ring-cv');
+  if (cv && cv.clientWidth) {
+    const [x, W, H] = fit(cv), cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.38, t = state.playTime || 0, a = PACK_W * t;
+    x.strokeStyle = '#b48cff'; x.lineWidth = 3; x.globalAlpha = 0.5; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); x.globalAlpha = 1;
+    const near = Math.abs(packPhase(state)) <= PACK_WIN;
+    for (const d of [0, Math.PI]) { // détecteurs
+      const px = cx + Math.cos(d) * R, py = cy + Math.sin(d) * R;
+      x.strokeStyle = near ? '#7fffd4' : 'rgba(127,255,212,.4)'; x.lineWidth = near ? 2.5 : 1.5; x.strokeRect(px - 9, py - 14, 18, 28);
+    }
+    const pack = (ang, c) => { for (let k = 0; k < 8; k++) { const aa = ang - Math.sign(c[1]) * k * 0.05; x.globalAlpha = (1 - k / 8) * 0.9; x.fillStyle = c[0]; x.beginPath(); x.arc(cx + Math.cos(aa) * R, cy + Math.sin(aa) * R, 5 - k * 0.4, 0, Math.PI * 2); x.fill(); } x.globalAlpha = 1; };
+    pack(a, ['#6fe8ff', 1]); pack(-a, ['#ff9c7a', -1]);
+    if (state.accBoost > 0) { x.strokeStyle = '#7fffd4'; x.lineWidth = 1; x.globalAlpha = 0.25 + 0.2 * Math.sin(t * 8); x.beginPath(); x.arc(cx, cy, R + 8, 0, Math.PI * 2); x.stroke(); x.globalAlpha = 1; }
+  }
+  cv = $('#camp-cv');
+  if (cv && cv.clientWidth) {
+    const [x, W, H] = fit(cv), b = H - 16, T0 = 3600, y = (tt) => b - (0.9 * (1 - Math.exp(-tt / 900))) / 0.9 * (b - 10);
+    x.strokeStyle = 'rgba(140,190,255,.15)'; x.beginPath(); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
+    x.strokeStyle = '#e6d7a8'; x.lineWidth = 2; x.beginPath(); for (let i = 0; i <= W; i += 2) { const yy = y(i / W * T0); i ? x.lineTo(i, yy) : x.moveTo(i, yy); } x.stroke();
+    const cx2 = Math.min(1, (state.camp || 0) / T0) * W; x.fillStyle = '#fff'; x.beginPath(); x.arc(cx2, y(Math.min(T0, state.camp || 0)), 4, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('0', 2, H - 3); x.textAlign = 'right'; x.fillText('1 h', W - 2, H - 3); x.textAlign = 'left';
+  }
+}
 export function skyFrame(info) {
+  drawInst();
   const hit = $('#skyhit'), edge = $('#skyedge');
   if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
   if (info.inView) {
@@ -1300,16 +1352,17 @@ function tickEvents() {
 
 // ---------- Installations : les commandes de chaque méthode (Berceau, Lune) ----------
 const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune'];
-let instSig = '', instTab = 'laser';
+let instSig = '', instTab = 'laser', instDrag = null;
 const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur' };
 const x2 = (v) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
 function cmdSummary(id) {
-  if (id === 'laser') return `zone ${ZONES[state.ltarget].name.toLowerCase()} ${x2(state.zones[state.ltarget])}`;
-  if (id === 'magneto') return trapFull() ? 'pièges pleins !' : hasEffect('autotrap') ? 'transfert continu' : `pièges à ${Math.round(state.trap / Math.max(1, trapCap(state, trapRate())) * 100)} %`;
-  if (id === 'accel' || id === 'collune') { const r = recipeOf(state, id); return `${r.name.toLowerCase()} ${x2(1 + (r.x - 1) * state.supply[id])}`; }
+  if (id === 'laser') return `fréquence ${x2(laserMult(state))}`;
+  if (id === 'magneto') return `bobines ${x2(coilMult(state))}`;
+  if (id === 'accel') { const r = recipeOf(state, id); return `${r.name.toLowerCase()}${state.accBoost > 0 ? ' · collision ×2' : ''}`; }
+  if (id === 'collune') { const r = recipeOf(state, id); return `${r.name.toLowerCase()} · campagne ${x2(campMult(state))}`; }
   if (id === 'vide') return `${PARTS[state.vfocus].name.toLowerCase()} en priorité`;
-  if (id === 'labo') return state.labMode === 'exp' ? 'expériences (+25 % de PR)' : 'calcul (+25 % de vitesse)';
-  if (id === 'catapulte') return state.cat.cool > 0 ? 'refroidissement' : state.cat.over ? 'surrégime' : 'cadence normale';
+  if (id === 'labo') return `${crewUsed(state)} / ${crewMax(state)} chercheurs`;
+  if (id === 'catapulte') return `${state.cargo.reg} soutes de régolithe sur ${catSlots(state, hasEffect)}`;
   return '';
 }
 // Ligne d'automatisation d'une commande : acquise, ou la recherche qui la donne.
@@ -1336,7 +1389,7 @@ function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
   const w = $('#inst');
   if (w.hidden) return;
-  const sig = JSON.stringify([instTab, state.techs.length, state.ltarget, state.recipe, state.vfocus, state.labMode, state.cat.over, state.cat.cool > 0, CMD_IDS.map((id) => state.owned[id] > 0)]);
+  const sig = JSON.stringify([instTab, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), CMD_IDS.map((id) => state.owned[id] > 0)]);
   if (sig !== instSig) {
     instSig = sig;
     // Un onglet par bâtiment ; un bâtiment pas encore débloqué reste grisé.
@@ -1344,25 +1397,32 @@ function renderInst() {
     $('#in-tabs').innerHTML = CMD_IDS.map((id) => `<button class="${instTab === id ? 'on' : ''}${bOpen(id) ? '' : ' lock'}" data-itab="${id}" title="${B[id].name}"><i style="color:${B[id].color}">${B[id].icon}</i>${TAB_NAME[id]}</button>`).join('');
     const cards = {};
     {
-      cards.laser = card('laser', `<p>Les stations visent une zone du sol. Une zone visée s'épuise peu à peu ; les autres se reconstituent. Changez de zone pour garder un bon rendement.</p>
-        <div class="ic-zs">${Object.entries(ZONES).map(([z, Z]) => `<button class="ic-z${state.ltarget === z ? ' on' : ''}" data-zone="${z}"><i>${Z.icon}</i><b>${Z.name}</b><span>${Z.desc}</span><div class="ic-bar"><s data-live="zone:${z}"></s></div><em data-live="zt:${z}"></em></button>`).join('')}</div>
-        ${autoLine('autoaim', 'o-autovis')}`);
-      cards.magneto = card('magneto', `<p>Les pièges retiennent l'antimatière produite ; elle n'arrive au stock que quand on les vide. Pleins, ils ne captent plus rien.</p>
-        <div class="ic-trap"><canvas class="atom" data-k="ah"></canvas><div class="ic-bar big"><s data-live="trap"></s></div><span data-live="traptxt"></span></div>
-        ${hasEffect('autotrap') ? '' : '<button class="ic-go" data-flush="1">Vider les pièges · compression manuelle +10 %</button>'}${autoLine('autotrap', 'm-transfert')}`);
-      cards.accel = card('accel', recipeBody('accel'));
+      cards.laser = card('laser', `<p>Chaque cible absorbe mieux une certaine fréquence. Le <b>pic d'absorption</b> de Berceau <b>dérive</b> avec le jour, la nuit et la météo : réglez la fréquence des lasers pour rester dessus. Sur le pic, ×1,3 ; loin, ×0,7.</p>
+        <canvas class="ic-cv" id="lz-cv"></canvas><input type="range" class="ic-rg" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">
+        <div class="ic-st" data-live="lz"></div>${autoLine('autoaim', 'o-autovis')}`);
+      cards.magneto = card('magneto', `<p>Chaque piège tient grâce à <b>trois bobines</b> dont le courant <b>dérive</b>. Gardez-les dans la <b>zone verte</b> : équilibrées, les pièges rendent ×1,1 ; déséquilibrées, ils fuient (jusqu'à ×0,5).</p>
+        <div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>Bobine ${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-live="coil:${k}"></em></div>`).join('')}</div>
+        <div class="ic-st" data-live="coils"></div>${autoLine('autocoil', 'm-transfert')}`);
+      cards.accel = card('accel', `<p>Deux <b>paquets de particules</b> tournent en sens inverse dans l'anneau. <b>Cliquez « Collision » quand ils se croisent</b> dans un détecteur : ×2 pendant 10 s. Un clic à côté bloque le faisceau 2,5 s.</p>
+        <div class="ic-two"><div class="ic-accr"><canvas class="ic-cv ring" id="ring-cv"></canvas><button class="ic-go big" data-hit="1">Collision !</button><div class="ic-st" data-live="acc"></div>${autoLine('autosync', 'a-synchro')}</div><div>${recipeBody('accel')}</div></div>`);
       cards.vide = card('vide', `<p>Les stations arrachent au vide des particules : elles alimentent les recettes des accélérateurs. Choisissez celle à produire en priorité (55 % de la production).</p>
         <div class="ic-ps">${PART_IDS.map((k) => { const P = PARTS[k], lock = P.tech && !hasTech(P.tech);
           return `<button class="ic-p${state.vfocus === k ? ' on' : ''}" data-focus="${k}" ${lock ? 'disabled' : ''} style="--pc:${P.c}"><canvas class="atom" data-k="${k}"></canvas><b>${P.name}</b><span data-live="pp:${k}">${lock ? `recherche « ${T[P.tech].name} »` : ''}</span></button>`; }).join('')}</div>
         ${autoLine('autofocus', 'v-repart')}`);
     }
     {
-      cards.labo = card('labo', `<p>Choisissez l'axe de travail des laboratoires.</p>
-        <div class="ic-rs two">${[['exp', 'Expériences', 'Plus de points de recherche : +25 %.'], ['calc', 'Calcul', 'Les recherches avancent 25 % plus vite.']].map(([k, n, d]) => `<button class="ic-r${state.labMode === k ? ' on' : ''}" data-lab="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>`);
-      cards.catapulte = card('catapulte', `<p>En surrégime, la catapulte lance 60 % de cargos en plus, mais elle chauffe. À 100 %, elle doit refroidir 45 s à mi-cadence.</p>
-        <div class="ic-trap"><div class="ic-bar big heat"><s data-live="heat"></s></div><span data-live="heattxt"></span></div>
-        <button class="ic-go${state.cat.over ? ' on' : ''}" data-over="1" ${state.cat.cool > 0 ? 'disabled' : ''}>${state.cat.over ? 'Revenir à la cadence normale' : 'Passer en surrégime ×1,6'}</button>${autoLine('autoregul', 'l-regul')}`);
-      cards.collune = card('collune', recipeBody('collune'));
+      cards.labo = card('labo', `<p>Répartissez vos <b>chercheurs</b>. Chaque laboratoire en attire davantage (un de plus à 1, 4, 9, 16… laboratoires).</p>
+        <div class="ic-crew">${Object.entries(CREW).map(([k, C0]) => `<div class="ic-cr" style="--cc:${C0.c}"><b>${C0.name}</b><span>${C0.desc}</span>
+          <div class="ic-dots">${Array.from({ length: crewMax(state) }, (_, i) => `<i class="${i < state.crew[k] ? 'on' : ''}"></i>`).join('')}</div>
+          <div class="ic-pm"><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div></div>`).join('')}</div>
+        <div class="ic-st">Chercheurs : <b>${crewUsed(state)} / ${crewMax(state)}</b> · points de recherche ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · événements du ciel ${x2(obsMult(state))}</div>`);
+      cards.catapulte = card('catapulte', `<p>Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b> : choisissez ce qu'on y charge. Le régolithe fait l'antimatière de la catapulte ; l'hélium-3 et la glace servent ailleurs.</p>
+        <div class="ic-cargo">${Object.entries(CARGO).map(([k, C0]) => `<div class="ic-cg" style="--cc:${C0.c}"><i>${C0.icon}</i><div><b>${C0.name}</b><span>${C0.desc}</span></div>
+          <div class="ic-slots">${Array.from({ length: catSlots(state, hasEffect) }, (_, i) => `<s class="${i < state.cargo[k] ? 'on' : ''}"></s>`).join('')}</div>
+          <div class="ic-pm"><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div></div>`).join('')}</div>
+        <div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt((state.owned.catapulte || 0) * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>${hasEffect('catslots') ? '' : autoLine('catslots', 'l-regul').replace('À automatiser', 'Plus de soutes')}`);
+      cards.collune = card('collune', `<p>Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.</p>
+        <div class="ic-two"><div class="ic-accr"><canvas class="ic-cv" id="camp-cv"></canvas><div class="ic-st" data-live="camp"></div></div><div>${recipeBody('collune')}</div></div>`);
     }
     const h = cards[instTab] || '';
     $('#in-cards').innerHTML = h;
@@ -1383,14 +1443,19 @@ function renderInst() {
     ip.querySelector(`[data-pn="${k}"]`).textContent = `${fmt(Math.floor(state.part[k]))} / ${fmt(partCap(state))}`;
     const e = ip.querySelector(`[data-pr="${k}"]`); e.textContent = `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; e.classList.toggle('red', net < 0);
   }
+  // Curseurs : suivent l'état (dérive, asservissement), sauf celui qu'on tient.
+  for (const el of $('#in-cards').querySelectorAll('input[type=range]')) {
+    if (el === instDrag) continue;
+    const v = el.dataset.freq ? state.lfreq : state.coils[+el.dataset.coil];
+    if (Math.abs(+el.value - v) > 0.0005) el.value = v;
+  }
   for (const el of $('#in-cards').querySelectorAll('[data-live]')) {
     const [k, v] = el.dataset.live.split(':');
-    if (k === 'zone') el.style.width = `${((state.zones[v] - 0.6) / 0.7 * 100).toFixed(1)}%`;
-    else if (k === 'zt') el.textContent = x2(state.zones[v]);
-    else if (k === 'trap') { const c = trapCap(state, trapRate()); el.style.width = `${Math.min(100, state.trap / c * 100).toFixed(1)}%`; }
-    else if (k === 'traptxt') { const c = trapCap(state, trapRate()); el.innerHTML = hasEffect('autotrap') ? `Transfert continu : <b>${am(trapRate())}/s</b> vers le stock` : `<b>${am(state.trap)}</b> sur ${am(c)}${trapFull() ? ' · <span class="red">pleins : la production des pièges est perdue</span>' : ''}`; }
-    else if (k === 'heat') el.style.width = `${state.cat.heat.toFixed(1)}%`;
-    else if (k === 'heattxt') el.innerHTML = state.cat.cool > 0 ? `<span class="red">Refroidissement · ${Math.ceil(state.cat.cool)} s</span>` : `Chaleur <b>${Math.round(state.cat.heat)} %</b> · rendement ${x2(state.cat.over ? 1.6 : 1)}`;
+    if (k === 'lz') el.innerHTML = `Fréquence <b>${(400 + state.lfreq * 600).toFixed(0)} nm</b> · pic à ${(400 + laserPeak(state) * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : ''}">${x2(laserMult(state))}</b>`;
+    else if (k === 'coil') { const d = Math.abs(state.coils[v] - 0.5); el.textContent = d <= COIL_OK ? 'stable' : state.coils[v] > 0.5 ? 'trop fort' : 'trop faible'; el.className = d <= COIL_OK ? 'ok' : 'red'; }
+    else if (k === 'coils') el.innerHTML = `Écart maximal <b>${Math.round(coilImb(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
+    else if (k === 'acc') el.innerHTML = state.accBoost > 0 ? `<b class="ok">Collision réussie : ×2</b> encore ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `<span class="red">Faisceau bloqué ${state.accLock.toFixed(1)} s</span>` : state.autoSync ? 'Synchroniseur : ×1,5 en continu' : `Prochain croisement dans ${(((Math.PI / PACK_W) - ((state.playTime || 0) % (Math.PI / PACK_W)))).toFixed(1)} s`;
+    else if (k === 'camp') el.innerHTML = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`;
     else if (k === 'sup') { const r = recipeOf(state, v); el.innerHTML = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
     else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) el.textContent = `${fmt(pr0[v])}/s produits`; }
   }
@@ -1422,12 +1487,11 @@ function onInstClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
-  else if ((b = g('[data-zone]'))) state.ltarget = b.dataset.zone;
-  else if ((b = g('[data-flush]'))) { const x = flush(); if (x > 0) { floatText(e.clientX, e.clientY, x); Sfx.capture(); } }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
-  else if ((b = g('[data-lab]'))) state.labMode = b.dataset.lab;
-  else if ((b = g('[data-over]'))) setOver(state, !state.cat.over);
+  else if ((b = g('[data-hit]'))) { const r0 = hitPackets(state); if (r0 === 'hit') { Sfx.capture(); toast('<b>Collision !</b> Accélérateurs ×2 pendant 10 s', 2); } else if (r0 === 'miss') Sfx.tick(); invalidate(); save(); return; }
+  else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
+  else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }
   else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
   else return;
   Sfx.tick(); invalidate(); instSig = ''; save(); renderInst();
@@ -1543,7 +1607,7 @@ function goObjective(o) {
   if (!o || !o.go) return;
   Sfx.tick();
   if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(o.go.tech); if (p) centerTree(p[0], p[1]); } refresh(true); return; }
-  if (o.go.page) { openPage(o.go.page); return; }
+  if (o.go.page) { if (o.go.b) { instTab = o.go.b; instSig = ''; } openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
 }
 

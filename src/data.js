@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.26.0';
+export const VERSION = '0.27.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -303,7 +303,7 @@ export const TECHS = [
   { id: 'o-femto', lane: 0, col: 1, off: -0.45, cost: 40, req: ['o-point'], effect: { click: 2 }, icon: '⌖', color: '#6fe8ff',
     name: 'Impulsions femtosecondes', desc: "Des tirs plus brefs et plus intenses. Chaque tir manuel produit deux fois plus." },
   { id: 'o-autovis', lane: 0, cost: 400, req: ['o-femto'], effect: 'autoaim', icon: '⌖', color: '#ff6a5a',
-    name: 'Visée automatique', desc: "Les stations changent seules de zone quand celle qu'elles visent s'épuise." },
+    name: 'Asservissement de fréquence', desc: "Les lasers suivent seuls le pic d'absorption de Berceau, avec un léger retard." },
   { id: 'o-visee', lane: 0, col: 2, off: -0.45, cost: 250, req: ['o-femto'], effect: { clickpct: 0.01 }, icon: '⌖', color: '#6fe8ff',
     name: 'Visée prédictive', desc: "Le tir manuel anticipe la rotation : chaque tir rapporte en plus 1 % de la production par seconde." },
   { id: 'o-fel', lane: 0, col: 3, off: 0.45, cost: 2500, req: ['o-adapt', 't-qed'], effect: { mult: 'laser', x: 2 }, icon: '✧', color: '#f2f6ff',
@@ -313,8 +313,8 @@ export const TECHS = [
     name: 'Magnétosphère', desc: "Cartographier le champ magnétique de la planète et repérer où il piège les antiprotons." },
   { id: 'm-supra', lane: 1, col: 1, off: 0.4, cost: 80, req: ['t-mag'], effect: { mult: 'magneto', x: 1.5 }, icon: '❄', color: '#9fb4ff',
     name: 'Supraconducteurs chauds', desc: "Des bobines qui restent supraconductrices sans hélium liquide. Pièges magnétiques +50 %." },
-  { id: 'm-transfert', lane: 1, cost: 150, req: ['m-supra'], effect: 'autotrap', icon: '⇉', color: '#9fb4ff',
-    name: 'Transfert continu', desc: "Des lignes magnétiques vident les pièges en continu vers le stock : plus besoin de les vider à la main (mais sans le bonus de compression)." },
+  { id: 'm-transfert', lane: 1, cost: 150, req: ['m-supra'], effect: 'autocoil', icon: '⇉', color: '#9fb4ff',
+    name: 'Régulation des bobines', desc: "Un asservissement ramène doucement les bobines des pièges vers l'équilibre." },
   { id: 'm-penning', lane: 1, col: 2, off: 0.4, cost: 700, req: ['m-supra'], effect: { global: 1.1 }, icon: '⌬', color: '#9fb4ff',
     name: 'Bouteilles de Penning', desc: "L'antimatière se stocke sans pertes pendant des années. Toute la production +10 %." },
   // Particules
@@ -330,6 +330,8 @@ export const TECHS = [
     name: 'Sélecteur de faisceau', desc: "Les accélérateurs et le collisionneur choisissent seuls la meilleure recette dont ils ont les particules." },
   { id: 't-col', lane: 2, col: 3, off: -0.2, cost: 3000, req: ['t-qed', 't-orb'], unlock: 'collune', icon: '◍', color: '#e6d7a8',
     name: 'Collisionneur lunaire', desc: "Un anneau autour de la Lune, sans atmosphère et sans séismes : des collisions bien plus propres." },
+  { id: 'a-synchro', lane: 2, cost: 2000, req: ['a-select'], effect: 'autosync', icon: '⟳', color: '#b48cff',
+    name: 'Synchroniseur de paquets', desc: "Les paquets se croisent seuls au bon moment : les accélérateurs gardent ×1,5 en continu (le clic parfait donne ×2)." },
   { id: 'v-ions', lane: 2, cost: 5000, req: ['t-col'], effect: 'ions', icon: 'Pb', color: '#ffe08c',
     name: 'Sources d\'ions lourds', desc: "L'extraction du vide apprend à produire des noyaux lourds : de nouvelles recettes, bien plus rentables." },
   { id: 'p-cpt', lane: 2, col: 4, off: 0.2, cost: 15000, req: ['t-col', 'th-dirac'], effect: { global: 1.25 }, icon: 'Σ', color: '#ffffff',
@@ -364,8 +366,8 @@ export const TECHS = [
     name: 'Navigation interplanétaire', desc: "Des trajectoires, des moteurs et des cargos capables d'atteindre les autres mondes. Elle ouvre la voie vers le système solaire et le chantier stellaire de Berceau, où l'on fabrique les sondes." },
   { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
-  { id: 'l-regul', lane: 4, cost: 5000, req: ['l-rego'], effect: 'autoregul', icon: '♨', color: '#cfd6e6',
-    name: 'Régulateur thermique', desc: "La catapulte passe seule en surrégime et en ressort avant la surchauffe." },
+  { id: 'l-regul', lane: 4, cost: 5000, req: ['l-rego'], effect: 'catslots', icon: '▣', color: '#cfd6e6',
+    name: 'Soutes élargies', desc: "Des cargos plus grands : la catapulte gagne deux soutes à remplir." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
     name: 'Régolithe enrichi', desc: "Le sol lunaire, bombardé de vent solaire depuis des milliards d'années, sert de cible. Catapulte +50 %." },
 ];
