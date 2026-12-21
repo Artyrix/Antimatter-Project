@@ -339,7 +339,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 
 #tree {
   position: fixed; left: 0; top: 44px; right: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column;
-  background: radial-gradient(ellipse at 50% 40%, rgba(10,22,34,.94), rgba(3,7,12,.97)); backdrop-filter: blur(3px);
+  background: radial-gradient(circle at 50% 50%, rgb(9,18,28), rgb(3,6,11));
   padding: 18px 26px 16px;
 }
 #tree[hidden] { display: none; }
@@ -416,3 +416,37 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #topbar { z-index: 25; }
 #menu { margin-left: auto; }
 #more-menu #reset { white-space: nowrap; }
+
+/* ---------- v0.7.1 : barre de ressources ---------- */
+#hud { display: none; }
+#topbar { height: 56px; gap: 18px; }
+#scene #goal { bottom: 18px; }
+#res { display: flex; align-items: center; gap: 22px; margin-right: auto; padding-left: 8px; border-left: 1px solid var(--line-2); }
+#res .res { display: flex; align-items: center; gap: 10px; }
+#res .ri { font-size: 20px; color: var(--accent); width: 22px; text-align: center; }
+#res .rp .ri { color: #7fffd4; }
+#res .rv { display: flex; align-items: baseline; gap: 6px; line-height: 1; }
+#res #am { font-size: 26px; font-weight: 600; letter-spacing: .01em; }
+#res .am > div { min-width: 190px; }
+#res #rp-v { font-size: 20px; font-weight: 600; color: #7fffd4; }
+#res .ru { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--accent); }
+#res .rp .ru { color: #4fa58c; }
+#res .rr { font-size: 12px; color: var(--dim); margin-top: 3px; letter-spacing: .02em; }
+#res .rp .rr { color: #4fa58c; }
+#res #buffs { margin: 0; }
+#tree { top: 56px; }
+#toasts { top: 70px; }
+.bld .cost::before { content: none; }
+.bld .cost { font-size: 13px; }
+#res .res[hidden] { display: none; }
+.brand span { letter-spacing: .22em; font-size: 15px; }
+/* Arbre : détail dans un encart en bas à gauche, l'arbre garde toute la hauteur. */
+#tr-detail { position: absolute; left: 26px; bottom: 22px; width: 340px; min-height: 0; z-index: 2; border: 1px solid var(--line-2);
+  padding: 12px 14px; background: rgba(6,10,18,.9); line-height: 1.4; }
+#tr-detail b { display: block; margin-bottom: 4px; }
+
+/* Arbre vu de dessus : icône au point exact, nom centré dessous. */
+.tn { flex-direction: column; gap: 3px; transform: translate(-50%, -19px); text-align: center; width: 104px; }
+.tn .tx { width: 104px; }
+.tn .nm { font-size: 9.5px; }
+.tn .st { font-size: 10.5px; }

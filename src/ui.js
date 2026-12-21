@@ -150,9 +150,9 @@ function renderList() {
     const b = B[row.dataset.id];
     const c = costOf(b, qty);
     const n = state.owned[b.id];
-    row.querySelector('.cost').textContent = am(c);
+    row.querySelector('.cost').textContent = `${qty > 1 ? `Acheter ${qty} : ` : 'Acheter : '}${am(c)}`;
     row.querySelector('.count').textContent = n || '';
-    const sub = `${pips(tierOf(b.id))}<span>${n ? `${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : 'Hors service'}</span>`;
+    const sub = `${pips(tierOf(b.id))}<span>${n ? `Produit ${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : 'Aucune unité'}</span>`;
     const s = row.querySelector('.sub');
     if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
     row.classList.toggle('poor', state.am < c);
@@ -205,18 +205,43 @@ function renderTree() {
   const W = g.clientWidth, H = g.clientHeight;
   const cx = W / 2, cy = H / 2;
   // Ovale : on profite de la largeur de l'écran. r est normalisé (0 au centre, 1 au bord).
-  const rx = W / 2 - 190, ry = H / 2 - 40;
-  const R1 = 0.3, step = (1 - R1) / 4, Rmax = 1;
+  // Vue de dessus : un vrai cercle.
+  const rx = Math.min(W / 2 - 200, H / 2 - 66), ry = rx;
+  const R1 = 0.27, step = (1 - R1) / 4, Rmax = 1;
   const nL = LANES.length, sector = (Math.PI * 2) / nL;
-  const laneAng = (i) => -Math.PI / 2 + sector / 2 + i * sector;
+  const laneAng = (i) => -Math.PI / 2 + sector / 2 + i * sector; // branches gauche/droite : là où il y a de la place
   const polar = (t) => [R1 + t.col * step, laneAng(t.lane)];
   const xy = ([r, a]) => [cx + r * rx * Math.cos(a), cy + r * ry * Math.sin(a)];
   // Décalage dans la branche : perpendiculaire au rayon, en pixels (écart constant entre voisins).
   const offv = (t) => {
-    const a = laneAng(t.lane), o = (t.off || 0) * 110;
+    const a = laneAng(t.lane), o = (t.off || 0) * 100;
     return [-Math.sin(a) * o, Math.cos(a) * o];
   };
-  const pos = (t) => { const [x, y] = xy(polar(t)), [ox, oy] = offv(t); return [x + ox, y + oy]; };
+  const pos0 = (t) => { const [x, y] = xy(polar(t)), [ox, oy] = offv(t); return [x + ox, y + oy]; };
+  // Petite relaxation : deux étiquettes qui se chevauchent glissent le long de leur anneau.
+  const P = new Map(TECHS.map((t) => [t.id, pos0(t)]));
+  const BW = 108, BH = 66;
+  for (let it = 0; it < 80; it++) {
+    let moved = false;
+    for (let i = 0; i < TECHS.length; i++) for (let j = i + 1; j < TECHS.length; j++) {
+      const a = P.get(TECHS[i].id), b = P.get(TECHS[j].id);
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const ox = BW - Math.abs(dx), oy = BH - Math.abs(dy);
+      if (ox <= 0 || oy <= 0) continue;
+      moved = true;
+      for (const [p, sgn] of [[a, -1], [b, 1]]) {
+        // direction tangentielle (perpendiculaire au rayon), orientée pour écarter les deux nœuds
+        const rx0 = p[0] - cx, ry0 = p[1] - cy, l = Math.hypot(rx0, ry0) || 1;
+        let tx = -ry0 / l, ty = rx0 / l;
+        if ((tx * dx + ty * dy) * sgn < 0) { tx = -tx; ty = -ty; }
+        const k = Math.min(ox, oy) * 0.25 + 0.5;
+        const nx = p[0] + tx * k, ny = p[1] + ty * k, nl = Math.hypot(nx - cx, ny - cy);
+        p[0] = cx + (nx - cx) * (l / nl); p[1] = cy + (ny - cy) * (l / nl); // on reste sur l'anneau
+      }
+    }
+    if (!moved) break;
+  }
+  const pos = (t) => P.get(t.id);
   const sig = `${W}x${H}|${state.techs.join(',')}|${state.phase}`;
   if (sig !== treeSig) {
     treeSig = sig;
@@ -246,16 +271,16 @@ function renderTree() {
       for (const r of t.req) link(T[r], t, cls);
     }
     const names = LANES.map((l, i) => {
-      let [x, y] = xy([Rmax + 0.14, laneAng(i)]);
-      if (Math.abs(Math.cos(laneAng(i))) > 0.9) y -= 46; // branches horizontales : nom au-dessus des nœuds
+      let [x, y] = xy([Rmax + 0.17, laneAng(i)]);
+      if (Math.abs(Math.sin(laneAng(i))) > 0.5) x += Math.sign(Math.cos(laneAng(i))) * 95; // à l'écart des nœuds
+      y = Math.max(16, Math.min(H - 16, y));
       return `<div class="lane-name" style="left:${x}px;top:${y}px;--c:${l.color}">${l.name}</div>`;
     }).join('');
     g.innerHTML = `<svg id="tr-links">${svg.join('')}</svg>` + names
       + `<div class="tr-core" style="left:${cx}px;top:${cy}px"><b>◈</b><span>Antimatière</span></div>`
       + TECHS.map((t) => {
         const [x, y] = pos(t);
-        const side = Math.cos(laneAng(t.lane)) >= 0 ? 'r' : 'l'; // nom du côté extérieur
-        return `<div class="tn side-${side} ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
+        return `<div class="tn ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
           <div class="hx">${t.icon}</div><div class="tx"><div class="nm">${t.name}</div><div class="st"></div></div></div>`;
       }).join('');
   }
@@ -314,10 +339,11 @@ function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
 function renderHud() {
   $('#am').textContent = fmt(state.am, true);
   const r = rate();
-  $('#rate').innerHTML = `<span class="tri">▲</span>${fmt(r)} <span class="per">AM/s</span>`;
+  $('#rate').textContent = `+${fmt(r)} par seconde`;
   const rr = rpRate();
   $('#rp').hidden = state.rp <= 0 && rr <= 0;
-  $('#rp').innerHTML = `<span class="sym">⟁</span>${fmt(state.rp)} <span class="per">PR</span><span class="rps">+${fmt(rr)}/s</span>`;
+  $('#rp-v').textContent = fmt(state.rp);
+  $('#rp-r').textContent = `+${fmt(rr)} par seconde`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
@@ -335,9 +361,9 @@ function renderHud() {
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
     $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
-    $('#goal-label').textContent = p.ready ? `${cap(p.next)} est à portée` : `Atteindre ${p.next}`;
+    $('#goal-label').textContent = p.ready ? `${cap(p.next)} est à portée` : `Objectif : atteindre ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
-    $('#goal-num').textContent = `Production ${fmt(p.rate)} AM/s sur ${fmt(p.goal)} AM/s requis`;
+    $('#goal-num').textContent = `Il faut produire ${fmt(p.goal)} AM/s · actuellement ${fmt(p.rate)} AM/s`;
     $('#expand').hidden = !p.ready;
     $('#expand').textContent = p.cta;
   }

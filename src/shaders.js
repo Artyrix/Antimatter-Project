@@ -227,6 +227,9 @@ vec2 rsi(vec3 r0,vec3 rd,float sr){
 void main(){
   vec3 r0=cameraPosition-uCenter;
   vec3 r=normalize(vW-cameraPosition);
+  // Vue de très loin (carte du système) : on rapproche l'origine du rayon de la planète,
+  // sinon les intersections perdent toute précision en flottant et produisent des NaN.
+  r0+=r*max(0.0,-dot(r0,r)-uRa*2.0);
   vec3 pSun=normalize(uSun-uCenter);
   vec2 p=rsi(r0,r,uRa);
   if(p.x>p.y){ gl_FragColor=vec4(0.0); return; }
@@ -241,7 +244,7 @@ void main(){
   float pM=3.0/(25.1327412)*((1.0-gg)*(mumu+1.0))/(pow(1.0+gg-2.0*mu*g,1.5)*(2.0+gg));
   for(int i=0;i<IS;i++){
     vec3 iPos=r0+r*(iTime+iStep*0.5);
-    float iH=length(iPos)-uRp;
+    float iH=max(length(iPos)-uRp,-0.02);
     float odR=exp(-iH/uShR)*iStep, odM=exp(-iH/uShM)*iStep;
     iOdR+=odR; iOdM+=odM;
     float jStep=rsi(iPos,pSun,uRa).y/float(JS);
@@ -257,7 +260,8 @@ void main(){
     iTime+=iStep;
   }
   vec3 col=uISun*(pR*uKR*totR+pM*uKM*totM);
-  gl_FragColor=vec4(col,1.0);
+  if(any(isnan(col))||any(isinf(col))) col=vec3(0.0);
+  gl_FragColor=vec4(min(col,vec3(32.0)),1.0);
 }`;
 
 // Aurores polaires (collecteurs magnétosphériques).

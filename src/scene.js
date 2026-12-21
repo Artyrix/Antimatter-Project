@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import {
   BODY_VS, HOME_FS, CLOUDS_FS, ATMO_FS, AURORA_FS, PLANET_FS, RIM_FS, SUN_FS, RING_VS, RING_FS, SKY_VS, SKY_FS,
 } from './shaders.js';
@@ -278,6 +279,13 @@ export function init(container, { onClick, asteroid, onView }) {
 
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
+  // Filet de sécurité : un pixel invalide (NaN) serait étalé par le halo en un grand carré noir.
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c=texture2D(tDiffuse,vUv);'
+      + ' if(any(isnan(c))||any(isinf(c))) c=vec4(0.0,0.0,0.0,1.0); gl_FragColor=min(c,vec4(64.0)); }',
+  }));
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.4, 0.95));
   composer.addPass(new OutputPass());
 
