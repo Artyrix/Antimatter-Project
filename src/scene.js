@@ -772,7 +772,7 @@ export function update(dt, vis, extra = {}) {
   overlayCam.copy(camera); overlayCam.layers.set(2);
   // Galaxie (phase IV) : seule visible dans sa vue ; tout le reste disparaît.
   const atGal = view === 'galaxie' || (trans && trans.from === 'galaxie');
-  galaxy.update(dt, time, atGal);
+  galaxy.update(dt, time, atGal, camera.position.distanceTo(GAL_POS));
   if (atGal) {
     sky.visible = false; sun.visible = sunGlow.visible = farSun.visible = corona.visible = false; dyson.mesh.visible = false;
     gate.group.visible = false; home.group.visible = false; moon.group.visible = false;

@@ -44,6 +44,26 @@ export class Galaxy {
     this.group.position.copy(GAL_POS);
     this.group.visible = false;
     parent.add(this.group);
+    // Le vide entre les galaxies : quelques étoiles isolées, très faibles, et de lointaines galaxies.
+    this.void = new THREE.Group(); this.void.position.copy(GAL_POS); this.void.visible = false; parent.add(this.void);
+    {
+      const n = 1400, P = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const v = new THREE.Vector3().randomDirection().multiplyScalar(60000 + Math.random() * 20000);
+        P.set([v.x, v.y, v.z], i * 3);
+        const w = 0.25 + Math.pow(Math.random(), 4) * 0.9, t = Math.random();
+        C.set([w * (0.85 + 0.2 * t), w * 0.9, w * (1.1 - 0.2 * t)], i * 3); S[i] = 1;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+      this.void.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.3, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false })));
+      for (let i = 0; i < 14; i++) { // galaxies lointaines : petites taches ovales, pâles
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color().setHSL(0.08 + Math.random() * 0.55, 0.35, 0.5), transparent: true, opacity: 0.12 + Math.random() * 0.12, depthWrite: false, blending: THREE.AdditiveBlending, rotation: Math.random() * Math.PI }));
+        const d = new THREE.Vector3().randomDirection().multiplyScalar(70000);
+        sp.position.copy(d); const k = 500 + Math.random() * 900; sp.scale.set(k, k * (0.3 + Math.random() * 0.5), 1);
+        this.void.add(sp);
+      }
+    }
     // Systèmes : une spirale barrée comme la nôtre. Bulbe et barre au centre, deux grands bras
     // et deux bras secondaires qui s'enroulent ; les systèmes suivent les bras.
     const pos = [];
@@ -67,12 +87,10 @@ export class Galaxy {
       fragmentShader: `uniform sampler2D uMap; varying vec3 vC; varying float vA;
         void main(){ float a = texture2D(uMap, gl_PointCoord).r; gl_FragColor = vec4(vC * a * ${bright.toFixed(2)} * vA, 1.); }`,
     });
-    this.stars = new THREE.Points(geo, ptMat(40000, 2.5, 14, 0.8));
+    // Systèmes : des points nets et petits, lisibles sans charger la vue.
+    this.stars = new THREE.Points(geo, ptMat(26000, 2, 9, 0.75));
     this.stars.frustumCulled = false;
     this.group.add(this.stars);
-    // Halo de chaque étoile, large et pâle.
-    const halo = new THREE.Points(geo, ptMat(160000, 5, 30, 0.018));
-    halo.frustumCulled = false; this.group.add(halo);
 
     // Hyperlignes : chaque système relié à ses 2 ou 3 plus proches voisins (grille d'accélération).
     const cell = GAL_R * 0.12, grid = new Map(), key = (x, y, z) => `${x},${y},${z}`;
@@ -97,7 +115,7 @@ export class Galaxy {
       }
     });
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
-    this.lanes = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: new THREE.Color(0.35, 0.6, 0.9), transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.lanes = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: new THREE.Color(0.35, 0.6, 0.9), transparent: true, opacity: 0.05, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.lanes.frustumCulled = false; this.group.add(this.lanes);
 
     // Lumière des bras : des centaines de milliers d'étoiles trop faibles pour être des systèmes.
@@ -111,7 +129,7 @@ export class Galaxy {
     }
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(DP, 3)); dg.setAttribute('color', new THREE.BufferAttribute(DC, 3)); dg.setAttribute('aSize', new THREE.BufferAttribute(DS, 1));
-    const dust = new THREE.Points(dg, ptMat(14000, 1, 6, 0.11));
+    const dust = new THREE.Points(dg, ptMat(14000, 1, 5, 0.085));
     dust.frustumCulled = false; this.group.add(dust);
     // Lueur diffuse du disque, avec les bandes de poussière sombres le long des bras.
     const disk = new THREE.Mesh(new THREE.PlaneGeometry(GAL_R * 2.6, GAL_R * 2.6), new THREE.ShaderMaterial({
@@ -142,9 +160,11 @@ export class Galaxy {
     this.marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring, color: '#8fd8e8', sizeAttenuation: false, depthWrite: false, transparent: true, depthTest: false }));
     this.marker.scale.setScalar(0.03); this.marker.position.copy(this.home); this.group.add(this.marker);
   }
-  update(dt, time, on) {
-    this.group.visible = on;
+  update(dt, time, on, camDist = GAL_R * 3) {
+    this.group.visible = this.void.visible = on;
     if (!on) return;
+    // Hyperlignes : à peine visibles de loin, plus nettes quand on zoome dans une région.
+    this.lanes.material.opacity = 0.04 + 0.2 * Math.max(0, Math.min(1, (GAL_R * 2.2 - camDist) / (GAL_R * 1.6)));
     this.group.rotateY(dt * 0.003); // la galaxie tourne, très lentement
     this.marker.material.opacity = 0.7 + 0.3 * Math.sin(time * 2);
   }

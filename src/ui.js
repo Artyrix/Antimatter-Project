@@ -7,10 +7,12 @@ import {
 } from './game.js';
 import { duration, fmt, am, pr, unitOf } from './format.js';
 import * as Sfx from './audio.js';
+import { makeFloat } from './float.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, listSig = '';
+let shopTab = 'm'; // onglet de la fenêtre de production en vue système : méthodes ou planètes
 let cb = {};
 
 export function init(callbacks) {
@@ -39,6 +41,12 @@ export function init(callbacks) {
     document.querySelectorAll('#qty button').forEach((b) => b.classList.toggle('on', b === e.target));
     refresh(true);
   });
+  makeFloat($('#shop'), 'shop');
+  $('#ptabs').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-pt]');
+    if (!t) return;
+    shopTab = t.dataset.pt; Sfx.tick(); listSig = ''; refresh(true);
+  });
   $('#tabs').addEventListener('click', (e) => {
     const t = e.target.closest('[data-go]');
     if (t) { Sfx.tick(); cb.onView(t.dataset.go); }
@@ -57,7 +65,7 @@ export function init(callbacks) {
       if (tb.dataset.up && buyUpgrade(tb.dataset.up)) { Sfx.upgrade(); refresh(true); showTip(tb); }
       return;
     }
-    const row = e.target.closest('.bld');
+    const row = e.target.closest('.pm');
     if (row && row.dataset.tree) { toggleTree(true); return; }
     if (row && !row.classList.contains('unknown') && buy(row.dataset.id, qty)) {
       Sfx.buy(BUILDINGS.findIndex((b) => b.id === row.dataset.id));
@@ -214,31 +222,33 @@ function renderList() {
   renderCtx(c);
   const vis = visibleBuildings(c);
   const extra = c.kind === 'system' ? 'sys' : c.kind === 'planet' && !colonized(c.p.id) ? `colo-${c.p.id}-${canColonizeType(c.p.type)}` : c.kind;
-  const sig = `${extra}|${state.view}|${qty}|${vis.map((v) => v.b.id + v.known).join(',')}`;
+  const sig = `${extra}|${state.view}|${qty}|${shopTab}|${vis.map((v) => v.b.id + v.known).join(',')}`;
   if (sig !== listSig) {
     listSig = sig;
-    const tail = c.kind === 'system' ? `<div class="sec">Planètes</div>${PLANETS.map(planetCard).join('')}
+    // Vue système : deux onglets dans la fenêtre (méthodes / planètes), pour que tout tienne sans défiler.
+    const sys = c.kind === 'system';
+    $('#ptabs').hidden = !sys;
+    document.querySelectorAll('#ptabs button').forEach((b) => b.classList.toggle('on', b.dataset.pt === shopTab));
+    const planets = `${PLANETS.map(planetCard).join('')}
         <div class="pl on" data-go="planet" style="--c:#8fd8e8"><div class="pl-dot"></div><div class="pl-i"><div class="pl-n">Berceau</div>
-        <div class="pl-t">Monde d'origine</div></div><div class="pl-s" id="pl-home"></div></div>`
-      : c.kind === 'planet' && !colonized(c.p.id) ? colonyCard(c.p)
-        : c.kind === 'origin' ? originCard() : '';
-    $('#blist').innerHTML = vis.map(({ b, known }) => known
-      ? `<div class="bld" data-id="${b.id}" style="--c:${b.color}">
-           <div class="hex"><span>${b.icon}</span></div>
-           <div class="info">
-             <div class="name">${b.name}</div>
-             <div class="cost"></div>
-             <div class="sub"></div>
+        <div class="pl-t">Monde d'origine</div></div><div class="pl-s" id="pl-home"></div></div>`;
+    const tail = c.kind === 'planet' && !colonized(c.p.id) ? colonyCard(c.p) : c.kind === 'origin' ? originCard() : '';
+    const methods = vis.map(({ b, known }) => known
+      ? `<div class="pm" data-id="${b.id}" style="--c:${b.color}">
+           <div class="pm-ic"><span>${b.icon}</span></div>
+           <div class="pm-main">
+             <div class="pm-top"><span class="pm-name">${b.name}</span><span class="pm-n"></span></div>
+             <div class="pm-sub"></div>
            </div>
-           <div class="count"></div>
+           <button class="pm-buy"><i class="pm-fill"></i><span class="pm-q"></span><b class="pm-cost"></b></button>
            <button class="tier"></button>
-           <div class="afford"><i></i></div>
          </div>`
-      : b.tech
-        ? `<div class="bld unknown" data-tree="1"><div class="hex"><span>⟁</span></div><div class="info"><div class="name">Méthode inconnue</div>
-           <div class="sub">À rechercher : ${T[b.tech].name}</div><div class="cost">Arbre technologique · ${pr(T[b.tech].cost)}</div></div><div class="count"></div></div>`
-        : `<div class="bld unknown"><div class="hex"><span>?</span></div><div class="info"><div class="name">Méthode inconnue</div>
-           <div class="sub">Recherche en cours</div><div class="cost">${am(b.cost)}</div></div><div class="count"></div></div>`).join('') + tail;
+      : `<div class="pm unknown" ${b.tech ? 'data-tree="1"' : ''}>
+           <div class="pm-ic"><span>${b.tech ? '⟁' : '?'}</span></div>
+           <div class="pm-main"><div class="pm-top"><span class="pm-name">Méthode inconnue</span></div>
+             <div class="pm-sub">${b.tech ? `À rechercher : ${T[b.tech].name} · <b>${pr(T[b.tech].cost)}</b>` : `Se révèle à l'approche de ${am(b.cost)}`}</div></div>
+         </div>`).join('');
+    $('#blist').innerHTML = sys && shopTab === 'p' ? planets : methods + tail;
   }
   for (const el of document.querySelectorAll('#blist [data-pl]')) {
     const h = planetStatus(PL[el.dataset.pl]);
@@ -248,17 +258,18 @@ function renderList() {
   if (ph) ph.innerHTML = `<b>${fmt(homeRate())} AM/s</b>`;
   const cc = $('#blist .colo-c');
   if (cc) { const p = PL[state.view]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
-  for (const row of document.querySelectorAll('#blist .bld[data-id]')) {
+  for (const row of document.querySelectorAll('#blist .pm[data-id]')) {
     const b = B[row.dataset.id];
     const c = costOf(b, qty);
     const n = state.owned[b.id];
-    row.querySelector('.cost').textContent = `${qty > 1 ? `×${qty} · ` : ''}${am(c)}`;
-    row.querySelector('.count').textContent = n || '';
-    const sub = `${pips(tierOf(b.id))}<span>${n ? `${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : `${fmt(prodEach(b.id))} ${unitOf(b)}/s par ${b.unit}`}</span>`;
-    const s = row.querySelector('.sub');
+    row.querySelector('.pm-cost').textContent = am(c);
+    row.querySelector('.pm-q').textContent = qty > 1 ? `×${qty}` : 'Acheter';
+    row.querySelector('.pm-n').textContent = n ? `×${n}` : '';
+    const sub = `${pips(tierOf(b.id))}<span>${n ? `<b>${fmt(prodEach(b.id) * n)}</b> ${unitOf(b)}/s` : `${fmt(prodEach(b.id))} ${unitOf(b)}/s par ${b.unit}`}</span>`;
+    const s = row.querySelector('.pm-sub');
     if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
     row.classList.toggle('poor', state.am < c);
-    row.querySelector('.afford i').style.width = `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
+    row.querySelector('.pm-fill').style.width = `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
     // Palier suivant, acheté en points de recherche directement depuis la carte.
     const nt = nextTier(b.id), tb = row.querySelector('.tier');
     let html = '', cls = 'tier', up = '';
@@ -474,7 +485,8 @@ function showTip(t) {
   const r = t.getBoundingClientRect();
   const shop = $('#shop').getBoundingClientRect();
   const y = Math.min(window.innerHeight - tip.offsetHeight - 8, Math.max(8, r.top + r.height / 2 - tip.offsetHeight / 2));
-  tip.style.left = `${shop.left - tip.offsetWidth - 12}px`;
+  // à gauche de la fenêtre de production, ou à droite si elle est collée au bord gauche
+  tip.style.left = `${shop.left > tip.offsetWidth + 20 ? shop.left - tip.offsetWidth - 12 : shop.right + 12}px`;
   tip.style.top = `${y}px`;
 }
 function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
