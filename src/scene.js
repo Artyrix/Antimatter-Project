@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 500, min: 120, max: 1800 },
+  porte: { dist: 16, min: 5, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -438,7 +438,7 @@ function dirFor(v) {
     // De flanc, un peu en enfilade : on voit la chaîne de modules filer vers l'avant.
     const ax = GATE_POS.clone().normalize();
     const sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
-    return ax.multiplyScalar(0.42).addScaledVector(sd, 0.88).addScaledVector(UP, 0.1).normalize();
+    return ax.multiplyScalar(0.45).addScaledVector(sd, 0.85).addScaledVector(UP, 0.25).normalize();
   }
   if (isBody(v)) {
     // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.
@@ -577,6 +577,7 @@ export function update(dt, vis, extra = {}) {
   gasHarvest.update(dt, time, extra.moisson || 0);
   gate.group.visible = !!extra.gateOn;
   if (extra.gateOn) gate.update(dt, time, extra.gate || 0, extra.gatePower || 0);
+  if (extra.gateVariant != null && extra.gateVariant !== gate.variant) gate.setVariant(extra.gateVariant);
   gateMarker.marker.material.opacity = extra.gateOn && view !== 'porte' ? 0.85 * viewBlend : 0;
   tmp.copy(GATE_POS).project(camera);
   const gshow = extra.gateOn && view !== 'porte' && viewBlend > 0.05 && tmp.z < 1;

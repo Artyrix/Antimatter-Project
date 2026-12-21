@@ -707,3 +707,4 @@ body.tree-open #shop { visibility: hidden; }
 .bld .cost { margin-top: auto; }
 .bld .name { min-height: 0; word-break: normal; overflow-wrap: anywhere; }
 .bld.unknown { padding-left: 12px; } .bld.unknown .cost { white-space: normal; }
+#dbg-gate { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; } #dbg-gate span { font-size: 11px; color: var(--dim); letter-spacing: .1em; text-transform: uppercase; }

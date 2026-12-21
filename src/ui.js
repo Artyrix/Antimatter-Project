@@ -112,7 +112,7 @@ export function init(callbacks) {
   });
   $('#more').addEventListener('click', (e) => { e.stopPropagation(); $('#more-menu').hidden = !$('#more-menu').hidden; });
   window.addEventListener('click', () => { $('#more-menu').hidden = true; });
-  $('#dbg-gate').addEventListener('click', () => cb.debugGate());
+  document.querySelectorAll('#dbg-gate button').forEach((b) => b.addEventListener('click', () => cb.debugGate(+b.dataset.k)));
   $('#reset').addEventListener('click', () => {
     if (confirm('Effacer complètement la partie ?')) { reset(); location.reload(); }
   });
