@@ -9,6 +9,7 @@ import {
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
+import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
@@ -79,6 +80,16 @@ export function init(callbacks) {
   $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage(beltOpen() ? 'belt' : 'inst'); });
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
   initBelt();
+  $('#inst').addEventListener('pointermove', (e) => { const cv = e.target.closest('#dy-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
+  $('#inst').addEventListener('pointerdown', (e) => {
+    const cv = e.target.closest('#dy-cv'); if (!cv) return;
+    const i = dyPick(cv, e); if (i == null) return;
+    const c = state.dyson.cells[i];
+    if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3); return; } dyPlace(state, i); Sfx.buy(3); }
+    else if (c === CELL.DMG) { if (!dyRepair(state, i)) { toast(`Il faut ${REPAIR_METAL} t de métal pour réparer (ceinture d'astéroïdes).`, 3); return; } Sfx.upgrade(); }
+    else return;
+    invalidate(); instSig = ''; save();
+  });
   $('#skyhit').addEventListener('click', clickEvent);
   $('#ob-list').addEventListener('click', (e) => { const b = e.target.closest('[data-ob]'); if (b) goObjective(objShown[+b.dataset.ob]); });
   $('#skyedge').addEventListener('click', clickEvent);
@@ -808,6 +819,8 @@ export function techInfo(t) {
       autocrane: ['Automatisation', 'Les conteneurs vont seuls vers la bonne entrée de la raffinerie'],
       autosep: ['Automatisation', 'Le séparateur de la raffinerie se règle seul, un peu à côté du meilleur réglage'],
       minefleet: ['Ceinture', 'Six sondes de minage au lieu de trois'],
+      autodyson: ['Automatisation', 'Les sondes de l\'essaim se posent seules sur la sphère, sur une des meilleures cases'],
+      autorepair: ['Automatisation', 'Les panneaux de l\'essaim endommagés par les éruptions sont réparés seuls (5 t de métal chacun)'],
       nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
       autoaim: ['Automatisation', 'La fréquence des lasers suit seule le pic d\'absorption (page Industrie, onglet Lasers) : environ ×1,2 au lieu de ×1,3 réglé à la main'],
       autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Industrie, onglet Pièges)'],
@@ -1265,9 +1278,44 @@ function endEvent(mode) {
 function gainOre(m, n) { state.ore[m] = (state.ore[m] || 0) + n; return n; }
 // Chaque image : place la cible du clic sur le phénomène, ou une flèche au bord de l'écran s'il est hors champ.
 // Dessins animés de la page Industrie (courbe des lasers, anneau des accélérateurs, campagne).
+// Grille de l'essaim : géométrie des hexagones (pointe en haut, lignes impaires décalées d'une demi-case).
+let dyHover = null;
+function dyGeom(W, H) { const s = Math.min(W / (DW + 0.5) / Math.sqrt(3), H / (DH * 1.5 + 0.5)); return { s, w: Math.sqrt(3) * s, ox: (W - (DW + 0.5) * Math.sqrt(3) * s) / 2, oy: (H - (DH * 1.5 + 0.5) * s) / 2 + s }; }
+function dyCenter(g, i) { const r = Math.floor(i / DW), q = i % DW; return [g.ox + g.w * (q + 0.5 + (r & 1) * 0.5), g.oy + r * 1.5 * g.s]; }
+function dyPick(cv, e) {
+  const b = cv.getBoundingClientRect(), g = dyGeom(b.width, b.height), x = e.clientX - b.left, y = e.clientY - b.top;
+  let best = null, bd = 1e9;
+  for (let i = 0; i < NCELL; i++) { const [cx, cy] = dyCenter(g, i), d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; best = i; } }
+  return bd < g.s * 0.95 ? best : null;
+}
+function drawDyson(fit) {
+  const cv = $('#dy-cv');
+  if (!cv || !cv.clientWidth) return;
+  const [x, W, H] = fit(cv), g = dyGeom(W, H), d = state.dyson, t = performance.now() / 1000;
+  const hexP = (cx, cy, s) => { x.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const px = cx + Math.cos(a) * s, py = cy + Math.sin(a) * s; k ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
+  const best = d.pend ? bestCell(d, 0) : -1;
+  for (let i = 0; i < NCELL; i++) {
+    const [cx, cy] = dyCenter(g, i), c = d.cells[i], fl = isFlare(d, i);
+    hexP(cx, cy, g.s * 0.93);
+    if (c === CELL.OK) { const v = cellValue(d, i); x.fillStyle = fl ? `rgba(255,176,112,${0.45 + 0.1 * v})` : `rgba(255,224,140,${0.25 + 0.12 * v})`; x.fill(); }
+    else if (c === CELL.DMG) { x.fillStyle = `rgba(255,90,90,${0.25 + 0.15 * Math.sin(t * 4)})`; x.fill(); }
+    else if (d.pend && i === best) { x.fillStyle = 'rgba(127,255,212,.14)'; x.fill(); }
+    x.strokeStyle = i === dyHover ? '#6fe8ff' : fl ? 'rgba(255,156,122,.7)' : 'rgba(255,224,140,.16)'; x.lineWidth = i === dyHover ? 2 : 1; x.stroke();
+    if (fl && c === CELL.EMPTY) { x.fillStyle = 'rgba(255,156,122,.7)'; x.font = `${Math.round(g.s * 0.6)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('☀', cx, cy); }
+    if (c === CELL.DMG) { x.fillStyle = '#ff7a7a'; x.font = `${Math.round(g.s * 0.7)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('✕', cx, cy); }
+  }
+  // Liens du réseau entre panneaux voisins en service.
+  x.strokeStyle = 'rgba(255,224,140,.35)'; x.lineWidth = 1;
+  for (let i = 0; i < NCELL; i++) if (d.cells[i] === CELL.OK) for (const j of neigh(i)) if (j > i && d.cells[j] === CELL.OK) {
+    const [ax, ay] = dyCenter(g, i), [bx, by] = dyCenter(g, j);
+    if (Math.abs(ax - bx) > g.w * 2) continue; // lien qui fait le tour de la sphère
+    x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke();
+  }
+}
 function drawInst() {
   if ($('#inst').hidden) return;
   const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
+  drawDyson(fit);
   let cv = $('#lz-cv');
   if (cv && cv.clientWidth) {
     const [x, W, H] = fit(cv), pk = laserPeak(state), b = H - 18;
@@ -1364,9 +1412,9 @@ function tickEvents() {
 }
 
 // ---------- Installations : les commandes de chaque méthode (Berceau, Lune) ----------
-const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune'];
+const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune', 'dyson'];
 let instSig = '', instTab = 'laser', instDrag = null;
-const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur' };
+const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur', dyson: 'Dyson' };
 const x2 = (v) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
 function cmdSummary(id) {
   if (id === 'laser') return `fréquence ${x2(laserMult(state))}`;
@@ -1376,6 +1424,7 @@ function cmdSummary(id) {
   if (id === 'vide') return `${PARTS[state.vfocus].name.toLowerCase()} en priorité`;
   if (id === 'labo') return `${crewUsed(state)} / ${crewMax(state)} chercheurs`;
   if (id === 'catapulte') return `${state.cargo.reg} soutes de régolithe sur ${catSlots(state, hasEffect)}`;
+  if (id === 'dyson') return `réseau ${x2(dysonMult(state))}${state.dyson.pend ? ` · ${state.dyson.pend} à poser` : ''}`;
   return '';
 }
 // Ligne d'automatisation d'une commande : acquise, ou la recherche qui la donne.
@@ -1437,6 +1486,9 @@ function renderInst() {
       cards.collune = card('collune', `<p>Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.</p>
         <div class="ic-two"><div class="ic-accr"><canvas class="ic-cv" id="camp-cv"></canvas><div class="ic-st" data-live="camp"></div></div><div>${recipeBody('collune')}</div></div>`);
     }
+    cards.dyson = card('dyson', `<p>La sphère est <b>dépliée</b> : la grille fait le tour de l'étoile (le bord gauche touche le bord droit). Posez chaque sonde arrivée sur une case. Chaque <b>voisin</b> déjà posé ajoute <b>+10 %</b> ; les cases <b class="or">☀ d'éruption</b> rapportent <b>×1,8</b>, mais une éruption peut y <b>endommager</b> un panneau : cliquez-le pour le réparer (${REPAIR_METAL} ${ORE.metal.icon} métal).</p>
+      <div class="dy-wrap"><canvas id="dy-cv"></canvas><div class="dy-side"><div class="ic-st" data-live="dy"></div><div class="ic-st" data-live="dyh"></div>
+      ${autoLine('autodyson', 'e-pose')}${autoLine('autorepair', 'e-repar')}</div></div>`);
     const h = cards[instTab] || '';
     $('#in-cards').innerHTML = h;
   }
@@ -1468,6 +1520,10 @@ function renderInst() {
     else if (k === 'coil') { const d = Math.abs(state.coils[v] - 0.5); el.textContent = d <= COIL_OK ? 'stable' : state.coils[v] > 0.5 ? 'trop fort' : 'trop faible'; el.className = d <= COIL_OK ? 'ok' : 'red'; }
     else if (k === 'coils') el.innerHTML = `Écart maximal <b>${Math.round(coilImb(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
     else if (k === 'acc') el.innerHTML = state.accBoost > 0 ? `<b class="ok">Collision réussie : ×2</b> encore ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `<span class="red">Faisceau bloqué ${state.accLock.toFixed(1)} s</span>` : state.autoSync ? 'Synchroniseur : ×1,5 en continu' : `Prochain croisement dans ${(((Math.PI / PACK_W) - ((state.playTime || 0) % (Math.PI / PACK_W)))).toFixed(1)} s`;
+    else if (k === 'dy') { const d = state.dyson, dm = d.cells.filter((c) => c === CELL.DMG).length;
+      el.innerHTML = `<b class="${d.pend ? 'ok' : ''}">${d.pend}</b> sonde${d.pend > 1 ? 's' : ''} à poser · ${state.owned.dyson} panneaux sur ${NCELL}${dm ? ` · <b class="red">${dm} endommagé${dm > 1 ? 's' : ''}</b>` : ''}<br>Réseau : chaque panneau rend en moyenne <b>${x2(dysonMult(state))}</b><br>Prochaine éruption : ${dur(Math.max(0, d.nextFl))} environ`; }
+    else if (k === 'dyh') { const i = dyHover, d = state.dyson;
+      el.innerHTML = i == null ? 'Survolez une case.' : `Case ${Math.floor(i / DW) + 1}·${(i % DW) + 1}${isFlare(d, i) ? ' · <b class="or">éruption</b>' : ''} : ${d.cells[i] === CELL.EMPTY ? `poser ici rapporte <b>${x2(gainAt(d, i))}</b> d'un panneau` : d.cells[i] === CELL.DMG ? `<b class="red">endommagé</b> : cliquez pour réparer (${REPAIR_METAL} métal)` : `panneau en service : ${x2(cellValue(d, i))}`}`; }
     else if (k === 'camp') el.innerHTML = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`
       + (beltOpen() || state.ore.rare > 0 ? `<br>Cible exotique (terres rares) : ${state.oreOn && state.oreOn.rare ? '<b class="ok">×1,5 active</b>' : '<b class="red">plus de terres rares</b>'}` : '');
     else if (k === 'sup') { const r = recipeOf(state, v); el.innerHTML = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
@@ -1778,6 +1834,8 @@ function onYardClick(e) {
 function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
+    if (ev.type === 'dysonwait' && !hasEffect('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Industrie › Dyson.`, 4);
+    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${hasEffect('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Industrie › Dyson, ${REPAIR_METAL} métal).`}`, 5);
     if (ev.type === 'built' && !hasEffect('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
       Sfx.unlock(true); toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9);
@@ -1912,7 +1970,7 @@ function drawBelt() {
   const ores = $('#bt-ores');
   if (ores) {
     const on = state.oreOn || {};
-    const html = ORE_IDS.map((k) => `<div class="or" style="--c:${ORE[k].c}"><i>${ORE[k].icon}</i><div><b>${fmt(Math.floor(state.ore[k]))}</b><span>${ORE[k].name}</span></div><em class="${on[k] ? 'ok' : ''}">${ORE[k].use}${k === 'rare' ? ` · ${String(RARE_USE).replace('.', ',')}/s` : k === 'glace' ? ` · ${String(ICE_USE).replace('.', ',')}/s par colonie` : ''}</em></div>`).join('');
+    const html = ORE_IDS.map((k) => `<div class="oreq" style="--c:${ORE[k].c}"><i>${ORE[k].icon}</i><div><b>${fmt(Math.floor(state.ore[k]))}</b><span>${ORE[k].name}</span></div><em class="${on[k] ? 'ok' : ''}">${ORE[k].use}${k === 'rare' ? ` · ${String(RARE_USE).replace('.', ',')}/s` : k === 'glace' ? ` · ${String(ICE_USE).replace('.', ',')}/s par colonie` : ''}</em></div>`).join('');
     if (ores.innerHTML !== html) ores.innerHTML = html;
   }
   b.ref.forEach((r, i) => {

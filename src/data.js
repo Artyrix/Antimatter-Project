@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.30.0';
+export const VERSION = '0.31.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -435,6 +435,10 @@ export const SYS_TECHS = [
     name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile." },
   { id: 'e-ecope', lane: 4, cost: 4000, req: ['t-dys'], effect: 'cap1', icon: '⌓', color: '#ffb070',
     name: 'Écopes coronales', desc: "Des collecteurs plongent dans la couronne au moment des éruptions. Ils captent seuls les éruptions solaires et les sursauts gamma qu'on n'a pas attrapés à temps." },
+  { id: 'e-pose', lane: 4, cost: 8000, req: ['t-dys'], effect: 'autodyson', icon: '⬡', color: '#ffe08c',
+    name: 'Pose automatique', desc: "Les sondes de l'essaim se posent seules sur une bonne case de la sphère (pas toujours la meilleure)." },
+  { id: 'e-repar', lane: 4, cost: 15000, req: ['e-pose', 'g-minage'], effect: 'autorepair', icon: '⚒', color: '#ffe08c',
+    name: 'Drones de réparation', desc: "Les panneaux endommagés par les éruptions sont réparés seuls, avec le métal en stock." },
   { id: 'e-relais', lane: 4, col: 2, off: -0.32, cost: 20000, req: ['t-dys'], effect: { mult: 'dyson', x: 2 }, icon: '⇄', color: '#ffe08c',
     name: 'Relais à micro-ondes', desc: "L'énergie de l'essaim est renvoyée sans perte. Essaim de Dyson ×2." },
   { id: 't-cat', lane: 4, col: 2, off: 0.32, cost: 60000, req: ['t-dys'], unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',

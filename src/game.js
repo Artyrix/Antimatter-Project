@@ -1,4 +1,5 @@
 // État de la partie, économie et sauvegarde.
+import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL } from './dyson.js';
 import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
@@ -22,7 +23,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
-    ...freshSystems(), belt: freshBelt(), ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
+    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -81,6 +82,8 @@ function compute() {
   // Minerais de la ceinture : terres rares au collisionneur, glace aux colonies.
   const on = state.oreOn || {};
   if (on.rare) bm.collune *= 1.5;
+  // Essaim de Dyson : réseau de panneaux voisins et cases d'éruption.
+  bm.dyson *= dysonMult(state);
   if (on.glace) for (const b of BUILDINGS) if (b.planet) bm[b.id] *= 1.3;
   const each = {};
   let base = 0, rp = 0;
@@ -299,6 +302,7 @@ function runAuto(dt) {
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
 export const AUTO = () => ({ focus: hasEffect('autofocus'), recipe: hasEffect('autorecipe'), coil: hasEffect('autocoil'), aim: hasEffect('autoaim'),
   sync: hasEffect('autosync'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch'),
+  dplace: simAll || hasEffect('autodyson'), drepair: simAll || hasEffect('autorepair'),
   drill: simAll || hasEffect('autodrill'), crane: simAll || hasEffect('autocrane'), sep: simAll || hasEffect('autosep'), prospect: hasEffect('autoprospect') });
 // Le simulateur d'équilibrage joue la ceinture comme un joueur moyen.
 let simAll = false;
@@ -320,6 +324,9 @@ export function tick(dt) {
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
   if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
+  const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair });
+  if (dy.changed) invalidate();
+  if (dy.hit != null) events.push({ type: 'flare', cell: dy.hit });
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
@@ -340,12 +347,13 @@ export function upgradeYard(loc) {
 }
 export const yardUpCost = (loc) => yardCost(yardLv(loc)) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
 // Une sonde de Dyson coûte ce que coûterait le prochain satellite, en comptant celles déjà en route.
-const dysonPending = () => state.yard.hangar.dyson + state.yard.queue.filter((q) => q.k === 'dyson').length + state.yard.line.filter((q) => q && q.k === 'dyson').length + state.yard.flights.filter((f) => f.k === 'dyson').length;
+const dysonPending = () => state.dyson.pend + state.yard.hangar.dyson + state.yard.queue.filter((q) => q.k === 'dyson').length + state.yard.line.filter((q) => q && q.k === 'dyson').length + state.yard.flights.filter((f) => f.k === 'dyson').length;
 export const probeCostOf = (k) => probeCost(state, k, costOf(B.dyson, 1 + dysonPending()) - costOf(B.dyson, dysonPending()));
 export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES[k].tech));
 export function buildProbe(k) {
   if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || !Object.values(state.yard.lv).some((x) => x > 0)) return false;
   if (k === 'mine' && minesOwned(state) >= mineFleet(state, hasEffect)) return false;
+  if (k === 'dyson' && state.owned.dyson + dysonPending() >= NCELL) return false;
   const c = probeCostOf(k);
   if (!canPay(state, c)) return false;
   pay(state, c);
@@ -370,7 +378,7 @@ function arrive(f) {
     if (hasEffect('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type));
     else state.survey[f.to] = newSurvey(f.to, PL[f.to].type, hasEffect('surveyplus'));
   }
-  else if (f.k === 'dyson') { state.owned.dyson++; invalidate(); }
+  else if (f.k === 'dyson') { state.dyson.pend++; events.push({ type: 'dysonwait' }); }
   events.push({ type: 'arrived', k: f.k, to: f.to });
 }
 let yardAcc = 0;
@@ -471,6 +479,7 @@ export function load() {
   if (!Array.isArray(state.ach)) state.ach = [];
   sanitizeSystems(state);
   sanitizeBelt(state);
+  sanitizeDyson(state);
   refundForge();
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
