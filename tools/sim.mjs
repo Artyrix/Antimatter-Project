@@ -8,6 +8,7 @@ const { state, tick, rate, rpRate, costOf, buy, prodEach, available, nextTier, b
 const { BUILDINGS, ALL_TECHS, PLANETS } = D;
 const S = await import('../src/systems.js');
 const BE = await import('../src/belt.js');
+const AU = await import('../src/automation.js');
 G.setSimAll(true);
 
 const HMAX = +(process.argv[2] || 30), CPS = +(process.argv[3] || 1);
@@ -75,6 +76,8 @@ function chores() {
   // Chercheurs : tout en théorie ; soutes : tout en régolithe.
   while (S.setCrew(state, 'theo', 1));
   while (S.setCargo(state, 'reg', 1, S.catSlots(state, G.hasEffect)));
+  // Équipes : affectées aux automatisations recherchées, dans l'ordre de la liste.
+  for (const t of AU.TASKS) if (G.hasEffect(t.eff) && !state.crews.includes(t.eff)) AU.toggleCrew(state, t.eff, G.hasEffect);
   G.invalidate();
   // Exploration : un joueur correct (richesse ×1,2, site trouvé une fois sur deux).
   for (const pid of Object.keys(state.survey)) G.finishSurvey(pid, { rich: 1.2, trait: Math.random() < 0.5 ? state.survey[pid].trait : null, q: 0.7 });

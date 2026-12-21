@@ -1,5 +1,6 @@
 // État de la partie, économie et sauvegarde.
-import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL } from './dyson.js';
+import { sanitizeAuto, runRules } from './automation.js';
+import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL, bestCell as bestCellD, place as placeD, repair as repairD } from './dyson.js';
 import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
@@ -23,7 +24,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
-    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
+    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], rules: [], ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -300,15 +301,46 @@ function runAuto(dt) {
 }
 
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
-export const AUTO = () => ({ focus: hasEffect('autofocus'), recipe: hasEffect('autorecipe'), coil: hasEffect('autocoil'), aim: hasEffect('autoaim'),
-  sync: hasEffect('autosync'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch'),
-  dplace: simAll || hasEffect('autodyson'), drepair: simAll || hasEffect('autorepair'),
-  drill: simAll || hasEffect('autodrill'), crane: simAll || hasEffect('autocrane'), sep: simAll || hasEffect('autosep'), prospect: hasEffect('autoprospect') });
+// Une automatisation tourne si sa recherche est faite ET qu'une équipe y est affectée.
+export const autoOn = (eff) => hasEffect(eff) && state.crews.includes(eff);
+export const AUTO = () => ({ focus: autoOn('autofocus'), recipe: autoOn('autorecipe'), coil: autoOn('autocoil'), aim: autoOn('autoaim'),
+  sync: autoOn('autosync'), build: autoOn('autobuild'), launch: autoOn('autolaunch'),
+  dplace: simAll || autoOn('autodyson'), drepair: simAll || autoOn('autorepair'),
+  drill: simAll || autoOn('autodrill'), crane: simAll || autoOn('autocrane'), sep: simAll || autoOn('autosep'), prospect: false });
 // Le simulateur d'équilibrage joue la ceinture comme un joueur moyen.
 let simAll = false;
 export const setSimAll = (v) => { simAll = v; };
 // Sonde dont le bouton « Forer » est maintenu (posé par l'interface).
 export const drillHold = { id: null };
+let ruleAcc = 0;
+// Règles « si … alors … » : ce que chaque condition regarde, ce que chaque action fait.
+const RULE_CTX = {
+  test(c) {
+    const [k, v] = c.split(':');
+    if (k === 'plow') return state.part[v] < 100;
+    if (k === 'pfull') return state.part[v] >= (state.pcap || 1000) - 1;
+    if (k === 'olow') return state.ore[v] < (v === 'rare' ? 10 : 20);
+    if (k === 'hang') return (state.yard.hangar[v] || 0) > 0;
+    if (k === 'yardidle') return yardOpen() && !state.yard.queue.length && state.yard.line.every((x) => !x);
+    if (k === 'contfull') return state.belt.cont.length >= 12;
+    if (k === 'drillwait') return state.belt.probes.some((p) => p.phase === 'drill');
+    if (k === 'dypend') return state.dyson.pend > 0;
+    if (k === 'dydmg') return state.dyson.cells.includes(2);
+    return false;
+  },
+  act(a) {
+    const [k, v] = a.split(':');
+    if (k === 'focus') { if (state.vfocus === v) return false; state.vfocus = v; return true; }
+    if (k === 'build') return buildProbe(v);
+    if (k === 'launchmine') return beltOpen() && state.yard.hangar.mine > 0 && launchMine(state, bestDeposit(state).id);
+    if (k === 'launchdyson') { let n = 0; while (state.yard.hangar.dyson > 0 && launchProbe('dyson', 'sun')) n++; return n > 0; }
+    if (k === 'recall') { let n = 0; for (const p of state.belt.probes) if (p.phase === 'drill' && p.bay > 0) { p.phase = 'back'; p.left = p.dur = 75; n++; } return n > 0; }
+    if (k === 'place') { const i = bestCellD(state.dyson, 0); return i >= 0 && placeD(state, i); }
+    if (k === 'repair') { let n = 0; state.dyson.cells.forEach((c, i) => { if (c === 2 && repairD(state, i)) n++; }); return n > 0; }
+    if (k === 'base') { if (state.recipe[v] === 'cu' || state.recipe[v] === 'pp') return false; state.recipe[v] = v === 'accel' ? 'cu' : 'pp'; return true; }
+    return false;
+  },
+};
 export const events = []; // sondes arrivées, etc. (lues par l'interface)
 export function tick(dt) {
   state.playTime = (state.playTime || 0) + dt;
@@ -325,6 +357,8 @@ export function tick(dt) {
   advanceResearch(dt);
   if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
   const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair });
+  ruleAcc += dt;
+  if (ruleAcc >= 2) { ruleAcc = 0; if (state.rules.length && runRules(state, RULE_CTX)) invalidate(); }
   if (dy.changed) invalidate();
   if (dy.hit != null) events.push({ type: 'flare', cell: dy.hit });
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
@@ -375,7 +409,7 @@ export function launchProbe(k, to, q = { score: 0.6, assist: null }) {
 function arrive(f) {
   if (f.k === 'explo') {
     if (state.explored.includes(f.to) || state.survey[f.to]) return;
-    if (hasEffect('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type));
+    if (autoOn('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type));
     else state.survey[f.to] = newSurvey(f.to, PL[f.to].type, hasEffect('surveyplus'));
   }
   else if (f.k === 'dyson') { state.dyson.pend++; events.push({ type: 'dysonwait' }); }
@@ -480,6 +514,7 @@ export function load() {
   sanitizeSystems(state);
   sanitizeBelt(state);
   sanitizeDyson(state);
+  sanitizeAuto(state, hasEffect);
   refundForge();
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);

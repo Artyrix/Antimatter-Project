@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.31.0';
+export const VERSION = '0.32.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -485,6 +485,10 @@ export const SYS_TECHS = [
     name: 'Séparateur asservi', desc: "La raffinerie règle seule sa coupure et sa sortie, un peu à côté du meilleur réglage." },
   { id: 'g-flotte-m', lane: 5, cost: 12000, req: ['g-minage'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
     name: 'Flotte minière', desc: "Six sondes de minage au lieu de trois." },
+  { id: 'g-equipes', lane: 5, cost: 2000, req: ['g-obs'], effect: 'crews', icon: '⚇', color: '#7fffd4',
+    name: 'Équipes de maintenance', desc: "Trois équipes de plus à affecter aux automatisations (page Automatisation)." },
+  { id: 'g-logique', lane: 5, cost: 1200, req: ['g-obs'], effect: 'rules', icon: '⇉', color: '#7fffd4',
+    name: 'Logique de mission', desc: "Trois règles « si … alors … » de plus (page Automatisation)." },
   { id: 'g-mission', lane: 5, cost: 400, req: ['g-obs'], effect: 'autolaunch', icon: '➹', color: '#7fffd4',
     name: 'Contrôle de mission', desc: "Les sondes prêtes partent seules : celles de l'essaim vers l'étoile, celles d'exploration vers le monde inconnu le plus proche." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',

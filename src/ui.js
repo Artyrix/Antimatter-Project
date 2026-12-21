@@ -1,14 +1,15 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
-import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES, FEEDS, TYPE_FEEDS } from './data.js';
+import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES, FEEDS, TYPE_FEEDS, ALL_TECHS } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, autoOn, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
+import { TASKS, crewTotal, crewFree, toggleCrew, ruleSlots, CONDS, ACTS, addRule } from './automation.js';
 import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap } from './systems.js';
@@ -58,6 +59,7 @@ export function init(callbacks) {
   // Pages entières : un bouton du menu de gauche ouvre sa page ; « Scène » (ou Échap) revient à la 3D.
   $('#scene-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(null); });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'feats' ? null : 'feats'); });
+  $('#auto-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'auto' ? null : 'auto'); });
   $('#belt-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'belt' ? null : 'belt'); });
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
@@ -80,6 +82,7 @@ export function init(callbacks) {
   $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage(beltOpen() ? 'belt' : 'inst'); });
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
   initBelt();
+  initAuto();
   $('#inst').addEventListener('pointermove', (e) => { const cv = e.target.closest('#dy-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
   $('#inst').addEventListener('pointerdown', (e) => {
     const cv = e.target.closest('#dy-cv'); if (!cv) return;
@@ -396,7 +399,7 @@ let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'inst', 'sys', 'yard', 'belt'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], auto: ['#autop', '#auto-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -406,7 +409,7 @@ function openPage(p) {
   if (cb.onTree) cb.onTree(!!p); // la scène 3D n'est plus dessinée sous une page
   Sfx.tick();
   hideTip();
-  treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; instSig = ''; yardSig = '';
+  treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; autoSig = ''; instSig = ''; yardSig = '';
   if (p === 'tree') { treeView = null; renderTree(); }
   refresh(true);
 }
@@ -819,6 +822,8 @@ export function techInfo(t) {
       autocrane: ['Automatisation', 'Les conteneurs vont seuls vers la bonne entrée de la raffinerie'],
       autosep: ['Automatisation', 'Le séparateur de la raffinerie se règle seul, un peu à côté du meilleur réglage'],
       minefleet: ['Ceinture', 'Six sondes de minage au lieu de trois'],
+      crews: ['Automatisation', 'Trois équipes de plus à affecter aux tâches automatiques'],
+      rules: ['Automatisation', 'Trois règles « si … alors … » de plus'],
       autodyson: ['Automatisation', 'Les sondes de l\'essaim se posent seules sur la sphère, sur une des meilleures cases'],
       autorepair: ['Automatisation', 'Les panneaux de l\'essaim endommagés par les éruptions sont réparés seuls (5 t de métal chacun)'],
       nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
@@ -834,7 +839,7 @@ export function techInfo(t) {
     }[e];
     if (S) { tag = S[0]; gains.push(S[1]); }
     if (e === 'nav') gains.push('Ouvre le chantier stellaire de Berceau : on y fabrique les sondes d\'exploration (et plus tard celles de l\'essaim de Dyson)');
-    if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur : l\'automatisation sert à ne plus avoir à y penser.');
+    if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur. Une automatisation ne tourne que si une équipe y est affectée (page Automatisation).');
         if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure donne peu de minerai et aucun bonus : l\'attraper au clic en donne le double, plus un bonus.');
   } else if (e) {
     if (e.mult) gains.push(`${bName(e.mult)} : ${B[e.mult].res === 'rp' ? 'recherche' : 'production'} ×${String(e.x).replace('.', ',')}`);
@@ -1063,6 +1068,7 @@ export function refresh() {
   tickFeats();
   renderFeats();
   renderBelt();
+  renderAuto();
   renderObjectives();
   renderTopParts();
   renderInst();
@@ -1430,7 +1436,8 @@ function cmdSummary(id) {
 // Ligne d'automatisation d'une commande : acquise, ou la recherche qui la donne.
 function autoLine(eff, tid) {
   const t = T[tid];
-  if (hasEffect(eff)) return `<div class="ic-auto on">⚙ Automatique · ${t.name}</div>`;
+  if (autoOn(eff)) return `<div class="ic-auto on" data-page="auto">⚙ Automatique · une équipe s'en charge</div>`;
+  if (hasEffect(eff)) return `<div class="ic-auto" data-page="auto">⚙ Recherché : affectez une équipe <em>page Automatisation ›</em></div>`;
   return `<div class="ic-auto" data-tech="${tid}">⚙ À automatiser : ${t.name} · ${pr(t.cost)} <em>voir dans l'arbre ›</em></div>`;
 }
 const bOpen = (id) => state.owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
@@ -1773,7 +1780,7 @@ function renderYard() {
     }).join('');
     const plans = Object.entries(PROBES).map(([k, P]) => {
       if (!probeOpen(k)) return `<div class="yp lock"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b></div><p>À débloquer : recherche « ${T[P.tech].name} ».</p></div>`;
-      const autoB = hasEffect('autobuild') ? `<label class="yauto"><input type="radio" name="yauto" data-autob="${k}" ${y.autoBuild === k ? 'checked' : ''}><span></span>Fabriquer en continu</label>` : '';
+      const autoB = autoOn('autobuild') ? `<label class="yauto"><input type="radio" name="yauto" data-autob="${k}" ${y.autoBuild === k ? 'checked' : ''}><span></span>Fabriquer en continu</label>` : '';
       return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${k === 'mine' ? `flotte ${minesOwned(state)}/${mineFleet(state, hasEffect)}` : `${y.hangar[k] || 0} au hangar`}</em></div><p>${P.desc}</p>
         <div class="yp-c" data-live="pc:${k}"></div><div class="yp-a"><button class="yb go" data-build="${k}">Fabriquer</button>${autoB}</div></div>`;
     }).join('');
@@ -1795,7 +1802,7 @@ function renderYard() {
       <div class="yc"><div class="yk">Chaîne d'assemblage</div><p class="yd-p">Quatre postes travaillent en même temps. Cliquez <b>Poser</b> quand le curseur est dans la <b>zone verte</b> : l'étape se termine d'un coup. À côté, le poste perd ${STAGE_MISS} s.</p>
         <div class="lns">${line}</div><div class="yk">En attente</div>${q}</div>
       <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${launchM}${!launchE && !launchD && !launchM ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
-        ${hasEffect('autolaunch') ? '<div class="ic-auto on">⚙ Lancements automatiques · Contrôle de mission</div>' : autoLine('autolaunch', 'g-mission')}
+        ${autoLine('autolaunch', 'g-mission')}
         <div class="yk">En vol</div><div id="yd-fl"></div></div>`;
   }
   // Valeurs vivantes.
@@ -1834,9 +1841,9 @@ function onYardClick(e) {
 function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
-    if (ev.type === 'dysonwait' && !hasEffect('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Industrie › Dyson.`, 4);
-    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${hasEffect('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Industrie › Dyson, ${REPAIR_METAL} métal).`}`, 5);
-    if (ev.type === 'built' && !hasEffect('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
+    if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Industrie › Dyson.`, 4);
+    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Industrie › Dyson, ${REPAIR_METAL} métal).`}`, 5);
+    if (ev.type === 'built' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
       Sfx.unlock(true); toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9);
       sysSel = ev.to; sysSig = ''; listSig = '';
@@ -1881,6 +1888,8 @@ let objShown = [];
 function goObjective(o) {
   if (!o || !o.go) return;
   Sfx.tick();
+  if (typeof o.go === 'function') o = { go: o.go() };
+  if (o.go.page === 'sys' && Object.keys(state.survey).length) { sysSel = Object.keys(state.survey)[0]; sysSig = ''; }
   if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(o.go.tech); if (p) centerTree(p[0], p[1]); } refresh(true); return; }
   if (o.go.page) { if (o.go.b) { instTab = o.go.b; instSig = ''; } openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
@@ -1897,7 +1906,7 @@ function renderBelt() {
   $('#belt-btn').hidden = !open;
   if (!open) return;
   const b = state.belt, dr = beltDrilling();
-  $('#belt-n').textContent = dr.length && !hasEffect('autodrill') ? '!' : b.cont.length && !hasEffect('autocrane') ? String(b.cont.length) : '';
+  $('#belt-n').textContent = dr.length && !autoOn('autodrill') ? '!' : b.cont.length && !autoOn('autocrane') ? String(b.cont.length) : '';
   const w = $('#belt');
   if (w.hidden) return;
   if (!b.deps.some((d) => d.id === beltDep)) beltDep = b.deps[0].id;
@@ -1919,7 +1928,7 @@ function renderBelt() {
       <div class="dr-k">Chaleur <em data-dj></em></div><div class="dr-g hot"><s data-dh></s></div>
       <div class="dr-k">Soute <em data-ds></em></div><div class="dr-g bay"><s data-db></s></div>
       <div class="dr-a"><button class="yb go dr-btn" data-drill>Forer · maintenir (ou Espace)</button><button class="yb" data-recall>Remonter</button></div>
-      <p class="yd-p">Au-dessus de la zone verte : minerai sale et la tête chauffe ; en dessous : propre mais lent.${hasEffect('autodrill') ? ' Lâché, la foreuse autonome reprend.' : ''}</p>`;
+      <p class="yd-p">Au-dessus de la zone verte : minerai sale et la tête chauffe ; en dessous : propre mais lent.${autoOn('autodrill') ? ' Lâché, la foreuse autonome reprend.' : ''}</p>`;
     const slots = Array.from({ length: YARD_SLOTS }, (_, i) => {
       const c = b.cont[i];
       if (!c) return '<div class="ct none"></div>';
@@ -1936,7 +1945,7 @@ function renderBelt() {
       <div class="yc"><div class="yk">Gisements</div><div class="bds">${deps}</div>${fleet}<div class="yk">En vol</div><div id="bt-fl"></div></div>
       <div class="yc"><div class="yk">Forage</div>${drill}
         <div class="yk">Aire de conteneurs <em>${b.cont.length}/${YARD_SLOTS}</em></div><div class="cts">${slots}</div>
-        <p class="yd-p">Glissez un conteneur vers une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.${hasEffect('autocrane') ? ' La grue automatique s\'en charge.' : ''}</p></div>
+        <p class="yd-p">Glissez un conteneur vers une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.${autoOn('autocrane') ? ' La grue automatique s\'en charge.' : ''}</p></div>
       <div class="yc"><div class="yk">Raffinerie</div><div class="ores" id="bt-ores"></div>${ins}
         <p class="yd-p">Le minerai utile et la roche n'ont pas la même densité : placez la coupure entre les deux bosses et gardez le bon côté. Le reste part en scories.</p></div>`;
   }
@@ -2048,6 +2057,63 @@ function dropInto(i, ids) {
   for (const c of cs) contSel.delete(c.id);
   if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3);
   Sfx.buy(1); save();
+}
+
+// ---------- Automatisation : équipes et règles ----------
+let autoSig = '';
+const TECH_OF = (eff) => ALL_TECHS.find((t) => t.effect === eff);
+function renderAuto() {
+  const open = state.phase >= 1 || TASKS.some((t) => hasEffect(t.eff)) || state.techs.length >= 8;
+  $('#auto-btn').hidden = !open;
+  if (!open) return;
+  const free = crewFree(state, hasEffect);
+  $('#auto-n').textContent = free > 0 && TASKS.some((t) => hasEffect(t.eff) && !state.crews.includes(t.eff)) ? String(free) : '';
+  const w = $('#autop');
+  if (w.hidden) return;
+  const sig = JSON.stringify([state.crews, state.rules.map((r) => [r.c, r.a, r.on]), state.techs.length, state.colonies.length]);
+  if (sig === autoSig) { for (const el of w.querySelectorAll('[data-rn]')) { const r = state.rules[+el.dataset.rn]; if (r) el.textContent = r.n ? `${r.n}×` : ''; } return; }
+  autoSig = sig;
+  const tot = crewTotal(state, hasEffect);
+  const pips = Array.from({ length: tot }, (_, i) => `<i class="${i < state.crews.length ? 'on' : ''}"></i>`).join('');
+  const rows = TASKS.map((t) => {
+    const tech = TECH_OF(t.eff), has = hasEffect(t.eff), on = state.crews.includes(t.eff);
+    return `<div class="at${on ? ' on' : ''}${has ? '' : ' lock'}"><i>${t.icon}</i><div><b>${t.name}</b><span>${t.where}</span></div>
+      ${has ? `<button class="yb${on ? ' go' : ''}" data-crew-t="${t.eff}">${on ? '⚇ Équipe affectée' : free > 0 ? 'Affecter une équipe' : 'Aucune équipe libre'}</button>`
+        : `<button class="at-t" data-tech="${tech ? tech.id : ''}">Recherche : ${tech ? tech.name : '?'} ›</button>`}</div>`;
+  }).join('');
+  const opt = (o, sel) => Object.entries(o).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v}</option>`).join('');
+  const slots = ruleSlots(state, hasEffect);
+  const rules = state.rules.map((r, i) => `<div class="rul${r.on ? '' : ' off'}"><em>SI</em><select data-rc="${i}">${opt(CONDS, r.c)}</select><em>ALORS</em><select data-ra="${i}">${opt(ACTS, r.a)}</select>
+    <span class="ru-n" data-rn="${i}">${r.n ? `${r.n}×` : ''}</span><button class="ru-b" data-ron="${i}" title="Activer ou suspendre">${r.on ? '❚❚' : '▶'}</button><button class="ru-b" data-rdel="${i}" title="Supprimer">✕</button></div>`).join('');
+  $('#au-body').innerHTML = `
+    <div class="yc"><div class="yk">Équipes <em>${state.crews.length} / ${tot} affectées</em></div><div class="au-pips">${pips}</div>
+      <p class="yd-p">Deux équipes au départ, une de plus par colonie, trois avec « Équipes de maintenance ». Moins d'équipes que de tâches : choisissez ce qui doit tourner seul.</p>
+      <div class="ats">${rows}</div></div>
+    <div class="yc"><div class="yk">Règles <em>${state.rules.length} / ${slots}</em></div>
+      <p class="yd-p">Vérifiées toutes les deux secondes, de haut en bas. Elles ne demandent pas d'équipe. Exemple : <b>si</b> électrons &lt; 100 <b>alors</b> priorité aux électrons.</p>
+      <div class="rus">${rules || '<div class="yq none">Aucune règle.</div>'}</div>
+      ${state.rules.length < slots ? '<button class="yb go" data-radd>Ajouter une règle</button>' : `<p class="yd-p">${hasEffect('rules') ? 'Toutes les règles sont utilisées.' : 'Plus de règles avec la recherche « Logique de mission ».'}</p>`}</div>`;
+}
+function initAuto() {
+  const w = $('#autop');
+  w.addEventListener('click', (e) => {
+    const g = (sel) => e.target.closest(sel); let b;
+    if ((b = g('[data-crew-t]'))) { if (!toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'une autre tâche.', 3); return; } Sfx.tick(); }
+    else if ((b = g('[data-radd]'))) { if (!addRule(state, hasEffect)) return; Sfx.tick(); }
+    else if ((b = g('[data-ron]'))) { const r = state.rules[+b.dataset.ron]; r.on = !r.on; Sfx.tick(); }
+    else if ((b = g('[data-rdel]'))) { state.rules.splice(+b.dataset.rdel, 1); Sfx.tick(); }
+    else if ((b = g('[data-tech]')) && b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+    else return;
+    autoSig = ''; instSig = ''; yardSig = ''; beltSig = ''; save(); renderAuto();
+  });
+  w.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.rc != null) state.rules[+t.dataset.rc].c = t.value;
+    else if (t.dataset.ra != null) state.rules[+t.dataset.ra].a = t.value;
+    else return;
+    state.rules.forEach((r) => { r.n = r.n || 0; });
+    autoSig = ''; save(); renderAuto();
+  });
 }
 
 // ---------- Hauts faits ----------
