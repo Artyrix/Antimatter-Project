@@ -125,7 +125,7 @@ export function placeStage(s, i) {
 
 export function freshSystems() {
   return {
-    part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', vac: freshVac(), recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
+    part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', vac: freshVac(), traj: freshTraj(), recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], acc: { z: 0, phi0: 2.4, pt0: 0, combo: 0, miss: 0, best: 0, cx: 0, ex: 0, n: 0, lz: 0, rec: '' }, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
     yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0, mine: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [], survey: {}, worlds: {},
@@ -135,7 +135,7 @@ export function sanitizeSystems(s) {
   const f = freshSystems();
   for (const k of Object.keys(f)) if (s[k] === undefined || s[k] === null || typeof s[k] !== typeof f[k]) s[k] = f[k];
   s.part = { ...f.part, ...s.part }; s.recipe = { ...f.recipe, ...s.recipe }; s.cargo = { ...f.cargo, ...s.cargo }; s.crew = { ...f.crew, ...s.crew };
-  s.acc = { ...f.acc, ...s.acc }; s.vac = { ...f.vac, ...s.vac }; delete s.accBoost; delete s.accLock; delete s.autoSync;
+  s.acc = { ...f.acc, ...s.acc }; s.vac = { ...f.vac, ...s.vac }; s.traj = { ...f.traj, ...s.traj }; delete s.accBoost; delete s.accLock; delete s.autoSync;
   if (!Array.isArray(s.coils) || s.coils.length !== 3) s.coils = f.coils.slice();
   if (!Array.isArray(s.coilV) || s.coilV.length !== 3) s.coilV = f.coilV.slice();
   s.yard = { ...f.yard, ...s.yard, hangar: { ...f.yard.hangar, ...(s.yard.hangar || {}) } };
@@ -153,11 +153,58 @@ export function sysMult(s, id) {
   if (id === 'collune') { const r = recipeOf(s, id); return (1 + (r.x - 1) * s.supply.collune) * campMult(s); }
   if (id === 'laser') return laserMult(s);
   if (id === 'magneto') return coilMult(s);
-  if (id === 'catapulte') return s.cargo.reg / 6;
+  if (id === 'catapulte') return s.cargo.reg / 6 * trajMult(s);
   if (id === 'labo') return 1 + 0.08 * s.crew.theo;
   return 1;
 }
 export const labSpeed = (s) => 1 + 0.06 * s.crew.eng;
+
+// ---------- Catapulte : calcul de la trajectoire des cargos (vue du dessus) ----------
+// Rayon de Berceau = 1, Lune à 4,6. Le couloir de capture (1,4 à 1,95, arc de 34°) tourne avec la planète.
+// La trajectoire est la conique de foyer Berceau qui part de la Lune et dont le périgée est la poignée (rp, om).
+// Un calcul prend quelques secondes, puis reste bon un temps : ensuite la Lune et le couloir ont bougé.
+export const TRAJ = { RM: 4.6, Z0: 1.4, Z1: 1.95, ZA: 0.6, MOON_T: 240, ZONE_T: 150, CARGO_T: 3 };
+const TAU2 = Math.PI * 2, wrapT = (a) => { a = (a + Math.PI) % TAU2; if (a < 0) a += TAU2; return a - Math.PI; };
+export const moonAng = (s) => ((s.playTime || 0) * TAU2 / TRAJ.MOON_T) % TAU2;
+export const zoneAng = (s) => (2.6 + (s.playTime || 0) * TAU2 / TRAJ.ZONE_T) % TAU2;
+export function trajOrbit(rp, om, mA, n = 90) {
+  const D = wrapT(mA - om), e = (TRAJ.RM - rp) / (rp - TRAJ.RM * Math.cos(D));
+  if (!(e >= 0 && e < 0.995)) return null;
+  const p = rp * (1 + e), dir = D > 0 ? -1 : 1, span = Math.abs(D), pts = [];
+  for (let i = 0; i <= n; i++) { const th = mA + dir * span * (i / n); pts.push([p / (1 + e * Math.cos(th - om)), th]); }
+  return pts;
+}
+export function trajQuality(pts, zA) {
+  if (!pts) return 0; let best = 0; const mid = (TRAJ.Z0 + TRAJ.Z1) / 2, hw = (TRAJ.Z1 - TRAJ.Z0) / 2;
+  for (const [r, th] of pts) { const d = Math.max(Math.abs(r - mid) / hw, Math.abs(wrapT(th - zA)) / (TRAJ.ZA / 2)); if (d < 1) best = Math.max(best, 1 - d * d); }
+  return best;
+}
+export const freshTraj = () => ({ rp: 2.6, om: 0, q: 0, valid: 0, vmax: 0, comp: 0, pq: 0, n: 0, arr: 0, lost: 0, cg: 0, c: null });
+// Rendement de la catapulte : ×0,6 sans calcul valable, jusqu'à ×1,2 avec un calcul parfait.
+export const trajMult = (s) => 0.6 + 0.6 * (s.traj.valid > 0 ? s.traj.q : 0);
+export const trajTimes = (fast, long) => ({ comp: fast ? 2 : 6, valid: long ? 150 : 60 });
+// Lancer le calcul de la trajectoire réglée (q imposé pour l'automate).
+export function trajCompute(s, fast, q = null) {
+  const t = s.traj; if (t.comp > 0) return false;
+  const mA = moonAng(s), pts = trajOrbit(t.rp, t.om, mA); if (!pts && q == null) return false;
+  t.pq = q ?? trajQuality(pts, zoneAng(s)); t.comp = trajTimes(fast).comp; t.pc = { rp: t.rp, om: t.om, mA };
+  return true;
+}
+// Meilleure poignée possible maintenant (pour l'automate et le simulateur).
+export function trajBest(s) {
+  const mA = moonAng(s), zA = zoneAng(s); let b = -1, out = null;
+  for (let r = 1.1; r < TRAJ.RM - 0.3; r += 0.08) for (let a = 0; a < TAU2; a += 0.08) { const q = trajQuality(trajOrbit(r, a, mA, 40), zA); if (q > b) { b = q; out = [r, a]; } }
+  return { rp: out[0], om: out[1], q: b };
+}
+export function tickTraj(s, dt, { fast, long, auto, plus }) {
+  const t = s.traj;
+  if (!t.set) t.om = moonAng(s) + Math.PI; // poignée de départ : une trajectoire possible, à affiner
+  if (t.comp > 0) { t.comp = Math.max(0, t.comp - dt); if (!t.comp) { t.q = t.pq; t.vmax = t.valid = trajTimes(fast, long).valid; t.n++; t.c = t.pc; } }
+  else if (t.valid > 0) { t.valid = Math.max(0, t.valid - dt); }
+  if (auto && !t.comp && t.valid < 1 && (s.owned.catapulte || 0) > 0) { const b = trajBest(s); t.rp = b.rp; t.om = b.om; trajCompute(s, fast, Math.min(b.q, plus ? 0.85 : 0.65 + Math.random() * 0.1)); }
+  // Un cargo toutes les 3 s : il arrive selon la précision du calcul (au jugé sans calcul).
+  if ((s.owned.catapulte || 0) > 0) { t.cg += dt; while (t.cg >= TRAJ.CARGO_T) { t.cg -= TRAJ.CARGO_T; if (Math.random() < (t.valid > 0 ? 0.25 + 0.75 * t.q : 0.3)) t.arr++; else t.lost++; } }
+}
 
 // ---------- Particules ----------
 export function partRates(s, hasTech) {
@@ -233,6 +280,7 @@ export function tickSystems(s, dt, ctx) {
     } else a.cx = cx;
     if (a.combo !== c0) changed = true;
   }
+  tickTraj(s, dt, { fast: auto.catfast, long: auto.catlong, auto: auto.cat, plus: auto.plusB });
   // Collisionneur : la campagne s'allonge tant qu'on garde la même recette.
   if (s.campRec !== s.recipe.collune) { s.campRec = s.recipe.collune; s.camp = 0; }
   if ((s.owned.collune || 0) > 0) s.camp = (s.camp || 0) + dt;

@@ -64,6 +64,7 @@ function chores() {
   if (t - lastChore < CHORE) return; lastChore = t;
   // Réglages faits à la main toutes les CHORE secondes : fréquence sur le pic, bobines remises à l'équilibre.
   state.lfreq = S.laserPeak(state);
+  if ((state.owned.catapulte || 0) > 0 && !state.traj.comp && state.traj.valid < CHORE + 2) { const b = S.trajBest(state); state.traj.rp = b.rp; state.traj.om = b.om; S.trajCompute(state, G.hasEffect('catfast'), b.q * 0.9); }
   for (let k = 0; k < 3; k++) S.setCoil(state, k, 0.5);
   const pr = S.partRates(state, hasTech);
   for (const b of ['accel', 'collune']) {

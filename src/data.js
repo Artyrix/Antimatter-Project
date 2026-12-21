@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.40.1';
+export const VERSION = '0.41.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -368,6 +368,12 @@ export const TECHS = [
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
   { id: 'au-fin', lane: 4, cost: 7000, req: ['l-auto'], effect: 'autoplus_b', icon: '⚙', color: '#6fe8ff',
     name: 'Asservissements fins', desc: "Les automatismes des modules de Berceau et de la Lune font presque aussi bien qu'à la main : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur jusqu'au combo ×12." },
+  { id: 'l-ephem', lane: 4, cost: 1800, req: ['t-orb'], effect: 'catlong', icon: '◷', color: '#cfd6e6',
+    name: 'Éphémérides', desc: "Des tables précises du mouvement de la Lune : un calcul de trajectoire reste bon 150 s au lieu de 60." },
+  { id: 'l-calcb', lane: 4, cost: 2200, req: ['t-orb', 'l-calc'], effect: 'catfast', icon: '⌁', color: '#cfd6e6',
+    name: 'Calculateur de bord', desc: "Un ordinateur dédié sur la catapulte : un calcul de trajectoire prend 2 s au lieu de 6." },
+  { id: 'l-pilote', lane: 4, cost: 3000, req: ['l-auto', 'l-ephem'], effect: 'autocat', icon: '⚙', color: '#cfd6e6',
+    name: 'Pilote de trajectoire', desc: "La catapulte refait seule son calcul à chaque expiration, avec une précision moyenne (vers 70 %, 85 % avec Asservissements fins)." },
   { id: 'l-regul', lane: 4, cost: 5000, req: ['l-rego'], effect: 'catslots', icon: '▣', color: '#cfd6e6',
     name: 'Soutes élargies', desc: "Des cargos plus grands : la catapulte gagne deux soutes à remplir." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
@@ -523,7 +529,7 @@ export const CATS = [
   { id: 'ceinture', name: 'Ceinture d\'astéroïdes', color: '#d8c39a', role: 'Minage, raffinage, métal, terres rares et glace.' },
   { id: 'etoile', name: 'Étoile et trou de ver', color: '#ffe08c', role: 'L\'essaim de Dyson, la catalyse de l\'étoile, puis le trou de ver.' },
 ];
-export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'autodrill', 'autocrane', 'autosep',
+export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'autodrill', 'autocrane', 'autosep',
   'autodyson', 'autorepair', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d'];
 function catOf(t) {
   if (typeof t.effect === 'string' && AUTO_EFFS.includes(t.effect)) return 'auto';

@@ -17,7 +17,7 @@ import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap, sysMult } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, coilQ, coilCenter, COIL_OK, accPhi, accW, accMult, ACC_ZW, ACC_W0, ACC_MISS, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
-  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, labSpeed, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
+  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, labSpeed, TRAJ, moonAng, zoneAng, trajOrbit, trajQuality, trajMult, trajCompute, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
@@ -65,6 +65,10 @@ export function init(callbacks) {
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
   $('#inst').addEventListener('click', onInstClick);
+  // Catapulte : on attrape la trajectoire et on la tire.
+  document.addEventListener('pointerdown', (e) => { const cv = e.button === 0 && e.target.closest('canvas[data-pcv="catapulte"]'); if (!cv) return; catDrag = cv; cv.setPointerCapture(e.pointerId); catPick(cv, e); e.preventDefault(); });
+  document.addEventListener('pointermove', (e) => { if (catDrag) catPick(catDrag, e); });
+  document.addEventListener('pointerup', () => { if (catDrag) { catDrag = null; save(); } });
   // Collision au moment de l'appui (pas au relâchement) : le timing est au plus juste.
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.target.closest('[data-hit]')) return;
@@ -889,6 +893,9 @@ export function techInfo(t) {
       autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Modules, onglet Pièges)'],
       autosync: ['Automatisation', 'L\'anneau fait ses collisions seul jusqu\'au combo ×6 ; au-delà, à vous de cliquer'],
       catslots: ['Catapulte', 'Deux soutes de plus à remplir (régolithe, hélium-3 ou glace)'],
+      catlong: ['Catapulte', 'Un calcul de trajectoire reste bon 150 s au lieu de 60'],
+      catfast: ['Catapulte', 'Un calcul de trajectoire prend 2 s au lieu de 6'],
+      autocat: ['Automatisation', 'La catapulte refait seule son calcul de trajectoire à chaque expiration (précision moyenne)'],
       autofocus: ['Automatisation', 'L\'extraction du vide favorise seule la particule la plus demandée par les recettes'],
       autorecipe: ['Automatisation', 'Accélérateurs et collisionneur prennent seuls la meilleure recette dont ils ont les particules'],
       ions: ['Particules', 'L\'extraction du vide produit des ions lourds ; deux recettes nouvelles : ions sur plomb (×2,2) et ions contre ions au collisionneur (×2,6)'],
@@ -1688,6 +1695,36 @@ function drawVacSpec(x, W, H) {
   waveFreqs(C, v.s).forEach((f, i) => { x.strokeStyle = WAVE_C[i]; x.setLineDash([3, 4]); x.beginPath(); x.moveTo(f * W, top); x.lineTo(f * W, b); x.stroke(); x.setLineDash([]); x.fillStyle = WAVE_C[i]; x.font = '700 11px Rajdhani'; x.fillText(String(i + 1), f * W + 3, top + 11); });
 }
 
+// ---------- Catapulte : vue du dessus, trajectoire à tirer jusqu'au couloir de capture ----------
+let catDrag = null; const catFx = [];
+function catGeom(cv) { const W = cv.clientWidth, H = cv.clientHeight, top = H > 220 ? 30 : 20; return { cx: W / 2, cy: top + (H - top) / 2, k: Math.min(W, H - top) / 2 / (TRAJ.RM + 0.45), top }; }
+function catPick(cv, e) { const g = catGeom(cv), r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; state.traj.rp = Math.max(1.05, Math.min(TRAJ.RM - 0.3, Math.hypot(mx - g.cx, my - g.cy) / g.k)); state.traj.om = Math.atan2(my - g.cy, mx - g.cx); state.traj.set = true; }
+function drawCatapult(x, W, H, cv) {
+  const t = state.traj, g = catGeom(cv), big = H > 220, TAU = Math.PI * 2, mA = moonAng(state), zA = zoneAng(state), P = (r, th) => [g.cx + Math.cos(th) * r * g.k, g.cy + Math.sin(th) * r * g.k];
+  x.fillStyle = '#05070e'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(140,170,220,.06)'; x.lineWidth = 1; for (let i = 1; i < 14; i++) { x.beginPath(); x.moveTo(i * W / 14, g.top); x.lineTo(i * W / 14, H); x.stroke(); } for (let j = 1; j < 7; j++) { x.beginPath(); x.moveTo(0, g.top + j * (H - g.top) / 7); x.lineTo(W, g.top + j * (H - g.top) / 7); x.stroke(); }
+  x.strokeStyle = 'rgba(207,214,230,.25)'; x.setLineDash([4, 6]); x.beginPath(); x.arc(g.cx, g.cy, TRAJ.RM * g.k, 0, TAU); x.stroke(); x.setLineDash([]);
+  const pts = trajOrbit(t.rp, t.om, mA), q = trajQuality(pts, zA), inZ = q > 0;
+  x.beginPath(); x.arc(g.cx, g.cy, TRAJ.Z1 * g.k, zA - TRAJ.ZA / 2, zA + TRAJ.ZA / 2); x.arc(g.cx, g.cy, TRAJ.Z0 * g.k, zA + TRAJ.ZA / 2, zA - TRAJ.ZA / 2, true); x.closePath();
+  x.fillStyle = `rgba(127,255,212,${inZ ? 0.3 : 0.13})`; x.fill(); x.strokeStyle = 'rgba(127,255,212,.8)'; x.lineWidth = 1.3; x.stroke();
+  const gr = x.createRadialGradient(g.cx - g.k * 0.3, g.cy - g.k * 0.3, 0, g.cx, g.cy, g.k); gr.addColorStop(0, '#5fa8d8'); gr.addColorStop(0.7, '#1f4e7a'); gr.addColorStop(1, '#0c2238');
+  x.fillStyle = gr; x.beginPath(); x.arc(g.cx, g.cy, g.k, 0, TAU); x.fill();
+  const line = (ps) => { x.beginPath(); ps.forEach(([r, th], i) => { const [px, py] = P(r, th); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); };
+  // Calcul en mémoire (jaune, s'efface avec sa validité), puis trajectoire en cours de réglage (pointillés).
+  const cp = t.c && t.valid > 0 ? trajOrbit(t.c.rp, t.c.om, t.c.mA) : null;
+  if (cp) { x.strokeStyle = `rgba(255,224,140,${0.25 + 0.6 * t.valid / t.vmax})`; x.lineWidth = 2; line(cp); }
+  if (pts) { x.strokeStyle = inZ ? '#7fffd4' : '#ff9c7a'; x.setLineDash([6, 5]); x.lineWidth = 1.6; line(pts); x.setLineDash([]); }
+  // Cargos en vol sur le calcul (au jugé sans calcul) : 4 s de vol, un départ toutes les 3 s.
+  const now = state.playTime || 0, fl = cp || trajOrbit(3, mA + Math.PI * 0.8, mA, 90);
+  if (fl && state.owned.catapulte > 0) for (let k = 0; k < 2; k++) { const f = ((now / TRAJ.CARGO_T) % 1 + k) * TRAJ.CARGO_T / 4; if (f > 1) continue; const [r, th] = fl[Math.min(fl.length - 1, Math.floor(f * (fl.length - 1)))], [px, py] = P(r, th);
+    x.fillStyle = cp ? '#ffe08c' : '#ff9c7a'; x.beginPath(); x.arc(px, py, big ? 3.5 : 2.6, 0, TAU); x.fill(); }
+  { const [hx, hy] = P(t.rp, t.om), s0 = big ? 6 : 4.5; x.fillStyle = '#eef1ff'; x.fillRect(hx - s0, hy - s0, 2 * s0, 2 * s0); x.strokeStyle = 'rgba(238,241,255,.4)'; x.beginPath(); x.arc(hx, hy, s0 * 2.4 + 2 * Math.sin(performance.now() / 250), 0, TAU); x.stroke(); }
+  { const [mx, my] = P(TRAJ.RM, mA); x.fillStyle = '#b9bcc8'; x.beginPath(); x.arc(mx, my, Math.max(5, g.k * 0.26), 0, TAU); x.fill(); }
+  x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, g.top - 6); x.font = `700 ${big ? 13 : 10}px Rajdhani`; x.fillStyle = '#cfd6e6';
+  x.fillText(t.comp ? `CALCUL… ${t.comp.toFixed(1)} s` : t.valid > 0 ? `CALCUL ${Math.round(t.q * 100)} % · ${Math.ceil(t.valid)} s` : 'SANS CALCUL', 6, big ? 16 : 10.5);
+  x.textAlign = 'right'; x.fillStyle = inZ ? '#7fffd4' : '#ff9c7a'; x.fillText(pts ? (inZ ? `COULOIR ${Math.round(q * 100)} %` : 'HORS COULOIR') : 'IMPOSSIBLE', W - 6, big ? 16 : 10.5); x.textAlign = 'left';
+}
+
 // ---------- Accélérateurs : l'anneau à combos (module et épingle) ----------
 // Les deux paquets partent de part et d'autre du point de collision ; leur trajet restant est tracé, un cercle
 // d'approche se resserre sur la zone. Clic dans la zone = collision : combo, faisceau plus rapide, nouveau point.
@@ -1851,13 +1888,13 @@ function cmdSummary(id) {
   if (id === 'collune') { const r = recipeOf(state, id); return `${r.name.toLowerCase()} · campagne ${x2(campMult(state))}`; }
   if (id === 'vide') { const { sh } = vacNow(); const k = vIds().reduce((a0, q) => (sh[q] > sh[a0] ? q : a0), vIds()[0]); return `${PARTS[k].name.toLowerCase()} ${Math.round(sh[k] * 100)} %`; }
   if (id === 'labo') return `${crewUsed(state)} / ${crewMax(state)} chercheurs`;
-  if (id === 'catapulte') return `${state.cargo.reg} soutes de régolithe sur ${catSlots(state, hasEffect)}`;
+  if (id === 'catapulte') return state.traj.valid > 0 ? `trajectoire ${Math.round(state.traj.q * 100)} % · ${Math.ceil(state.traj.valid)} s` : 'trajectoire à calculer';
   if (id === 'dyson') return `réseau ${x2(dysonMult(state))}${state.dyson.pend ? ` · ${state.dyson.pend} à poser` : ''}`;
   return '';
 }
 // ---------- Épingles : le réglage d'un module dans une petite fenêtre sur la vue 3D ----------
 // Rien d'autre que le réglage et le rendement : on règle sans quitter la scène, on ferme une fois automatisé.
-const PIN_AUTO = { laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' };
+const PIN_AUTO = { catapulte: 'autocat', laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' };
 let pinSig = '';
 // Contrôles soignés des épingles : grands curseurs dessinés (piste, zone à viser, poignée), boutons pleine largeur,
 // et en bas des pastilles de chiffres comme dans la Production.
@@ -1871,7 +1908,7 @@ function pinBody(id) {
     return `<div class="pin-scr"><canvas class="pin-cv" data-pcv="vide"></canvas></div><div class="pin-scr spec"><canvas class="pin-cv" data-pcv="vspec"></canvas></div>
       ${[0, 1, 2].map((i) => `<div class="pin-lab"><span style="color:${WAVE_C[i]}">Onde ${i + 1}</span><em data-pl="wave:${i}"></em></div><div class="psl wv" style="--w:${WAVE_C[i]}"><input type="range" data-wave="${i}" min="0" max="1" step="0.001" value="${v.s[i]}"></div>`).join('')}`; }
   if (id === 'labo') return `${cv}${Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('')}`;
-  if (id === 'catapulte') return `${cv}${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
+  if (id === 'catapulte') return `<div class="pin-scr"><canvas class="pin-cv cat" data-pcv="catapulte" title="Tirez la trajectoire jusqu'au couloir vert"></canvas></div><button class="pin-go" data-ccalc="1">Calculer la trajectoire</button>${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
   if (id === 'collune') return `${cv}<div class="pin-lab"><span>Recette de la campagne</span></div><div class="pin-ch col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.collune === r.id ? 'on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
   if (id === 'dyson') return `${cv}<button class="pin-go" data-dbest="1">Poser sur la meilleure case</button>`;
   return cv;
@@ -1887,7 +1924,7 @@ function pinLive(id) {
   if (id === 'collune') return chip('Campagne', dur(state.camp || 0)) + chip('Rendement', x2(campMult(state))) + prod + auto;
   if (id === 'dyson') return chip('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + chip('Réseau', x2(dysonMult(state))) + prod + auto;
   if (id === 'labo') return chip('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + prod;
-  if (id === 'catapulte') return chip('Soutes', `${state.cargo.reg + state.cargo.he3 + state.cargo.ice} / ${catSlots(state, hasEffect)}`) + prod;
+  if (id === 'catapulte') { const t = state.traj; return chip('Trajectoire', t.comp ? `calcul ${t.comp.toFixed(1)} s` : t.valid > 0 ? `${Math.round(t.q * 100)} % · ${Math.ceil(t.valid)} s` : 'à calculer', t.valid > 0 ? 'ok' : 'red') + chip('Rendement', x2(trajMult(state))) + prod + (PIN_AUTO.catapulte && autoOn('autocat') ? chip('Mode', 'automatique', 'ok') : ''); }
   return prod + auto;
 }
 function renderPins() {
@@ -1962,6 +1999,7 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
     const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0);
     if (id === 'accel') { x.clearRect(0, 0, W, H); x.fillStyle = '#05070e'; x.fillRect(0, 0, W, H); drawCollider(x, W, H); continue; }
     if (id === 'vide') { drawVacScene(x, W, H); continue; }
+    if (id === 'catapulte') { drawCatapult(x, W, H, cv); continue; }
     if (id === 'vspec') { drawVacSpec(x, W, H); continue; }
     const col = hexRGB(B[id].color), rc = (a) => `rgba(${col[0]},${col[1]},${col[2]},${a})`;
     // Persistance : l'image précédente s'efface lentement (traînées), sur un fond teinté du module.
@@ -2005,7 +2043,6 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
       x.save(); x.beginPath(); x.rect(0, 14, W, H - 14); x.clip(); x.translate(0, 7);
       pinSmall = true; drawModule(id, x, W, H - 10, dt); pinSmall = false; x.restore();
       if (id === 'magneto') { const cc = coilCenter(state); L = `CONFINEMENT ${Math.round(cc * 100)} %`; R = x2(coilMult(state)); rcol = cc >= 0.9 ? '#7fffd4' : cc < 0.5 ? '#ff9c9c' : '#e8d27a'; }
-      else if (id === 'catapulte') { L = `${state.cargo.reg} RÉG · ${state.cargo.he3} HE3 · ${state.cargo.ice} GLACE`; R = am(modProd('catapulte')) + '/s'; }
     }
     // Bandeau de mesure en tête, comme sur un appareil.
     const big = H > 220, hb = big ? 22 : 14;
@@ -2071,6 +2108,10 @@ function logWatch() {
     ['collune', state.recipe.collune, (v) => `Campagne : ${RECIPES.collune.find((r) => r.id === v).name}`], ['labo', JSON.stringify(state.crew), () => `Équipe : ${Object.entries(CREW).map(([q, C0]) => `${C0.name} ${state.crew[q]}`).join(' · ')}`],
     ['catapulte', JSON.stringify(state.cargo), () => `Soutes : ${state.cargo.reg} rég. · ${state.cargo.he3} He-3 · ${state.cargo.ice} glace`], ['labo', state.res ? state.res.id : '', (v) => v ? `Recherche lancée : ${T[v].name}` : 'Aucune recherche en cours']].entries()) {
     const key = 'e' + j; if (P[key] !== undefined && P[key] !== v) logPush(k, txt(v)); P[key] = v; }
+  if (state.owned.catapulte > 0) { const t = state.traj;
+    if (P.cn !== undefined && t.n > P.cn) logPush('catapulte', `Calcul enregistré · précision ${Math.round(t.q * 100)} % · bon ${Math.round(t.vmax)} s`, t.q > 0.5 ? 'ok' : t.q > 0 ? '' : 'red');
+    if (P.cv && !(t.valid > 0) && !t.comp) logPush('catapulte', 'Calcul expiré : la Lune et le couloir ont bougé', 'red');
+    P.cn = t.n; P.cv = t.valid > 0; }
   if (state.owned.dyson > 0) { if (P.dy !== undefined && state.owned.dyson > P.dy) logPush('dyson', `Panneau posé · ${state.owned.dyson} / ${NCELL}`, 'ok'); P.dy = state.owned.dyson; }
 }
 const ck = (k, v, c = '') => `<span><i>${k}</i><b class="${c}">${v}</b></span>`;
@@ -2084,7 +2125,7 @@ function modStats(id) {
       + ck('Ratés', `${a.miss} / ${ACC_MISS}`, a.miss ? 'red' : '') + ck('Réaction', reacts.length ? `${Math.round(reacts.reduce((s0, v) => s0 + v, 0) / reacts.length)} ms` : '—'); }
   if (id === 'vide') { const r = partRates(state, hasTech); h += PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => ck(PARTS[k].name, `${fmt(r[k])}/s`, state.vfocus === k ? 'ok' : '')).join(''); }
   if (id === 'labo') h += ck('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + ck('Vitesse', x2(labSpeed(state))) + ck('Recherche', state.res ? `${Math.floor(researchProgress() * 100)} %` : 'aucune', state.res ? '' : 'red');
-  if (id === 'catapulte') h += ck('Soutes', `${state.cargo.reg + state.cargo.he3 + state.cargo.ice} / ${catSlots(state, hasEffect)}`) + ck('Bonus accél.', x2(1 + 0.1 * state.cargo.he3));
+  if (id === 'catapulte') h += ck('Précision', state.traj.valid > 0 ? `${Math.round(state.traj.q * 100)} %` : '—') + ck('Validité', state.traj.valid > 0 ? `${Math.ceil(state.traj.valid)} s` : 'expiré', state.traj.valid > 0 ? '' : 'red') + ck('Cargos arrivés', fmt(state.traj.arr)) + ck('Cargos perdus', fmt(state.traj.lost)) + ck('Calculs', fmt(state.traj.n)) + ck('Soutes', `${state.cargo.reg + state.cargo.he3 + state.cargo.ice} / ${catSlots(state, hasEffect)}`) + ck('Bonus accél.', x2(1 + 0.1 * state.cargo.he3));
   if (id === 'collune') h += ck('Campagne', dur(state.camp || 0)) + ck('Rendement', x2(campMult(state)));
   if (id === 'dyson') h += ck('Panneaux', `${state.owned.dyson} / ${NCELL}`) + ck('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + ck('Réseau', x2(dysonMult(state)));
   return h + ck('Nombre', String(n));
@@ -2142,9 +2183,9 @@ function renderInst() {
     else if (id === 'labo') h = modCard(id, `Répartissez les <b>chercheurs</b> (un de plus à 1, 4, 9, 16… laboratoires) : théorie = points de recherche, ingénierie = vitesse, observation = événements du ciel.`,
       `<div class="ic-st">${Object.values(CREW).map((C0) => `<b style="color:${C0.c}">${C0.name}</b> : ${C0.desc}`).join('<br>')}</div>
        <div class="ic-st">Chercheurs <b>${crewUsed(state)} / ${crewMax(state)}</b> · points ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · ciel ${x2(obsMult(state))}</div>`);
-    else if (id === 'catapulte') h = modCard(id, `Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b>. Le régolithe fait l'antimatière ; l'hélium-3 renforce les accélérateurs ; la glace donne des deutérons.`,
+    else if (id === 'catapulte') h = modCard(id, `Tirez la <b>trajectoire</b> des cargos (la poignée blanche) pour qu'elle passe dans le <b>couloir vert</b>, puis <b>Calculer</b>. Le calcul prend quelques secondes et reste bon un temps (${hasEffect('catlong') ? 150 : 60} s) : ensuite la Lune et le couloir ont bougé. Sans calcul, la catapulte rend ×0,6 ; avec un calcul parfait, ×1,2. Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b>. Le régolithe fait l'antimatière ; l'hélium-3 renforce les accélérateurs ; la glace donne des deutérons.`,
       `<div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt((state.owned.catapulte || 0) * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>
-       ${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
+       ${autoBlock('autocat')}${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
     else if (id === 'collune') h = modCard(id, `Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.`,
       `<div class="ic-st" data-live="camp"></div><div class="ic-st" data-live="sup:collune"></div>${autoBlock('autorecipe')}`);
     else if (id === 'dyson') h = modCard(id, `Posez chaque sonde arrivée sur la sphère dépliée (le bord gauche touche le droit). <b>+10 % par voisin</b> ; les cases <b class="or">☀</b> rapportent <b>×1,8</b> mais une éruption peut y endommager le panneau (réparation ${REPAIR_METAL} ${ORE.metal.icon}).`,
@@ -2197,7 +2238,7 @@ function renderInst() {
   }
 }
 // Quelles automatisations appartiennent à quel module (pour l'icône ⚙ de l'onglet).
-const MOD_AUTO = { laser: ['autoaim'], magneto: ['autocoil'], accel: ['autosync', 'autorecipe'], vide: ['autofocus'], collune: ['autorecipe'], dyson: ['autodyson', 'autorepair'] };
+const MOD_AUTO = { catapulte: ['autocat'], laser: ['autoaim'], magneto: ['autocoil'], accel: ['autosync', 'autorecipe'], vide: ['autofocus'], collune: ['autorecipe'], dyson: ['autodyson', 'autorepair'] };
 // Chiffres en direct de l'en-tête d'un module.
 function modProd(id) { return (prodEach(id) || 0) * (state.owned[id] || 0); }
 function modHead(id) {
@@ -2246,6 +2287,7 @@ function onInstClick(e) {
   else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); toast('Réglage épinglé sur la vue 3D. La page Modules le retire ou l\'ouvre en grand.', 3); } else renderInst(); return; }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
+  else if ((b = g('[data-ccalc]'))) { if (!trajOrbit(state.traj.rp, state.traj.om, moonAng(state))) { toast('Trajectoire impossible : rapprochez la poignée de la planète.', 2); return; } if (trajCompute(state, hasEffect('catfast'))) Sfx.tick(); }
 
   else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
   else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }

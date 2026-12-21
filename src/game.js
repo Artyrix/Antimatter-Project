@@ -303,7 +303,7 @@ function runAuto(dt) {
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
 // Une automatisation tourne si sa recherche est faite ET qu'une équipe y est affectée.
 export const autoOn = (eff) => hasEffect(eff) && state.crews.includes(eff);
-export const AUTO = () => ({ focus: autoOn('autofocus'), recipe: autoOn('autorecipe'), coil: autoOn('autocoil'), aim: autoOn('autoaim'),
+export const AUTO = () => ({ catfast: hasEffect('catfast'), catlong: hasEffect('catlong'), cat: autoOn('autocat'), focus: autoOn('autofocus'), recipe: autoOn('autorecipe'), coil: autoOn('autocoil'), aim: autoOn('autoaim'),
   sync: autoOn('autosync'), build: autoOn('autobuild'), launch: autoOn('autolaunch'),
   dplace: simAll || autoOn('autodyson'), drepair: simAll || autoOn('autorepair'),
   drill: simAll || autoOn('autodrill'), crane: simAll || autoOn('autocrane'), sep: simAll || autoOn('autosep'), prospect: false,

@@ -6,6 +6,7 @@ export const TASKS = [
   { eff: 'autoaim', name: 'Fréquence des lasers', where: 'Modules › Lasers', icon: '✦' },
   { eff: 'autocoil', name: 'Bobines des pièges', where: 'Modules › Pièges', icon: '◎' },
   { eff: 'autosync', name: 'Synchronisation des paquets', where: 'Modules › Accélérateurs', icon: '➶' },
+  { eff: 'autocat', name: 'Calcul des trajectoires', where: 'Modules › Catapulte', icon: '⇡' },
   { eff: 'autofocus', name: 'Priorité de l\'extraction du vide', where: 'Modules › Vide', icon: '⚛' },
   { eff: 'autorecipe', name: 'Choix des recettes', where: 'Modules › Accélérateurs et Collisionneur', icon: '⚗' },
   { eff: 'autobuild', name: 'Fabrication en continu', where: 'Chantier stellaire', icon: '⌖' },
@@ -37,6 +38,6 @@ export function toggleCrew(s, eff, hasEffect) {
 }
 
 // Qualité de l'automatisation : niveau 2 avec la recherche d'amélioration de son groupe.
-export const PLUS = { autoaim: 'autoplus_b', autocoil: 'autoplus_b', autosync: 'autoplus_b', autofocus: 'autoplus_b', autorecipe: 'autoplus_b',
+export const PLUS = { autoaim: 'autoplus_b', autocoil: 'autoplus_b', autosync: 'autoplus_b', autocat: 'autoplus_b', autofocus: 'autoplus_b', autorecipe: 'autoplus_b',
   autobuild: 'autoplus_y', autolaunch: 'autoplus_y', autosurvey: 'autoplus_s', autodrill: 'autoplus_c', autocrane: 'autoplus_c', autosep: 'autoplus_c',
   autodyson: 'autoplus_d', autorepair: 'autoplus_d' };

@@ -1831,3 +1831,6 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .pin.tool[data-tool="vide"] .psl, .pin.tool[data-tool="vide"] .psl input { height: 24px; } .pin.tool[data-tool="vide"] .psl::before { top: 8px; height: 8px; }
 .pin.tool[data-tool="vide"] .psl input::-moz-range-thumb { height: 22px; } .pin.tool[data-tool="vide"] .psl input::-webkit-slider-thumb { height: 22px; }
 .pin.tool[data-tool="vide"] .pin-lab { margin-bottom: -6px; }
+/* v0.41 : catapulte, trajectoire */
+.pin .pin-cv.cat { height: 200px; cursor: crosshair; } #pins > .fw.pin[data-pinw="catapulte"] { width: 330px; }
+.pin .pin-cv.cat { height: 250px; } .pin.tool[data-tool="catapulte"] > .pin-k { display: none; } .pin.tool .pin-cv.cat { height: 100%; }
