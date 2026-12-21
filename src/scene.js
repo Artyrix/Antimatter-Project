@@ -223,8 +223,7 @@ function buildOrbits() {
 function buildFx() {
   geo = new THREE.Group();
   home.tilt.add(geo);
-  inst = new Installations(home.group, geo, GLOW);
-  inst.attachRings(home.tilt);
+  inst = new Installations(home.group, geo, home.tilt, GLOW);
   dyson = pointsCloud(5000, 2.2, new THREE.Color(1.6, 1.3, 0.9));
   {
     const a = dyson.geometry.attributes.position.array;
