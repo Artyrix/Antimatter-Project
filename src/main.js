@@ -1,5 +1,5 @@
 import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate } from './game.js';
-import { BUILDINGS } from './data.js';
+import { BUILDINGS, GATE_SEGMENTS } from './data.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
 import * as Sfx from './audio.js';
@@ -42,6 +42,14 @@ Scene.setView(state.view, true);
 UI.init({
   onView: (v) => changeView(v),
   onExpand: () => {
+    if (state.phase >= 2) {
+      UI.phasePopup(2, 'Le système entier travaille pour vous. Il est temps de bâtir une porte : six anneaux géants, au-delà de Ferrum, chargés jusqu\'à ce que l\'espace cède. Elle apparaît sur la carte du système.');
+      state.view = 'porte';
+      Scene.setView('porte');
+      UI.setTab();
+      save();
+      return;
+    }
     UI.phasePopup(1, 'Berceau est achevé : sa production continue, mais tout se joue maintenant dans le système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
     state.view = 'system';
     Scene.setView('system');
@@ -56,7 +64,9 @@ let lastUi = 0, lastSave = Date.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies });
+  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
+    gate: Math.min(1, state.owned.gate / GATE_SEGMENTS), gatePower: 1 - Math.exp(-state.owned.cond / 25), gateOn: state.phase >= 2,
+    moisson: state.owned['colosse-moisson'] });
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
   requestAnimationFrame(frame);
 }

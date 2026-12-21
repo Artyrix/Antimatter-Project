@@ -92,7 +92,7 @@ export function costOf(b, q = 1) {
 }
 
 // En phase II, Berceau est achevé : ses méthodes tournent toujours mais ne s'achètent plus.
-export const frozen = (b) => b.phase < state.phase;
+export const frozen = (b) => b.phase === 0 && state.phase >= 1;
 
 export function buy(id, q = 1) {
   if (frozen(B[id])) return false;

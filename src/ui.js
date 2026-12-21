@@ -118,7 +118,7 @@ export function init(callbacks) {
 // Où l'on est : Berceau en phase I, puis le système, une planète, ou Berceau achevé.
 function ctx() {
   if (state.phase < 1) return { kind: 'home' };
-  if (state.view === 'system') return { kind: 'system' };
+  if (state.view === 'system' || state.view === 'porte') return { kind: 'system' };
   if (PL[state.view]) return { kind: 'planet', p: PL[state.view] };
   return { kind: 'origin' };
 }
@@ -135,7 +135,7 @@ function revealed(b) {
 function visibleBuildings(c) {
   const out = [];
   const list = c.kind === 'home' ? BUILDINGS.filter((x) => x.phase === 0)
-    : c.kind === 'system' ? BUILDINGS.filter((x) => x.phase === 1 && !x.planet)
+    : c.kind === 'system' ? BUILDINGS.filter((x) => x.phase >= 1 && x.phase <= state.phase && !x.planet).sort((a, b) => b.phase - a.phase)
       : c.kind === 'planet' && colonized(c.p.id) ? BUILDINGS.filter((x) => x.planet === c.p.id) : [];
   for (const b of list) {
     if (revealed(b)) out.push({ b, known: true });
@@ -179,7 +179,7 @@ function originCard() {
 
 function renderCtx(c) {
   let html = '';
-  if (c.kind === 'system') html = `<div class="ctx-t"><b>II</b>Système solaire</div><div class="ctx-s">Cliquez une planète sur la carte ou ci-dessous pour vous y rendre.</div>`;
+  if (c.kind === 'system') html = `<div class="ctx-t"><b>${state.phase >= 2 ? 'III' : 'II'}</b>Système solaire</div><div class="ctx-s">Cliquez une planète sur la carte ou ci-dessous pour vous y rendre.</div>`;
   else if (c.kind === 'planet') {
     const T0 = PTYPES[c.p.type];
     html = `<button class="back" data-go="system">◂ Système</button><div class="ctx-t" style="color:${T0.color}">${c.p.name}</div>
@@ -231,7 +231,7 @@ function renderList() {
     const b = B[row.dataset.id];
     const c = costOf(b, qty);
     const n = state.owned[b.id];
-    row.querySelector('.cost').textContent = `${qty > 1 ? `Acheter ${qty} : ` : 'Acheter : '}${am(c)}`;
+    row.querySelector('.cost').textContent = `${qty > 1 ? `×${qty} · ` : ''}${am(c)}`;
     row.querySelector('.count').textContent = n || '';
     const sub = `${pips(tierOf(b.id))}<span>${n ? `Produit ${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : 'Aucune unité'}</span>`;
     const s = row.querySelector('.sub');
@@ -242,11 +242,11 @@ function renderList() {
     let html = '', cls = 'tier', up = '';
     if (nt && nt.ready) {
       up = nt.u.id;
-      html = `▲ Palier ${nt.u.badge} · ${pr(nt.u.cost)}`;
+      html = `▲ Palier ${nt.u.badge} — ${nt.u.name} · ${pr(nt.u.cost)}`;
       cls += state.rp < nt.u.cost ? ' poor' : ' ok';
     } else if (nt && n > 0) {
       const need = [1, 5, 25, 50, 100][nt.u.tier - 1];
-      html = `Palier ${nt.u.badge} à ${need}`;
+      html = `Palier ${nt.u.badge} — ${nt.u.name} · à ${need} ${need > 1 ? b.units : b.unit}`;
       cls += ' wait';
     } else cls += ' none';
     if (tb.dataset.sig !== html + cls) { tb.innerHTML = html; tb.className = cls; tb.dataset.up = up; tb.dataset.sig = html + cls; }
@@ -456,10 +456,11 @@ function renderHud() {
   }
   // Phase I : Planète et Lune ; phase II : le système seul, la planète visitée en fil d'Ariane.
   document.querySelectorAll('#views button').forEach((b) => {
-    b.hidden = state.phase >= 1 ? b.dataset.v !== 'system' : b.dataset.v === 'system';
-    b.classList.toggle('on', b.dataset.v === state.view || (state.phase >= 1 && b.dataset.v === 'system'));
+    const v = b.dataset.v;
+    b.hidden = v === 'porte' ? state.phase < 2 : v === 'system' ? state.phase < 1 : false;
+    b.classList.toggle('on', v === state.view || (v === 'system' && (PL[state.view] || false) !== false));
   });
-  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : 'Berceau') : '';
+  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Porte spatiale' : 'Berceau') : '';
   if ($('#crumb').textContent !== crumb) $('#crumb').textContent = crumb;
   $('#crumb').hidden = !crumb;
 }

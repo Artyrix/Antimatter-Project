@@ -381,7 +381,7 @@ void main(){
 }`;
 
 export const SUN_FS = /* glsl */`
-uniform float uTime; uniform float uCat; uniform float uFlash;
+uniform float uTime; uniform float uCat; uniform float uFlash; uniform float uDim;
 uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3;
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
 ${NOISE}
@@ -394,7 +394,7 @@ void main(){
   float mu=max(dot(N,V),0.0);
   c*=0.4+0.6*pow(mu,0.5);
   c=mix(c,uC3*(0.85+g*0.3),uCat*0.55);
-  gl_FragColor=vec4(c*(3.0+uFlash),1.0);
+  gl_FragColor=vec4(c*(3.0+uFlash)*uDim,1.0);
 }`;
 
 export const RING_VS = /* glsl */`

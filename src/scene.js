@@ -14,6 +14,7 @@ import { Installations } from './stations.js';
 import { Aurora } from './aurora.js';
 import { LunarWorks } from './lune.js';
 import { Asteroids } from './asteroid.js';
+import { DysonSwarm, GasHarvest, Gate } from './megastructures.js';
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -42,6 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
+  porte: { dist: 420, min: 140, max: 1600 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -54,7 +56,8 @@ const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 let renderer, scene, camera, controls, composer, el, labelLayer;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
-let dyson, grid, geo, curtains;
+let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker;
+const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
@@ -62,7 +65,8 @@ let lunar, asteroids, astroCb = null, onViewCb = () => {};
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const tmp = new THREE.Vector3();
-const LIGHT = new THREE.Color(1.0, 0.97, 0.92).multiplyScalar(1.25);
+const LIGHT_BASE = new THREE.Color(1.0, 0.97, 0.92).multiplyScalar(1.25);
+const LIGHT = LIGHT_BASE.clone(); // assombrie à mesure que l'essaim couvre l'étoile
 let GLOW, RING;
 
 const color = (hex) => new THREE.Color(hex);
@@ -199,7 +203,7 @@ function buildSky() {
 
 function buildSun() {
   sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 96, 64), shaderMat(SUN_FS, {
-    uTime: { value: 0 }, uCat: { value: 0 }, uFlash: { value: 0 },
+    uTime: { value: 0 }, uCat: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 1 },
     uC1: { value: new THREE.Color(1.0, 0.62, 0.32) }, uC2: { value: new THREE.Color(1.0, 0.93, 0.82) }, uC3: { value: new THREE.Color(0.82, 0.78, 1.0) },
   }));
   scene.add(sun);
@@ -242,12 +246,16 @@ function buildFx() {
   geo.add(aurora); // l'ovale auroral tourne avec la planète, comme les lignes de champ
   curtains = new Aurora(geo, sunPos, home.group.position);
   inst = new Installations(home.group, geo, home.tilt, GLOW);
-  dyson = pointsCloud(5000, 2.2, new THREE.Color(1.6, 1.3, 0.9));
-  {
-    const a = dyson.geometry.attributes.position.array;
-    for (let i = 0; i < 5000; i++) { randomDir(tmp).multiplyScalar(rand(SUN_R * 1.5, SUN_R * 1.9)); a.set([tmp.x, tmp.y, tmp.z], i * 3); }
-  }
-  scene.add(dyson);
+  dyson = new DysonSwarm(scene, SUN_R);
+  gasHarvest = new GasHarvest(bodies.colosse.tilt, bodies.colosse.def.r, sunPos, GLOW);
+  gate = new Gate(scene, GATE_POS, GLOW);
+  gate.group.visible = false;
+  // Repère et étiquette de la porte sur la carte.
+  gateMarker = { group: new THREE.Group(), def: { id: 'porte', name: 'Porte spatiale', orbit: GATE_POS.length() } };
+  gateMarker.group.position.copy(GATE_POS);
+  scene.add(gateMarker.group);
+  makeMarker(gateMarker, false);
+  gateMarker.label.innerHTML = 'Porte spatiale<span>Phase III</span>';
   // Colonies : installations en orbite (points) et lumières de surface, à la couleur du type de planète.
   for (const b of Object.values(bodies)) {
     if (b.def.home) continue;
@@ -380,12 +388,18 @@ function target(x, y) {
       const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
       if (p.z < 1 && Math.hypot(x - sx, y - sy) < 24) return { go: b.def.home ? 'planet' : b.def.id };
     }
+    if (gate.group.visible) {
+      const p = GATE_POS.clone().project(camera);
+      const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
+      if (p.z < 1 && Math.hypot(x - sx, y - sy) < 30) return { go: 'porte' };
+    }
     const hit = pick(x, y);
     return hit ? { hit } : null;
   }
   const hit = pick(x, y);
   if (!hit) return null;
   if (isBody(view)) return hit.object === bodies[view].mesh ? { hit } : null;
+  if (view === 'porte') return null;
   const mine = view === 'moon' ? moon.mesh : home.mesh;
   if (hit.object !== mine) return { go: hit.object === moon.mesh ? 'moon' : 'planet' };
   return { hit };
@@ -395,7 +409,7 @@ function pick(x, y) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const targets = view === 'system' ? [sun, sunHit] : isBody(view) ? [bodies[view].mesh] : [home.mesh, moon.mesh];
+  const targets = view === 'system' || view === 'porte' ? [sun, sunHit] : isBody(view) ? [bodies[view].mesh] : [home.mesh, moon.mesh];
   return raycaster.intersectObjects(targets, false)[0] || null;
 }
 
@@ -411,6 +425,7 @@ function focusPos(v, out = new THREE.Vector3()) {
   if (follow && v === 'planet') return follow.getWorldPosition(out);
   if (v === 'moon') return moon.group.getWorldPosition(out);
   if (isBody(v)) return out.copy(bodies[v].group.position);
+  if (v === 'porte') return out.copy(GATE_POS);
   return v === 'planet' ? out.copy(home.group.position) : out.set(0, 0, 0);
 }
 
@@ -419,6 +434,12 @@ function dirFor(v) {
   const toSun = h.clone().negate();
   const tangent = new THREE.Vector3().crossVectors(UP, toSun).normalize();
   if (v === 'planet') return toSun.multiplyScalar(0.45).addScaledVector(tangent, 0.9).addScaledVector(UP, 0.22).normalize();
+  if (v === 'porte') {
+    // De trois quarts : on voit les anneaux s'aligner, et l'étoile au loin dans l'axe.
+    const ax = GATE_POS.clone().normalize();
+    const sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
+    return ax.multiplyScalar(0.55).addScaledVector(sd, 0.75).addScaledVector(UP, 0.35).normalize();
+  }
   if (isBody(v)) {
     // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.
     const pb = bodies[v].group.position.clone().normalize().negate();
@@ -548,8 +569,19 @@ export function update(dt, vis, extra = {}) {
   lunar.update(dt, o, extra.tiers || {}, pixAt(camera.position.distanceTo(moon.group.getWorldPosition(vB))), camera.position);
   // Sur la carte du système, les installations locales disparaissent : la planète n'est qu'un repère.
   geo.visible = moon.group.visible = local;
-  dyson.geometry.setDrawRange(0, Math.min(5000, o.dyson * 40));
-  dyson.rotation.y += dt * 0.03;
+  dyson.update(dt, time, o.dyson || 0);
+  // L'essaim couvre l'étoile : sa lueur et la lumière qu'elle donne baissent peu à peu.
+  const cov = dyson.coverage;
+  LIGHT.copy(LIGHT_BASE).multiplyScalar(1 - 0.45 * cov);
+  sunLight.intensity = 3.2 * (1 - 0.45 * cov);
+  gasHarvest.update(dt, time, extra.moisson || 0);
+  gate.group.visible = !!extra.gateOn;
+  if (extra.gateOn) gate.update(dt, time, extra.gate || 0, extra.gatePower || 0);
+  gateMarker.marker.material.opacity = extra.gateOn && view !== 'porte' ? 0.85 * viewBlend : 0;
+  tmp.copy(GATE_POS).project(camera);
+  const gshow = extra.gateOn && view !== 'porte' && viewBlend > 0.05 && tmp.z < 1;
+  gateMarker.label.style.opacity = gshow ? viewBlend : 0;
+  if (gshow) gateMarker.label.style.transform = `translate(${((tmp.x + 1) / 2) * el.clientWidth + 14}px, ${((1 - tmp.y) / 2) * el.clientHeight - 10}px)`;
   const pc = extra.planets || {};
   for (const b of Object.values(bodies)) {
     if (!b.colony) continue;
@@ -563,6 +595,8 @@ export function update(dt, vis, extra = {}) {
   sun.material.uniforms.uTime.value = time;
   sun.material.uniforms.uCat.value = o.catalyseur > 0 ? 0.1 + 0.9 * cat : 0;
   sunGlow.material.color.setRGB(1.0 - cat * 0.2, 0.85 - cat * 0.05, 0.65 + cat * 0.35);
+  sunGlow.material.opacity = 0.55 * (1 - 0.8 * cov);
+  sun.material.uniforms.uDim.value = 1 - 0.75 * cov;
 
   // Repères et étiquettes.
   const W = el.clientWidth, H = el.clientHeight;

@@ -492,3 +492,88 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #tr-pages button.on { color: var(--accent); border-color: var(--accent); background: rgba(111,232,255,.08); }
 #res .rv { white-space: nowrap; }
 #res #am { font-size: 22px; }
+
+/* =================== v0.9 : interface refaite =================== */
+/* Barre du haut : marque à gauche, ressources au centre, réglages à droite. */
+#topbar { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; gap: 18px; }
+#res { position: absolute; left: 50%; top: 0; height: 64px; transform: translateX(-50%); display: flex; align-items: center; gap: 26px;
+  margin: 0; padding: 0; border: 0; }
+#res .res.am { display: flex; flex-direction: column; align-items: center; min-width: 260px; }
+#res .am .rv { display: flex; align-items: baseline; gap: 8px; }
+#res #am { font-size: 32px; font-weight: 600; letter-spacing: .01em; line-height: 1; }
+#res .am .ru { font-size: 14px; }
+#res .am .rr { font-size: 12.5px; color: var(--dim); margin-top: 3px; }
+#res .am > div { min-width: 0; }
+/* Points de recherche : un encart à part, en vert d'eau, avec son losange. */
+#res .res.rp { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 10px; clip-path: var(--cut-s);
+  background: linear-gradient(90deg, rgba(127,255,212,.14), rgba(127,255,212,.03)); box-shadow: inset 2px 0 0 #7fffd4; }
+#res .res.rp[hidden] { display: none; }
+#res .rp .ri { font-size: 20px; color: #7fffd4; width: auto; text-shadow: 0 0 10px rgba(127,255,212,.6); }
+#res #rp-v { font-size: 19px; font-weight: 600; color: #b9ffe9; }
+#res .rp .rr { font-size: 11.5px; color: #4fa58c; margin-top: 1px; }
+
+/* Menu vertical de gauche. */
+#rail { position: absolute; left: 0; top: 64px; bottom: 0; width: 78px; z-index: 6; display: flex; flex-direction: column; align-items: stretch;
+  gap: 4px; padding: 14px 8px; background: linear-gradient(90deg, rgba(5,6,14,.85), rgba(5,6,14,0)); }
+#rail #views { display: flex; flex-direction: column; gap: 4px; height: auto; }
+#rail button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 2px 7px; background: none; border: 0;
+  border-left: 2px solid transparent; color: var(--dim); font: inherit; cursor: pointer; position: relative; }
+#rail button i { font-style: normal; font-size: 20px; line-height: 1; }
+#rail button span { font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+#rail button:hover { color: var(--text); background: rgba(255,255,255,.03); }
+#rail button.on { color: var(--accent); border-left-color: var(--accent); background: linear-gradient(90deg, rgba(111,232,255,.12), transparent); }
+#rail button[hidden] { display: none; }
+#rail .rail-sep { height: 1px; background: var(--line); margin: 8px 6px; }
+#rail .tree-btn { color: #7fffd4; clip-path: none; box-shadow: none; }
+#rail .tree-btn .ic { font-size: 22px; color: #7fffd4; }
+#rail .tree-btn em { position: absolute; top: 4px; right: 8px; font-size: 10.5px; padding: 0 5px; }
+#rail .tree-btn.on { background: linear-gradient(90deg, rgba(127,255,212,.16), transparent); border-left-color: #7fffd4; }
+#rail #crumb { display: none; }
+#buffs { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 6px; }
+#scene #goal { left: 96px; }
+#tree { left: 78px; top: 64px; }
+#toasts { top: 78px; }
+
+/* Colonne de droite : en-tête et cartes de production refaites. */
+#shop .s-title { margin-top: 4px; }
+.bld { display: grid; grid-template-columns: 46px 1fr auto; grid-template-rows: auto auto; column-gap: 12px; row-gap: 0;
+  align-items: center; padding: 10px 12px 10px 10px; clip-path: var(--cut-s); cursor: default;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 10%, #0a0b16), #0a0b16 70%); border-left: 2px solid var(--c); }
+.bld:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 16%, #0c0d1a), #0c0d1a 70%); }
+.bld .hex { grid-row: 1 / span 2; position: relative; }
+.bld .info { padding-right: 0; grid-column: 2; }
+.bld .name { font-size: 14px; }
+.bld .sub { font-size: 12.5px; margin-top: 2px; }
+.bld .count { position: absolute; left: 10px; top: 49px; width: 46px; text-align: center; font-size: 13px; font-weight: 700;
+  color: color-mix(in srgb, var(--c) 70%, white); min-width: 0; }
+/* Bouton d'achat : le prix dedans, bien lisible. */
+.bld .cost { grid-column: 3; grid-row: 1; justify-self: end; font-size: 13px; font-weight: 700; color: #041018; cursor: pointer;
+  background: var(--c); padding: 6px 12px; clip-path: var(--cut-s); white-space: nowrap; letter-spacing: .02em; }
+.bld .cost:hover { filter: brightness(1.15); }
+.bld.poor .cost { background: rgba(255,255,255,.06); color: var(--red); cursor: default; filter: none; }
+.bld.poor .hex, .bld.poor .name { opacity: 1; }
+.bld .tier { position: static; grid-column: 2 / span 2; grid-row: 2; justify-self: stretch; margin-top: 8px; text-align: left;
+  padding: 4px 8px; font-size: 11.5px; border: 1px dashed rgba(127,255,212,.25); background: none; }
+.bld .tier.ok { background: rgba(127,255,212,.12); color: #b9ffe9; border-style: solid; border-color: rgba(127,255,212,.45); }
+.bld .tier.ok:hover { background: rgba(127,255,212,.22); }
+.bld .tier.wait { border-color: rgba(255,255,255,.06); }
+.bld .tier.none { display: none; }
+.bld.unknown { border-left-color: #2a2840; }
+.bld.unknown .cost { background: none; color: #7fffd4; padding: 0; font-weight: 500; cursor: pointer; }
+.bld { cursor: pointer; } .bld.unknown { cursor: pointer; } .bld .tier { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Grille des cartes : icône | nom + production | nombre + prix ; palier sur toute la largeur. */
+.bld { grid-template-rows: auto auto auto; }
+.bld .info { display: contents; }
+.bld .hex { grid-column: 1; grid-row: 1 / span 2; }
+.bld .name { grid-column: 2; grid-row: 1; }
+.bld .sub { grid-column: 2; grid-row: 2; }
+.bld .count { position: static; grid-column: 3; grid-row: 1; justify-self: end; width: auto; font-size: 20px; line-height: 1; }
+.bld .cost { grid-column: 3; grid-row: 2; margin-top: 4px; }
+.bld .tier { grid-column: 1 / span 3; grid-row: 3; }
+.bld.unknown .sub { grid-row: 2; }
+.bld.unknown .cost { grid-column: 2 / span 2; grid-row: 3; justify-self: start; margin-top: 2px; }
+#res .res.am { margin-top: 4px; }
+#res .res.am { height: 64px; justify-content: center; margin-top: 0; }
+#res .am .rv { line-height: 1; }
+#res .am .rr { margin-top: 5px; line-height: 1; }
+.bld .name { white-space: normal; overflow: visible; line-height: 1.15; }

@@ -1,14 +1,17 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.8.0';
+export const VERSION = '0.9.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
   { id: 'planete', num: 'I', name: 'Planète', goal: 4000, next: 'le système solaire', cta: 'Étendre au système solaire' },
-  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'la galaxie', cta: 'Étendre à la galaxie' },
+  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'la porte spatiale', cta: 'Lancer la construction de la porte' },
+  { id: 'porte', num: 'III', name: 'Porte spatiale', goal: 1e10, next: 'la galaxie', cta: 'Ouvrir la porte' },
 ];
 // Dernière phase jouable dans cette version.
-export const MAX_PHASE = 1;
+export const MAX_PHASE = 2;
+// Porte spatiale : nombre de segments pour la terminer (6 anneaux).
+export const GATE_SEGMENTS = 60;
 
 // Peu de méthodes, chacune améliorée en 5 paliers qui la transforment.
 // tiers[i] = [nom, effet visible ou détail]
@@ -113,6 +116,26 @@ export const BUILDINGS = [
       ['Fusion dirigée', 'La réaction est guidée vers les paires.'],
       ['Catalyse résonante', 'L\'étoile entière entre en résonance.'],
       ['Étoile domestiquée', 'L\'étoile travaille pour vous.'],
+    ] },
+  { id: 'gate', phase: 2, icon: '◯', color: '#9fd8ff', cost: 5e9, prod: 2e6,
+    name: 'Segments de la porte', unit: 'segment', units: 'segments',
+    desc: "La porte se bâtit anneau par anneau, au-delà de Ferrum : six anneaux coaxiaux, comme un accélérateur géant. Chaque segment posé produit déjà en accélérant le vent solaire.",
+    tiers: [
+      ['Chantiers orbitaux', 'Les segments sont assemblés sur place.'],
+      ['Aimants de la porte', 'Des champs que rien ne peut traverser.'],
+      ['Synchronisation des anneaux', 'Les anneaux tournent en phase.'],
+      ['Géométrie exotique', 'L\'espace se courbe entre les anneaux.'],
+      ['Seuil', 'La porte touche l\'autre côté.'],
+    ] },
+  { id: 'cond', phase: 2, icon: 'ϟ', color: '#c6a8ff', cost: 8e10, prod: 2.5e7,
+    name: 'Condensateurs de la porte', unit: 'condensateur', units: 'condensateurs',
+    desc: "D'immenses réserves d'énergie chargent les anneaux. Plus il y en a, plus les arcs électriques sautent d'un anneau à l'autre.",
+    tiers: [
+      ['Supercondensateurs', 'La charge monte plus vite.'],
+      ['Stockage en antimatière', 'L\'énergie se garde sous forme de paires.'],
+      ['Décharge contrôlée', 'Les arcs suivent les anneaux.'],
+      ['Résonance', 'La porte vibre à sa propre fréquence.'],
+      ['Charge infinie', 'La porte ne s\'éteint plus.'],
     ] },
   { id: 'observ', phase: 1, res: 'rp', icon: '⌕', color: '#7fffd4', cost: 2e6, prod: 12,
     name: 'Observatoires interplanétaires', unit: 'observatoire', units: 'observatoires',
