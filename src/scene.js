@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 22, min: 5, max: 1800 },
+  porte: { dist: 30, min: 5, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -324,8 +324,8 @@ export function init(container, { onClick, asteroid, onView }) {
         if (uK > 0. && uRs > 0. && r > uRs * .98) {
           // Lentille ponctuelle : un point vu à l'angle r vient de la direction b = r - θE²/r.
           // b < 0 : la source est de l'autre côté (image secondaire, retournée, près du bord).
-          float tE = uRs * 1.3;
-          float fall = 1. - smoothstep(uRs * 6., uRs * 12., r);
+          float tE = uRs * 1.75;
+          float fall = 1. - smoothstep(uRs * 9., uRs * 20., r);
           float b = r - tE * tE / r;
           b = mix(r, b, uK * fall);
           float sw = uK * .25 * pow(uRs / r, 2.);     // un peu d'entraînement : l'espace tourne avec la gorge

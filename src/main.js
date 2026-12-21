@@ -46,8 +46,9 @@ UI.init({
   onView: (v) => changeView(v),
   debugGate: (k) => {
     const g = [0.15, 0.55, 1, 1][k];
-    dbgWorm = { on: true, grow: g, power: k === 0 ? 0.2 : 0.8, stab: [3, 6, 8, 8][k], open: k === 3, instant: k === 3 };
+    dbgWorm = { on: true, grow: g, power: k === 0 ? 0.2 : 0.8, stab: [3, 6, 12, 12][k], open: k === 3, instant: k === 3 };
     if (k === 2) setTimeout(() => { dbgWorm = { ...dbgWorm, open: true, instant: false }; }, 2500); // laisse voir le germe, puis l'implosion
+    if (k === 4) { dbgWorm = { ...(dbgWorm && !dbgWorm.open ? dbgWorm : { on: true, grow: 1, power: 0.8, stab: 12 }), open: true, instant: false }; changeView('porte'); return; }
     changeView('porte');
   },
   onExpand: () => {

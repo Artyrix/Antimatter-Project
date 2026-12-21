@@ -377,9 +377,9 @@ export class Wormhole {
       uniforms: { uCube: { value: null }, uC: { value: this.pos }, uR: { value: 1 }, uOpen: { value: 0 }, uTime: { value: 0 } } }));
     this.throat.visible = false; this.group.add(this.throat);
     this.stage = 'germ'; this.t = 0; this.open = 0; this.size = 0; this.germR = 0;
-    // Tout ce qui est au niveau du trou (anneau, station, graine, fumée) se dessine par-dessus la lentille :
-    // seule la lumière venue de derrière est courbée.
-    for (const o of [this.ring, this.swirl, this.germ, this.shock, this.flash, this.throat]) o.traverse((c) => c.layers.set(2));
+    // Seuls le cœur (graine, gorge) et l'éclair de l'implosion se dessinent par-dessus la lentille :
+    // tout le reste, station et anneau compris, est courbé par elle.
+    for (const o of [this.germ, this.shock, this.flash, this.throat]) o.traverse((c) => c.layers.set(2));
     fill.layers.enable(2);
   }
 
@@ -500,6 +500,6 @@ export class Wormhole {
   lens() {
     if (!this.group.visible) return { pos: this.pos, R: 0, k: 0 };
     if (this.radius > 0.01) return { pos: this.pos, R: this.radius, k: Math.min(1, this.open * 1.2) };
-    return { pos: this.pos, R: this.germR, k: 0.6 };
+    return { pos: this.pos, R: this.germR, k: 1 };
   }
 }
