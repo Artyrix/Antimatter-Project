@@ -56,7 +56,7 @@ const VIEWS = {
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
   sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
-  galaxie: { dist: GAL_R * 2.2, min: GAL_R * 0.35, max: GAL_R * 3.6 },
+  galaxie: { dist: GAL_R * 2.6, min: GAL_R * 0.3, max: GAL_R * 4.5 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -703,8 +703,10 @@ export function update(dt, vis, extra = {}) {
   sunGlow.material.opacity = 0.55 * (1 - 0.8 * cov);
   // De près, l'étoile est rendue moins éblouissante pour qu'on en voie la surface.
   const nearSun = view === 'sun' && !trans ? 1 : 0;
-  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (nearSun ? 1 : 1);
-  sun.material.uniforms.uNear.value = nearSun * 0.6;
+  // Filtre solaire : plus on s'approche, plus l'éclat est filtré, pour lire la surface.
+  const sunF = nearSun * THREE.MathUtils.smoothstep(SUN_R * 6 - camera.position.length(), 0, SUN_R * 4.4);
+  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (1 - 0.7 * sunF);
+  sun.material.uniforms.uNear.value = nearSun * (0.6 + 0.4 * sunF);
 
   // Deux échelles. Carte du système : le Soleil et l'essaim à leur place.
   // Sur un astre (ou au trou de ver) : échelle quasi réelle — le Soleil est un petit disque à l'infini,
@@ -747,7 +749,7 @@ export function update(dt, vis, extra = {}) {
     if (show) b.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
   }
   moon.group.getWorldPosition(tmp).project(camera);
-  const mshow = localBlend > 0.05 && tmp.z < 1 && view !== 'porte';
+  const mshow = localBlend > 0.05 && tmp.z < 1 && (view === 'planet' || view === 'moon');
   moon.label.style.opacity = mshow ? localBlend : 0;
   if (mshow) moon.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
 
@@ -762,7 +764,7 @@ export function update(dt, vis, extra = {}) {
   lu.uAsp.value = camera.aspect;
   // Implosion : éblouissement, halo renforcé, secousse.
   flashEl.style.opacity = gate.screenFlash.toFixed(3);
-  bloomPass.strength = (view === 'sun' && !trans ? 0.8 : 0.55) + 2.5 * gate.screenFlash;
+  bloomPass.strength = (view === 'sun' && !trans ? 0.8 - 0.45 * sunF : 0.55) + 2.5 * gate.screenFlash;
   const sh = gate.shake * 0.35;
   const shakeV = new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
   camera.position.add(shakeV);

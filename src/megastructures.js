@@ -51,7 +51,7 @@ function icosphere(detail) {
   return { V, I };
 }
 
-const BAND = 0.42; // demi-hauteur de la bande (sinus de la latitude) : ±25°
+const BAND = 0.16; // demi-hauteur de la bande (sinus de la latitude) : ±9°, un bandeau fin
 function goldberg(detail) {
   const { V, I } = icosphere(detail);
   const nV = V.length, nF = I.length / 3;
@@ -91,12 +91,12 @@ function goldberg(detail) {
 
 export class DysonSwarm {
   constructor(parent, sunR) {
-    const { geo, cells } = goldberg(12);
+    const { geo, cells } = goldberg(40); // petites cellules : des milliers de satellites
     this.total = cells;
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       vertexShader: CELL_VS, fragmentShader: CELL_FS, side: THREE.DoubleSide, uniforms: { uShown: { value: 0 } },
     }));
-    this.mesh.scale.setScalar(sunR * 1.75);
+    this.mesh.scale.setScalar(sunR * 3.2); // bien plus loin de l'étoile
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.shown = 0;
