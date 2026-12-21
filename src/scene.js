@@ -218,10 +218,10 @@ function buildSun() {
   scene.add(sunHit);
   // Le Soleil « à l'infini » des vues locales : même matière, rayon apparent ≈ 0,45°.
   farSun = new THREE.Group();
-  const fr = FAR_SUN * Math.tan(THREE.MathUtils.degToRad(0.45));
+  const fr = FAR_SUN * Math.tan(THREE.MathUtils.degToRad(0.27)); // vrai rayon apparent du Soleil vu de la Terre
   farSun.add(new THREE.Mesh(new THREE.SphereGeometry(fr, 48, 32), sun.material));
   farGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.0, 0.85, 0.65), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  farGlow.scale.setScalar(fr * 9); farSun.add(farGlow);
+  farGlow.scale.setScalar(fr * 6); farSun.add(farGlow);
   farSun.visible = false; scene.add(farSun);
   sunLight = new THREE.DirectionalLight(0xfff4e8, 3.2);
   sunLight.layers.enable(2);
@@ -588,6 +588,9 @@ export function update(dt, vis, extra = {}) {
 
   // Fondu des éléments de carte selon la distance.
   viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(110)) / (Math.log(700) - Math.log(110)), 0, 1);
+  // Deux cartes en une : sur un astre, on reste à l'échelle locale quel que soit le recul ;
+  // la carte du système n'existe que dans la vue Système (et pendant le trajet qui y mène ou en part).
+  if (view !== 'system' && !(trans && trans.from === 'system')) viewBlend = 0;
   // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
   moonOrbit.material.opacity = 0.55 * localBlend;
@@ -668,7 +671,7 @@ export function update(dt, vis, extra = {}) {
   if (isLocal) {
     const dir = sunPos.clone().sub(focusPos(view, vB)).normalize();
     farSun.position.copy(camera.position).addScaledVector(dir, FAR_SUN);
-    farGlow.material.opacity = 0.7 * (1 - 0.8 * cov);
+    farGlow.material.opacity = 0.45 * (1 - 0.8 * cov);
     farGlow.material.color.copy(sunGlow.material.color);
   }
   // Le trou de ver : seulement sur sa vue ou sur la carte.
