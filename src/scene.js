@@ -17,6 +17,7 @@ import { Galaxy, GAL_POS, GAL_R } from './galaxy.js';
 import { Asteroids } from './asteroid.js';
 import { SkyEvents } from './events3d.js';
 import { DysonSwarm, GasHarvest, Wormhole } from './megastructures.js';
+import { ProbeFlights } from './probes3d.js';
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -71,7 +72,7 @@ let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overl
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora, farSun, farGlow, corona;
 const FAR_SUN = 12000;
-let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon, galaxy;
+let probes, dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon, galaxy;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
 let orbitTime = 0;
@@ -291,6 +292,7 @@ function buildFx() {
   curtains = new Aurora(geo, sunPos, home.group.position);
   inst = new Installations(home.group, geo, home.tilt, GLOW);
   dyson = new DysonSwarm(scene, SUN_R);
+  probes = new ProbeFlights(scene, SUN_R);
   gasHarvest = new GasHarvest(bodies.colosse.tilt, bodies.colosse.def.r, sunPos, GLOW);
   gate = new Wormhole(scene, GATE_POS, GLOW);
   gate.group.visible = false;
@@ -777,6 +779,8 @@ export function update(dt, vis, extra = {}) {
   // Sur un astre (ou au trou de ver) : échelle quasi réelle — le Soleil est un petit disque à l'infini,
   // dans sa vraie direction, qui ne bouge pas quand on tourne ; l'essaim et les autres astres sont trop loin pour se voir.
   const isLocal = viewBlend < 0.06 && view !== 'sun' && !(trans && trans.from === 'sun');
+  probes.update(extra.flights || [], home.group.position, sunPos, (id, out) => out.copy(bodies[id].group.position),
+    (p) => pixAt(camera.position.distanceTo(p)), !isLocal);
   const atSun = view === 'sun' || (trans && trans.from === 'sun');
   // Phénomènes du ciel (comète, éruption, lueurs).
   {

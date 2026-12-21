@@ -1,5 +1,6 @@
 // État de la partie, économie et sauvegarde.
 import { artFx, tickForge, MAT_IDS, A as ARTS_BY_ID } from './forge.js';
+import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, flushTraps, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX, trapCap } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -19,6 +20,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     mats: {}, arts: {}, sock: [], tried: [], forge: null, captured: 0, forged: 0,
+    ...freshSystems(),
     last: Date.now(), started: Date.now(),
   };
 }
@@ -64,6 +66,8 @@ function compute() {
   }
   // Hauts faits : +1 % de production chacun.
   global *= 1 + 0.01 * (state.ach ? state.ach.length : 0);
+  // Commandes des méthodes (recette, zone visée, surrégime, axe des laboratoires).
+  for (const id of ['laser', 'accel', 'collune', 'catapulte', 'labo']) bm[id] *= sysMult(state, id);
   // Artefacts posés sur les socles de la forge.
   global *= 1 + artFx(state, 'global');
   clickMult *= 1 + artFx(state, 'click');
@@ -133,7 +137,7 @@ export function maxAfford(b, budget = state.am) {
   return Math.max(1, Math.floor(Math.log(1 + (budget * (r - 1)) / c0) / Math.log(r)));
 }
 export function buy(id, q = 1) {
-  if (!available(B[id]) || q < 1) return false;
+  if (!available(B[id]) || q < 1 || id === 'dyson') return false; // l'essaim se bâtit par sondes
   const c = costOf(B[id], q);
   if (state.am < c) return false;
   state.am -= c; state.owned[id] += q; invalidate();
@@ -176,6 +180,7 @@ export function researchSpeed() {
   // Les laboratoires et les observatoires accélèrent aussi la recherche (rendements décroissants).
   s *= 1 + 0.05 * Math.log2(1 + state.owned.labo + 3 * state.owned.observ);
   s *= 1 + artFx(state, 'rspeed');
+  s *= labSpeed(state);
   return s;
 }
 // File de recherches (après « Protocoles d'expérience ») : jusqu'à trois en attente.
@@ -234,7 +239,7 @@ export const colonized = (pid) => state.colonies.includes(pid);
 export const canColonizeType = (type) => hasTech(`x-${type}`);
 export function colonize(pid) {
   const p = PL[pid];
-  if (!p || colonized(pid) || state.phase < 1 || !canColonizeType(p.type) || state.am < p.col) return false;
+  if (!p || colonized(pid) || state.phase < 1 || !canColonizeType(p.type) || !state.explored.includes(pid) || state.am < p.col) return false;
   state.am -= p.col; state.colonies.push(pid); invalidate();
   return true;
 }
@@ -277,7 +282,7 @@ function runAuto(dt) {
   if (autoAcc < 0.5) return;
   autoAcc = 0;
   for (const b of BUILDINGS) {
-    if (!state.auto[b.id] || !canAuto(b) || !available(b)) continue;
+    if (!state.auto[b.id] || !canAuto(b) || !available(b) || b.id === 'dyson') continue;
     let guard = 20;
     while (guard-- > 0 && costOf(b, 1) <= state.am * AUTO_SHARE) { state.am -= costOf(b, 1); state.owned[b.id]++; invalidate(); }
     if (hasEffect('autotier')) {
@@ -287,11 +292,22 @@ function runAuto(dt) {
   }
 }
 
+// Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
+export const trapRate = () => (C().each.magneto || 0) * state.owned.magneto * buffMult('prod');
+export const trapFull = () => state.trap >= trapCap(state, trapRate()) * 0.999 && trapRate() > 0;
+export const AUTO = () => ({ focus: hasEffect('autofocus'), recipe: hasEffect('autorecipe'), trap: hasEffect('autotrap'), aim: hasEffect('autoaim'),
+  regul: hasEffect('autoregul'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch') });
+export const events = []; // sondes arrivées, etc. (lues par l'interface)
 export function tick(dt) {
   state.playTime = (state.playTime || 0) + dt;
   runAuto(dt);
+  const auto = AUTO(), tr = trapRate();
+  const r0 = tickSystems(state, dt, { hasTech, auto, trapRate: tr, onBuilt: (k) => events.push({ type: 'built', k }) });
+  if (r0.changed) invalidate();
+  for (const f of r0.arrived) arrive(f);
+  runYardAuto(auto);
   state.total += rate() * dt;
-  state.am += netRate() * dt;
+  state.am += (netRate() - (auto.trap ? 0 : tr)) * dt;
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
@@ -300,6 +316,63 @@ export function tick(dt) {
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
 }
+// ---------- Chantier stellaire et sondes ----------
+export const yardOpen = () => hasTech('l-nav');
+export const yardLv = (loc) => state.yard.lv[loc] || 0;
+// Lieux où un chantier peut être bâti : Berceau, puis chaque colonie.
+export const yardSites = () => (yardOpen() ? ['planet', ...state.colonies] : []);
+export function upgradeYard(loc) {
+  const lv = yardLv(loc);
+  if (!yardSites().includes(loc) || lv >= YARD_MAX) return false;
+  const c = yardCost(lv) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
+  if (state.am < c) return false;
+  state.am -= c; state.yard.lv[loc] = lv + 1;
+  return true;
+}
+export const yardUpCost = (loc) => yardCost(yardLv(loc)) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
+// Une sonde de Dyson coûte ce que coûterait le prochain satellite, en comptant celles déjà en route.
+const dysonPending = () => state.yard.hangar.dyson + state.yard.queue.filter((q) => q.k === 'dyson').length + state.yard.flights.filter((f) => f.k === 'dyson').length;
+export const probeCostOf = (k) => probeCost(state, k, costOf(B.dyson, 1 + dysonPending()) - costOf(B.dyson, dysonPending()));
+export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES[k].tech));
+export function buildProbe(k) {
+  if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || !Object.values(state.yard.lv).some((x) => x > 0)) return false;
+  const c = probeCostOf(k);
+  if (!canPay(state, c)) return false;
+  pay(state, c);
+  state.yard.queue.push({ k, left: PROBES[k].build, dur: PROBES[k].build });
+  return true;
+}
+// Cibles d'exploration : les mondes du système pas encore explorés (ni déjà visés).
+export const exploreTargets = () => PLANETS.filter((p) => !state.explored.includes(p.id) && !state.yard.flights.some((f) => f.to === p.id));
+export function launchProbe(k, to) {
+  if (!(state.yard.hangar[k] > 0)) return false;
+  if (k === 'explo') { if (!exploreTargets().some((p) => p.id === to)) return false; }
+  else to = 'sun';
+  state.yard.hangar[k]--;
+  const t = k === 'dyson' ? 30 : flightTime(PL[to].au);
+  state.yard.flights.push({ k, to, left: t, dur: t });
+  return true;
+}
+function arrive(f) {
+  if (f.k === 'explo') { if (!state.explored.includes(f.to)) state.explored.push(f.to); }
+  else if (f.k === 'dyson') { state.owned.dyson++; invalidate(); }
+  events.push({ type: 'arrived', k: f.k, to: f.to });
+}
+let yardAcc = 0;
+function runYardAuto(auto) {
+  yardAcc += 1; if (yardAcc < 10) return; yardAcc = 0;
+  const y = state.yard;
+  if (auto.build && y.autoBuild && y.queue.length < 2) {
+    const c = probeCostOf(y.autoBuild);
+    if (c.am <= state.am * AUTO_SHARE && canPay(state, { am: 0, parts: c.parts })) buildProbe(y.autoBuild);
+  }
+  if (auto.launch) {
+    while (y.hangar.dyson > 0) launchProbe('dyson', 'sun');
+    while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id);
+  }
+}
+export function flush() { const g = flushTraps(state); state.am += g; if (g > 0) state.flushes = (state.flushes || 0) + 1; return g; }
+
 // Taille du germe (0 à 1) : il grossit avec le stock d'antimatière, jusqu'à sa masse critique.
 export const wormGrow = () => !hasTech('w-germe') || state.phase < 2 ? 0 : state.wormOpen ? 1 : Math.min(1, state.am / critMass(2));
 
@@ -371,6 +444,7 @@ export function load() {
   if (!Array.isArray(state.sock)) state.sock = [];
   state.sock = state.sock.filter((id) => state.arts[id]);
   if (!Array.isArray(state.tried)) state.tried = [];
+  sanitizeSystems(state);
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
   const addReq = (id) => T[id].req.forEach((r) => { if (!state.techs.includes(r)) { state.techs.push(r); addReq(r); } });
@@ -384,7 +458,10 @@ export function load() {
   }
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
-  const gain = rateBase() * secs * (1 + artFx(state, 'offline'));
+  // Hors ligne : les pièges se remplissent jusqu'à leur capacité (sauf transfert continu).
+  const trOff = hasEffect('autotrap') ? 0 : trapRate();
+  if (trOff > 0) state.trap = Math.min(trapCap(state, trOff), state.trap + trOff * secs);
+  const gain = (rateBase() - trOff) * secs * (1 + artFx(state, 'offline'));
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   if (state.res && !T[state.res.id]) state.res = null;

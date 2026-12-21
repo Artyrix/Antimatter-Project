@@ -5,7 +5,10 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
+  trapRate, trapFull, flush, AUTO, events as gameEvents, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
+import { startAtoms } from './atoms.js';
+import { PARTS, PART_IDS, RECIPES, ZONES, PROBES, recipeOf, partRates, partUse, trapCap, yardSpeed, YARD_MAX, YARD_QMAX, flightTime, setOver } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
@@ -50,6 +53,11 @@ export function init(callbacks) {
   $('#scene-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(null); });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'feats' ? null : 'feats'); });
   $('#forge-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'forge' ? null : 'forge'); });
+  $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
+  $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
+  $('#inst').addEventListener('click', onInstClick);
+  startAtoms();
+  $('#yard').addEventListener('click', onYardClick);
   $('#forge').addEventListener('click', onForgeClick);
   $('#skyhit').addEventListener('click', clickEvent);
   $('#ob-list').addEventListener('click', (e) => { const b = e.target.closest('[data-ob]'); if (b) goObjective(objShown[+b.dataset.ob]); });
@@ -204,15 +212,16 @@ function prodHtml(loc, rows) {
       else if (nt.ready) tierBox = `<div class="tier"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
       else { const need = TIERS_N[tier]; tierBox = `<div class="tier off"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit}.</div></div></div>`; }
       const auto = canAuto(b) ? `<label class="auto"><input type="checkbox" data-auto="${b.id}" ${state.auto[b.id] ? 'checked' : ''}><span></span>Achat automatique <em>${hasEffect('autotier') ? 'méthode et paliers · ' : ''}au plus 10 % du stock</em></label>` : '';
-      more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${tierBox}${auto}</div>`;
+      const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst">⚙ Commandes : ${cmdSummary(b.id)} ›</button>` : '';
+      more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${cmd}${tierBox}${b.id === 'dyson' ? '' : auto}</div>`;
     }
     return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
       <div class="ico">${b.icon}<em></em></div>
       <div class="mid"><div class="nm">${b.name}${state.auto[b.id] && canAuto(b) ? ' <i class="ab" title="Achat automatique">⚙</i>' : ''}</div><div class="sb">${pips(tier)}<span class="pr"></span></div></div>
-      <button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>${more}</div>`;
+      ${b.id === 'dyson' ? '<button class="buy yardbtn" data-page="yard"><span>Par sondes</span><b>Au chantier</b></button>' : `<button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>`}${more}</div>`;
   }).join('');
   if (loc === 'system') {
-    html += `<div class="sec">Planètes</div>${PLANETS.map((p) => `<div class="plc" data-go="${p.id}" style="--c:${PTYPES[p.type].color}"><i></i><div><b>${p.name}</b><span>${PTYPES[p.type].name}</span></div><div class="pls" data-pl="${p.id}"></div></div>`).join('')}`;
+    html += `<div class="sec">Planètes</div>${PLANETS.map((p) => `<div class="plc" data-go="${p.id}" style="--c:${state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695'}"><i></i><div><b>${p.name}</b><span>${state.explored.includes(p.id) ? PTYPES[p.type].name : 'Monde inexploré'}</span></div><div class="pls" data-pl="${p.id}"></div></div>`).join('')}`;
   }
   if (!rows.length && !(L.colony && !colonized(loc)) && loc !== 'system') html += '<div class="empty">Rien à construire ici pour l\'instant.</div>';
   return html;
@@ -220,6 +229,11 @@ function prodHtml(loc, rows) {
 function colonyCard(p) {
   const T0 = PTYPES[p.type], tech = T[`x-${p.type}`];
   const can = canColonizeType(p.type);
+  if (!state.explored.includes(p.id)) {
+    const fl = state.yard.flights.find((f) => f.to === p.id);
+    return `<div class="colo unexp"><div class="colo-k">Monde inexploré</div><p>On ne sait presque rien de ${p.name}. Une sonde d'exploration, fabriquée au chantier stellaire, en révélera le type et les ressources ; on ne colonise qu'un monde exploré.</p>
+      ${fl ? `<button class="colo-b off">Sonde en route · arrivée dans ${dur(fl.left)}</button>` : `<button class="colo-b" data-page="yard">Envoyer une sonde (chantier stellaire)</button>`}</div>`;
+  }
   return `<div class="colo" style="--c:${T0.color}"><div class="colo-k">${T0.name}</div><p>${T0.desc}</p>
     <div class="colo-m">${T0.kinds.map((k) => `<span>${k.icon} ${k.name}</span>`).join('')}</div>
     ${can ? `<button class="colo-b" data-col="${p.id}">Coloniser ${p.name} · <span class="colo-c"></span></button>`
@@ -227,6 +241,7 @@ function colonyCard(p) {
 }
 function planetStatus(p) {
   if (colonized(p.id)) return `<b>${fmt(planetRate(p.id))} AM/s</b>`;
+  if (!state.explored.includes(p.id)) return state.yard.flights.some((f) => f.to === p.id) ? '<em>Sonde en route</em>' : '<em>Inexploré</em>';
   if (!canColonizeType(p.type)) return '<em>À rechercher</em>';
   return `<span class="${state.am < p.col ? 'red' : 'ok'}">Coloniser · ${am(p.col)}</span>`;
 }
@@ -280,10 +295,13 @@ function renderList() {
     const pe = it.querySelector('.pr'); if (pe.innerHTML !== p) pe.innerHTML = p;
     const q = qtyOf(b), c = costOf(b, q), ok = state.am >= c;
     const bt = it.querySelector('.buy');
-    bt.classList.toggle('ok', ok); bt.classList.toggle('no', !ok);
-    bt.querySelector('span').textContent = q > 1 ? `Construire ×${q}` : 'Construire';
-    bt.querySelector('b').textContent = am(c).replace(' AM', '');
-    bt.querySelector('i').style.width = ok ? '0' : `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
+    if (b.id === 'magneto') it.classList.toggle('alert', trapFull());
+    if (!bt.classList.contains('yardbtn')) {
+      bt.classList.toggle('ok', ok); bt.classList.toggle('no', !ok);
+      bt.querySelector('span').textContent = q > 1 ? `Construire ×${q}` : 'Construire';
+      bt.querySelector('b').textContent = am(c).replace(' AM', '');
+      bt.querySelector('i').style.width = ok ? '0' : `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
+    }
     if (it.classList.contains('open')) {
       const st = `Par ${b.unit} : <b>${fmt(each)} ${u}/s</b>${n ? ` · ${n} ${n > 1 ? b.units : b.unit} : <b>${fmt(each * n)} ${u}/s</b>` : ''}`;
       const se = it.querySelector('.st'); if (se.innerHTML !== st) se.innerHTML = st;
@@ -319,6 +337,8 @@ function bindProd() {
     const col = e.target.closest('[data-col]');
     if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
+    const pg = e.target.closest('[data-page]');
+    if (pg) { openPage(pg.dataset.page); return; }
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     const bb = e.target.closest('[data-buy]');
@@ -345,7 +365,7 @@ let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'forge'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], forge: ['#forge', '#forge-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], forge: ['#forge', '#forge-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -355,7 +375,7 @@ function openPage(p) {
   if (cb.onTree) cb.onTree(!!p); // la scène 3D n'est plus dessinée sous une page
   Sfx.tick();
   hideTip();
-  treeSig = ''; cardSig = ''; featSig = null; forgeSig = '';
+  treeSig = ''; cardSig = ''; featSig = null; forgeSig = ''; instSig = ''; yardSig = '';
   if (p === 'tree') { treeView = null; renderTree(); }
   refresh(true);
 }
@@ -762,9 +782,20 @@ export function techInfo(t) {
       cap1: ['Capteurs', 'Capte seuls les éruptions solaires et les sursauts gamma manqués : plasma coronal et photons gamma pour la forge'],
       cap2: ['Capteurs', 'Capte seuls les fluctuations du vide et les échos manqués : écume du vide et échos pour la forge'],
       nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
+      autoaim: ['Automatisation', 'Les lasers changent seuls de zone visée quand la leur s\'épuise (commande « zone visée » de la page Installations)'],
+      autotrap: ['Automatisation', 'Les pièges magnétiques se vident en continu vers le stock : plus rien n\'est perdu quand ils sont pleins'],
+      autofocus: ['Automatisation', 'L\'extraction du vide favorise seule la particule la plus demandée par les recettes'],
+      autorecipe: ['Automatisation', 'Accélérateurs et collisionneur prennent seuls la meilleure recette dont ils ont les particules'],
+      ions: ['Particules', 'L\'extraction du vide produit des ions lourds ; deux recettes nouvelles : ions sur plomb (×2,2) et ions contre ions au collisionneur (×2,6)'],
+      autobuild: ['Automatisation', 'Le chantier stellaire fabrique en continu le modèle de sonde choisi (jamais plus de 10 % du stock par sonde)'],
+      autoregul: ['Automatisation', 'La catapulte passe seule en surrégime et en ressort avant la surchauffe'],
+      autolaunch: ['Automatisation', 'Les sondes prêtes partent seules : l\'essaim vers l\'étoile, l\'exploration vers le monde inconnu le plus proche'],
     }[e];
     if (S) { tag = S[0]; gains.push(S[1]); }
-    if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure ne donne qu\'une matière et aucun bonus : l\'attraper au clic en donne deux, plus un bonus.');
+    if (e === 'nav') gains.push('Ouvre le chantier stellaire de Berceau : on y fabrique les sondes d\'exploration (et plus tard celles de l\'essaim de Dyson)');
+    if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur : l\'automatisation sert à ne plus avoir à y penser.');
+    if (e === 'autotrap') costs.push('Le vidage à la main donnait 10 % de compression en plus : le transfert continu ne l\'a pas');
+        if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure ne donne qu\'une matière et aucun bonus : l\'attraper au clic en donne deux, plus un bonus.');
   } else if (e) {
     if (e.mult) gains.push(`${bName(e.mult)} : ${B[e.mult].res === 'rp' ? 'recherche' : 'production'} ×${String(e.x).replace('.', ',')}`);
     if (e.global) { tag = 'Théorie'; gains.push(`Toute la production ×${String(e.global).replace('.', ',')}`); }
@@ -993,6 +1024,9 @@ export function refresh() {
   renderFeats();
   renderForge();
   renderObjectives();
+  renderInst();
+  renderYard();
+  drainGameEvents();
   announceResearch();
   renderHud();
   renderTree();
@@ -1261,6 +1295,191 @@ function tickEvents() {
   if (Date.now() >= evNext) { spawnEvent(); evNext = Date.now() + evDelay(); }
 }
 
+// ---------- Installations : les commandes de chaque méthode (Berceau, Lune) ----------
+const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune'];
+let instSig = '', instTab = 'planet';
+const x2 = (v) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
+function cmdSummary(id) {
+  if (id === 'laser') return `zone ${ZONES[state.ltarget].name.toLowerCase()} ${x2(state.zones[state.ltarget])}`;
+  if (id === 'magneto') return trapFull() ? 'pièges pleins !' : hasEffect('autotrap') ? 'transfert continu' : `pièges à ${Math.round(state.trap / Math.max(1, trapCap(state, trapRate())) * 100)} %`;
+  if (id === 'accel' || id === 'collune') { const r = recipeOf(state, id); return `${r.name.toLowerCase()} ${x2(1 + (r.x - 1) * state.supply[id])}`; }
+  if (id === 'vide') return `${PARTS[state.vfocus].name.toLowerCase()} en priorité`;
+  if (id === 'labo') return state.labMode === 'exp' ? 'expériences (+25 % de PR)' : 'calcul (+25 % de vitesse)';
+  if (id === 'catapulte') return state.cat.cool > 0 ? 'refroidissement' : state.cat.over ? 'surrégime' : 'cadence normale';
+  return '';
+}
+// Ligne d'automatisation d'une commande : acquise, ou la recherche qui la donne.
+function autoLine(eff, tid) {
+  const t = T[tid];
+  if (hasEffect(eff)) return `<div class="ic-auto on">⚙ Automatique · ${t.name}</div>`;
+  return `<div class="ic-auto" data-tech="${tid}">⚙ À automatiser : ${t.name} · ${pr(t.cost)} <em>voir dans l'arbre ›</em></div>`;
+}
+const bOpen = (id) => state.owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
+function card(id, body, extra = '') {
+  const b = B[id];
+  if (!bOpen(id)) return `<div class="ic lock" style="--c:${b.color}"><div class="ic-h"><i>${b.icon}</i><b>${b.name}</b></div><p>À débloquer : ${b.tech ? `recherche « ${T[b.tech].name} »` : 'continuez à produire'}.</p></div>`;
+  return `<div class="ic" style="--c:${b.color}"><div class="ic-h"><i>${b.icon}</i><b>${b.name}</b><em>${state.owned[id]} ${state.owned[id] > 1 ? b.units : b.unit}</em><span class="ic-x" data-x="${id}"></span></div>${body}${extra}</div>`;
+}
+function recipeBody(id) {
+  return `<p>Choisissez le faisceau et la cible. Les meilleures recettes consomment des particules de l'extraction du vide : sans elles, le rendement retombe.</p>
+    <div class="ic-rs">${RECIPES[id].map((r) => {
+      const lock = r.tech && !hasTech(r.tech), on = state.recipe[id] === r.id;
+      return `<button class="ic-r${on ? ' on' : ''}${lock ? ' lock' : ''}" data-rec="${id}:${r.id}" ${lock ? 'disabled' : ''}><b>${r.name}</b><span>${lock ? `recherche « ${T[r.tech].name} »` : r.desc}</span>
+        <em>${x2(r.x)}${r.part ? ` · ${PARTS[r.part].icon} ${fmt(r.use * state.owned[id])}/s` : ''}</em></button>`;
+    }).join('')}</div><div class="ic-st" data-live="sup:${id}"></div>${autoLine('autorecipe', 'a-select')}`;
+}
+function renderInst() {
+  const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
+  const w = $('#inst');
+  if (w.hidden) return;
+  const sig = JSON.stringify([instTab, state.techs.length, state.ltarget, state.recipe, state.vfocus, state.labMode, state.cat.over, state.cat.cool > 0, CMD_IDS.map((id) => state.owned[id] > 0)]);
+  if (sig !== instSig) {
+    instSig = sig;
+    $('#in-tabs').innerHTML = [['planet', '◉ Berceau'], ['moon', '☾ Lune']].map(([k, n]) => `<button class="${instTab === k ? 'on' : ''}" data-itab="${k}">${n}</button>`).join('');
+    let h = '';
+    if (instTab === 'planet') {
+      h += card('laser', `<p>Les stations visent une zone du sol. Une zone visée s'épuise peu à peu ; les autres se reconstituent. Changez de zone pour garder un bon rendement.</p>
+        <div class="ic-zs">${Object.entries(ZONES).map(([z, Z]) => `<button class="ic-z${state.ltarget === z ? ' on' : ''}" data-zone="${z}"><i>${Z.icon}</i><b>${Z.name}</b><span>${Z.desc}</span><div class="ic-bar"><s data-live="zone:${z}"></s></div><em data-live="zt:${z}"></em></button>`).join('')}</div>
+        ${autoLine('autoaim', 'o-autovis')}`);
+      h += card('magneto', `<p>Les pièges retiennent l'antimatière produite ; elle n'arrive au stock que quand on les vide. Pleins, ils ne captent plus rien.</p>
+        <div class="ic-trap"><canvas class="atom" data-k="ah"></canvas><div class="ic-bar big"><s data-live="trap"></s></div><span data-live="traptxt"></span></div>
+        ${hasEffect('autotrap') ? '' : '<button class="ic-go" data-flush="1">Vider les pièges · compression manuelle +10 %</button>'}${autoLine('autotrap', 'm-transfert')}`);
+      h += card('accel', recipeBody('accel'));
+      h += card('vide', `<p>Les stations arrachent au vide des particules : elles alimentent les recettes des accélérateurs. Choisissez celle à produire en priorité (55 % de la production).</p>
+        <div class="ic-ps">${PART_IDS.map((k) => { const P = PARTS[k], lock = P.tech && !hasTech(P.tech);
+          return `<button class="ic-p${state.vfocus === k ? ' on' : ''}" data-focus="${k}" ${lock ? 'disabled' : ''} style="--pc:${P.c}"><canvas class="atom" data-k="${k}"></canvas><b>${P.name}</b><span data-live="pp:${k}">${lock ? `recherche « ${T[P.tech].name} »` : ''}</span></button>`; }).join('')}</div>
+        ${autoLine('autofocus', 'v-repart')}`);
+    } else {
+      h += card('labo', `<p>Choisissez l'axe de travail des laboratoires.</p>
+        <div class="ic-rs two">${[['exp', 'Expériences', 'Plus de points de recherche : +25 %.'], ['calc', 'Calcul', 'Les recherches avancent 25 % plus vite.']].map(([k, n, d]) => `<button class="ic-r${state.labMode === k ? ' on' : ''}" data-lab="${k}"><b>${n}</b><span>${d}</span></button>`).join('')}</div>`);
+      h += card('catapulte', `<p>En surrégime, la catapulte lance 60 % de cargos en plus, mais elle chauffe. À 100 %, elle doit refroidir 45 s à mi-cadence.</p>
+        <div class="ic-trap"><div class="ic-bar big heat"><s data-live="heat"></s></div><span data-live="heattxt"></span></div>
+        <button class="ic-go${state.cat.over ? ' on' : ''}" data-over="1" ${state.cat.cool > 0 ? 'disabled' : ''}>${state.cat.over ? 'Revenir à la cadence normale' : 'Passer en surrégime ×1,6'}</button>${autoLine('autoregul', 'l-regul')}`);
+      h += card('collune', recipeBody('collune'));
+    }
+    $('#in-cards').innerHTML = h;
+  }
+  // Valeurs vivantes.
+  const pr0 = partRates(state, hasTech), use = partUse(state);
+  const pids = bOpen('vide') ? PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)) : [];
+  const ip = $('#in-parts'), psig = pids.join(',');
+  if (ip.dataset.sig !== psig) {
+    ip.dataset.sig = psig;
+    ip.innerHTML = `<div class="pc am"><canvas class="atom" data-k="ah"></canvas><div><b data-pn="am"></b><span>Antimatière</span></div><em data-pr="am"></em></div>` + (pids.length ? pids.map((k, i) => `<div class="pc" style="--pc:${PARTS[k].c}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-pn="${k}"></b><span>${PARTS[k].name} <i>${PARTS[k].icon}</i></span></div><em data-pr="${k}"></em></div>`).join('')
+      : '<div class="pc none">Les particules apparaîtront avec l\'extraction du vide.</div>');
+  }
+  ip.querySelector('[data-pn="am"]').textContent = am(state.am);
+  ip.querySelector('[data-pr="am"]').textContent = `+${am(netRate())}/s`;
+  for (const k of pids) {
+    const net = pr0[k] - use[k];
+    ip.querySelector(`[data-pn="${k}"]`).textContent = fmt(state.part[k]);
+    const e = ip.querySelector(`[data-pr="${k}"]`); e.textContent = `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`; e.classList.toggle('red', net < 0);
+  }
+  for (const el of $('#in-cards').querySelectorAll('[data-live]')) {
+    const [k, v] = el.dataset.live.split(':');
+    if (k === 'zone') el.style.width = `${((state.zones[v] - 0.6) / 0.7 * 100).toFixed(1)}%`;
+    else if (k === 'zt') el.textContent = x2(state.zones[v]);
+    else if (k === 'trap') { const c = trapCap(state, trapRate()); el.style.width = `${Math.min(100, state.trap / c * 100).toFixed(1)}%`; }
+    else if (k === 'traptxt') { const c = trapCap(state, trapRate()); el.innerHTML = hasEffect('autotrap') ? `Transfert continu : <b>${am(trapRate())}/s</b> vers le stock` : `<b>${am(state.trap)}</b> sur ${am(c)}${trapFull() ? ' · <span class="red">pleins : la production des pièges est perdue</span>' : ''}`; }
+    else if (k === 'heat') el.style.width = `${state.cat.heat.toFixed(1)}%`;
+    else if (k === 'heattxt') el.innerHTML = state.cat.cool > 0 ? `<span class="red">Refroidissement · ${Math.ceil(state.cat.cool)} s</span>` : `Chaleur <b>${Math.round(state.cat.heat)} %</b> · rendement ${x2(state.cat.over ? 1.6 : 1)}`;
+    else if (k === 'sup') { const r = recipeOf(state, v); el.innerHTML = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
+    else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) el.textContent = `${fmt(pr0[v])}/s produits`; }
+  }
+}
+function onInstClick(e) {
+  const g = (sel) => e.target.closest(sel);
+  let b;
+  if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
+  else if ((b = g('[data-zone]'))) state.ltarget = b.dataset.zone;
+  else if ((b = g('[data-flush]'))) { const x = flush(); if (x > 0) { floatText(e.clientX, e.clientY, x); Sfx.capture(); } }
+  else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
+  else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
+  else if ((b = g('[data-lab]'))) state.labMode = b.dataset.lab;
+  else if ((b = g('[data-over]'))) setOver(state, !state.cat.over);
+  else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+  else return;
+  Sfx.tick(); invalidate(); instSig = ''; save(); renderInst();
+}
+
+// ---------- Chantier stellaire ----------
+let yardSig = '', exploPick = null;
+const siteName = (loc) => (loc === 'planet' ? 'Berceau' : PL[loc].name);
+function renderYard() {
+  $('#yard-btn').hidden = !yardOpen();
+  const w = $('#yard');
+  if (w.hidden) return;
+  const y = state.yard, built = Object.values(y.lv).some((v) => v > 0);
+  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
+  if (sig !== yardSig) {
+    yardSig = sig;
+    const sites = yardSites().map((loc) => {
+      const lv = yardLv(loc);
+      return `<div class="ys"><div><b>${siteName(loc)}</b><span class="pips">${Array.from({ length: YARD_MAX }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</span></div>
+        ${lv >= YARD_MAX ? '<em>niveau maximal</em>' : `<button class="yb" data-yup="${loc}"><span>${lv ? `Agrandir au niveau ${lv + 1}` : 'Bâtir le chantier'}</span><b data-live="yc:${loc}"></b></button>`}</div>`;
+    }).join('');
+    const plans = Object.entries(PROBES).map(([k, P]) => {
+      if (!probeOpen(k)) return `<div class="yp lock"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b></div><p>À débloquer : recherche « ${T[P.tech].name} ».</p></div>`;
+      const autoB = hasEffect('autobuild') ? `<label class="yauto"><input type="radio" name="yauto" data-autob="${k}" ${y.autoBuild === k ? 'checked' : ''}><span></span>Fabriquer en continu</label>` : '';
+      return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${y.hangar[k] || 0} au hangar</em></div><p>${P.desc}</p>
+        <div class="yp-c" data-live="pc:${k}"></div><div class="yp-a"><button class="yb go" data-build="${k}">Fabriquer</button>${autoB}</div></div>`;
+    }).join('');
+    const q = y.queue.map((it, i) => `<div class="yq"><i>${PROBES[it.k].icon}</i><b>${PROBES[it.k].name}</b>${i === 0 ? '<div class="ic-bar"><s data-live="q0"></s></div>' : '<em>en attente</em>'}</div>`).join('') || '<div class="yq none">Rien en fabrication.</div>';
+    const tg = exploreTargets();
+    if (!tg.some((p) => p.id === exploPick)) exploPick = tg.length ? tg[0].id : null;
+    const launchE = (y.hangar.explo || 0) > 0 ? (tg.length ? `<div class="yl"><span>Destination de la sonde d'exploration</span><div class="yl-t">${tg.map((p) => `<button class="${exploPick === p.id ? 'on' : ''}" data-tgt="${p.id}"><b>${p.name}</b><em>${p.au} UA · ${dur(flightTime(p.au))}</em></button>`).join('')}</div><button class="yb go" data-launch="explo">Lancer vers ${PL[exploPick].name}</button></div>` : '<div class="yl"><span>Tous les mondes sont explorés ou visés.</span></div>') : '';
+    const launchD = (y.hangar.dyson || 0) > 0 ? `<div class="yl"><span>${y.hangar.dyson} sonde${y.hangar.dyson > 1 ? 's' : ''} de l'essaim prête${y.hangar.dyson > 1 ? 's' : ''}</span><button class="yb go" data-launch="dyson">Lancer vers l'étoile</button>${y.hangar.dyson > 1 ? '<button class="yb" data-launch="dyson-all">Tout lancer</button>' : ''}</div>` : '';
+    $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Recherchez « Navigation interplanétaire » pour ouvrir le chantier stellaire.</div>' : `
+      <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div><p class="yd-p">Un chantier par monde : Berceau, puis chaque colonie. Leurs niveaux s'additionnent pour la vitesse de fabrication.</p>${sites}</div>
+      <div class="yc"><div class="yk">Fabrication <em>${y.queue.length}/${YARD_QMAX}</em></div>${built ? '' : '<p class="yd-p red">Bâtissez d\'abord un chantier.</p>'}${plans}<div class="yk">File</div>${q}</div>
+      <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${!launchE && !launchD ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
+        ${hasEffect('autolaunch') ? '<div class="ic-auto on">⚙ Lancements automatiques · Contrôle de mission</div>' : autoLine('autolaunch', 'g-mission')}
+        <div class="yk">En vol</div><div id="yd-fl"></div></div>`;
+  }
+  // Valeurs vivantes.
+  for (const el of $('#yd-body').querySelectorAll('[data-live]')) {
+    const [k, v] = el.dataset.live.split(':');
+    if (k === 'yc') { const c = yardUpCost(v); el.textContent = am(c); el.parentElement.classList.toggle('no', state.am < c); }
+    else if (k === 'speed') el.textContent = `vitesse ×${yardSpeed(state)}`;
+    else if (k === 'pc') { const c = probeCostOf(v); const ok = state.am >= c.am && Object.entries(c.parts).every(([p, n]) => state.part[p] >= n);
+      el.innerHTML = `${am(c.am)} ${Object.entries(c.parts).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}`;
+      const bt = el.parentElement.querySelector('[data-build]'); if (bt) bt.classList.toggle('no', !ok || !built || y.queue.length >= YARD_QMAX); }
+    else if (k === 'q0' && y.queue[0]) el.style.width = `${((1 - y.queue[0].left / y.queue[0].dur) * 100).toFixed(1)}%`;
+  }
+  const fl = $('#yd-fl');
+  if (fl) fl.innerHTML = y.flights.length ? y.flights.map((f) => `<div class="yq"><i>${PROBES[f.k].icon}</i><b>${f.k === 'dyson' ? 'Vers l\'étoile' : `Vers ${PL[f.to].name}`}</b><div class="ic-bar"><s style="width:${((1 - f.left / f.dur) * 100).toFixed(1)}%"></s></div><em>${dur(f.left)}</em></div>`).join('') : '<div class="yq none">Aucune sonde en vol.</div>';
+}
+function onYardClick(e) {
+  const g = (sel) => e.target.closest(sel);
+  let b;
+  if ((b = g('[data-yup]'))) { if (!upgradeYard(b.dataset.yup)) return; Sfx.upgrade(); }
+  else if ((b = g('[data-build]'))) { if (!buildProbe(b.dataset.build)) { toast('Il manque de l\'antimatière, des particules, un chantier, ou la file est pleine.', 3); return; } Sfx.buy(2); }
+  else if ((b = g('[data-tgt]'))) { exploPick = b.dataset.tgt; Sfx.tick(); }
+  else if ((b = g('[data-launch]'))) {
+    const k = b.dataset.launch;
+    if (k === 'dyson-all') { while (state.yard.hangar.dyson > 0) launchProbe('dyson', 'sun'); }
+    else if (!launchProbe(k, exploPick)) return;
+    Sfx.capture();
+  }
+  else if ((b = g('[data-autob]'))) { state.yard.autoBuild = state.yard.autoBuild === b.dataset.autob ? null : b.dataset.autob; if (!state.yard.autoBuild) b.checked = false; Sfx.tick(); }
+  else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+  else return;
+  yardSig = ''; save(); renderYard();
+}
+// Messages de la partie : sondes prêtes, arrivées.
+function drainGameEvents() {
+  while (gameEvents.length) {
+    const ev = gameEvents.shift();
+    if (ev.type === 'built' && !hasEffect('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
+    if (ev.type === 'arrived' && ev.k === 'explo') {
+      const p = PL[ev.to], T0 = PTYPES[p.type];
+      Sfx.unlock(true); banner(p.name, 'Monde exploré');
+      toast(`<b>${p.name} exploré</b><br>${T0.name} : ${T0.desc}`, 9);
+      listSig = '';
+    }
+  }
+}
+
 // ---------- Objectifs ----------
 let objSig = '', objDone = null;
 function renderObjectives() {
@@ -1293,6 +1512,7 @@ function goObjective(o) {
   if (!o || !o.go) return;
   Sfx.tick();
   if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(o.go.tech); if (p) centerTree(p[0], p[1]); } refresh(true); return; }
+  if (o.go.page) { openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
 }
 

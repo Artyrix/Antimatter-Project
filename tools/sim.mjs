@@ -6,6 +6,7 @@ const D = await import('../src/data.js');
 const { state, tick, rate, rpRate, costOf, buy, prodEach, available, nextTier, buyUpgrade, techStatus, research, colonize,
   phaseInfo, expand, clickValue, doClick, hasTech, canColonizeType, colonized, T, researchSpeed } = G;
 const { BUILDINGS, ALL_TECHS, PLANETS } = D;
+const S = await import('../src/systems.js');
 
 const HMAX = +(process.argv[2] || 30), CPS = +(process.argv[3] || 1);
 const DT = 1;
@@ -52,13 +53,46 @@ function doColonize() {
   for (const p of PLANETS) if (!colonized(p.id) && canColonizeType(p.type) && state.am >= p.col && state.phase >= 1) colonize(p.id);
 }
 
+// Les commandes, réglées comme un joueur attentif (pièges vidés toutes les CHORE secondes).
+const CHORE = +(process.argv[4] || 45);
+let lastChore = 0;
+function chores() {
+  if (t - lastChore < CHORE) return; lastChore = t;
+  if (!G.hasEffect('autotrap')) G.flush();
+  const best = Object.keys(S.ZONES).sort((a, b) => state.zones[b] - state.zones[a])[0];
+  if (state.zones[state.ltarget] < state.zones[best] - 0.1) state.ltarget = best;
+  const pr = S.partRates(state, hasTech);
+  for (const b of ['accel', 'collune']) {
+    const n = state.owned[b] || 0; if (!n) continue;
+    const ok = S.RECIPES[b].filter((x) => (!x.tech || hasTech(x.tech)) && (!x.part || pr[x.part] >= x.use * n * 0.5 || state.part[x.part] > x.use * n * CHORE)).sort((x, y) => y.x - x.x)[0];
+    if (ok) state.recipe[b] = ok.id;
+  }
+  const use = S.partUse(state);
+  const want = S.PART_IDS.filter((k) => use[k] > 0).sort((a, b) => use[b] - use[a])[0];
+  if (want) state.vfocus = want;
+  if (state.owned.catapulte && !state.cat.cool) state.cat.over = state.cat.heat < 60;
+  state.labMode = 'exp';
+  G.invalidate();
+  // Chantier et sondes.
+  if (G.yardOpen()) {
+    if (G.yardLv('planet') < 1 || G.yardUpCost('planet') < state.am * 0.05) G.upgradeYard('planet');
+    if (G.probeOpen('explo') && G.exploreTargets().length && !state.yard.queue.some((q) => q.k === 'explo') && state.yard.hangar.explo === 0) G.buildProbe('explo');
+    while (state.yard.hangar.explo > 0 && G.exploreTargets().length) G.launchProbe('explo', G.exploreTargets().sort((a, b) => a.col - b.col)[0].id);
+    if (G.probeOpen('dyson')) {
+      const c = G.probeCostOf('dyson');
+      const pb = c.am / Math.max(1e-12, prodEach('dyson'));
+      if (c.am < state.am * 0.5 && pb < 900) G.buildProbe('dyson');
+      while (state.yard.hangar.dyson > 0) G.launchProbe('dyson', 'sun');
+    }
+  }
+}
 const seen = new Set();
 let lastLog = 0;
 while (t < HMAX * 3600) {
   // clics
   let c = CPS * DT; while (c-- > 0) doClick();
   tick(DT); t += DT;
-  pickResearch(); buyTiers(); doColonize(); buyBuildings();
+  pickResearch(); buyTiers(); chores(); doColonize(); buyBuildings();
   for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !seen.has(b.id)) { seen.add(b.id); mark(`1re ${b.name}${b.planet ? ` (${b.planet})` : ''}`); }
   for (const x of ALL_TECHS) if (hasTech(x.id) && !seen.has(x.id)) { seen.add(x.id); if (x.unlock || x.id === 'w-germe' || x.effect === 'auto0' || x.effect === 'auto1') mark(`  recherche ${x.name}`); }
   const info = phaseInfo();
@@ -67,6 +101,7 @@ while (t < HMAX * 3600) {
     if (expand()) mark(state.wormOpen ? '=== TROU DE VER OUVERT (fin de l\'alpha)' : `=== PHASE ${ph + 2} atteinte`);
     if (state.wormOpen) break;
   }
-  if (t - lastLog >= 1800) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}`); }
+  if (state.explored.length && !seen.has('ex' + state.explored.length)) { seen.add('ex' + state.explored.length); mark(`  exploré ${state.explored[state.explored.length - 1]}`); }
+  if (t - lastLog >= 1800) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}`); }
 }
 console.log(`\nFin à ${fmtT(t)} · recherches ${state.techs.length}/${ALL_TECHS.length} · paliers ${state.ups.length}`);

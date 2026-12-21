@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.24.0';
+export const VERSION = '0.25.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -225,11 +225,11 @@ export const PTYPES = {
 };
 // Planètes colonisables. m : multiplicateur de prix et de production ; col : prix de la colonisation.
 export const PLANETS = [
-  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5 },
-  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6 },
-  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7 },
-  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8 },
-  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9 },
+  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5, au: 0.39 },
+  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6, au: 0.72 },
+  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7, au: 1.52 },
+  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8, au: 2.9 },
+  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9, au: 4.3 },
 ];
 const KIND_BASE = [{ cost: 4e5, prod: 150 }, { cost: 5e6, prod: 1100 }, { cost: 6e7, prod: 8000 }];
 const KIND_TIERS = [
@@ -302,6 +302,8 @@ export const TECHS = [
     name: 'Optique adaptative', desc: "Des miroirs déformables corrigent le faisceau en temps réel. Lasers orbitaux +50 %." },
   { id: 'o-femto', lane: 0, col: 1, off: -0.45, cost: 40, req: ['o-point'], effect: { click: 2 }, icon: '⌖', color: '#6fe8ff',
     name: 'Impulsions femtosecondes', desc: "Des tirs plus brefs et plus intenses. Chaque tir manuel produit deux fois plus." },
+  { id: 'o-autovis', lane: 0, cost: 400, req: ['o-femto'], effect: 'autoaim', icon: '⌖', color: '#ff6a5a',
+    name: 'Visée automatique', desc: "Les stations changent seules de zone quand celle qu'elles visent s'épuise." },
   { id: 'o-visee', lane: 0, col: 2, off: -0.45, cost: 250, req: ['o-femto'], effect: { clickpct: 0.01 }, icon: '⌖', color: '#6fe8ff',
     name: 'Visée prédictive', desc: "Le tir manuel anticipe la rotation : chaque tir rapporte en plus 1 % de la production par seconde." },
   { id: 'o-fel', lane: 0, col: 3, off: 0.45, cost: 2500, req: ['o-adapt', 't-qed'], effect: { mult: 'laser', x: 2 }, icon: '✧', color: '#f2f6ff',
@@ -311,6 +313,8 @@ export const TECHS = [
     name: 'Magnétosphère', desc: "Cartographier le champ magnétique de la planète et repérer où il piège les antiprotons." },
   { id: 'm-supra', lane: 1, col: 1, off: 0.4, cost: 80, req: ['t-mag'], effect: { mult: 'magneto', x: 1.5 }, icon: '❄', color: '#9fb4ff',
     name: 'Supraconducteurs chauds', desc: "Des bobines qui restent supraconductrices sans hélium liquide. Pièges magnétiques +50 %." },
+  { id: 'm-transfert', lane: 1, cost: 150, req: ['m-supra'], effect: 'autotrap', icon: '⇉', color: '#9fb4ff',
+    name: 'Transfert continu', desc: "Des lignes magnétiques vident les pièges en continu vers le stock : plus besoin de les vider à la main (mais sans le bonus de compression)." },
   { id: 'm-penning', lane: 1, col: 2, off: 0.4, cost: 700, req: ['m-supra'], effect: { global: 1.1 }, icon: '⌬', color: '#9fb4ff',
     name: 'Bouteilles de Penning', desc: "L'antimatière se stocke sans pertes pendant des années. Toute la production +10 %." },
   // Particules
@@ -320,8 +324,14 @@ export const TECHS = [
     name: 'Équation de Dirac', desc: "La théorie qui a prédit l'antimatière, enfin maîtrisée. Toute la production +10 %." },
   { id: 't-qed', lane: 2, col: 2, off: -0.4, cost: 250, req: ['t-part'], unlock: 'vide', icon: '⚛', color: '#ff8ce6',
     name: 'Électrodynamique quantique', desc: "Comprendre comment le vide se polarise, pour séparer ses paires de particules virtuelles." },
+  { id: 'v-repart', lane: 2, cost: 900, req: ['t-qed'], effect: 'autofocus', icon: '⇋', color: '#ff8ce6',
+    name: 'Répartiteur de particules', desc: "L'extraction du vide favorise seule la particule dont les accélérateurs ont le plus besoin." },
+  { id: 'a-select', lane: 2, cost: 1200, req: ['t-qed'], effect: 'autorecipe', icon: '⚙', color: '#b48cff',
+    name: 'Sélecteur de faisceau', desc: "Les accélérateurs et le collisionneur choisissent seuls la meilleure recette dont ils ont les particules." },
   { id: 't-col', lane: 2, col: 3, off: -0.2, cost: 3000, req: ['t-qed', 't-orb'], unlock: 'collune', icon: '◍', color: '#e6d7a8',
     name: 'Collisionneur lunaire', desc: "Un anneau autour de la Lune, sans atmosphère et sans séismes : des collisions bien plus propres." },
+  { id: 'v-ions', lane: 2, cost: 5000, req: ['t-col'], effect: 'ions', icon: 'Pb', color: '#ffe08c',
+    name: 'Sources d\'ions lourds', desc: "L'extraction du vide apprend à produire des noyaux lourds : de nouvelles recettes, bien plus rentables." },
   { id: 'p-cpt', lane: 2, col: 4, off: 0.2, cost: 15000, req: ['t-col', 'th-dirac'], effect: { global: 1.25 }, icon: 'Σ', color: '#ffffff',
     name: 'Violation de CPT', desc: "Une asymétrie infime entre matière et antimatière, enfin exploitable. Toute la production +25 %." },
   // Astéroïdes
@@ -351,7 +361,11 @@ export const TECHS = [
   { id: 'l-auto', lane: 4, cost: 2500, req: ['t-orb'], effect: 'auto0', icon: '⚙', color: '#7fffd4',
     name: 'Chantiers automatiques', desc: "Des robots construisent seuls sur Berceau et la Lune. Activez l'achat automatique méthode par méthode : il ne dépense jamais plus de 10 % de votre stock." },
   { id: 'l-nav', lane: 4, cost: 6000, req: ['t-orb', 'th-dirac'], effect: 'nav', icon: '➹', color: '#8fd8e8',
-    name: 'Navigation interplanétaire', desc: "Des trajectoires, des moteurs et des cargos capables d'atteindre les autres mondes. Elle ouvre la voie vers le système solaire." },
+    name: 'Navigation interplanétaire', desc: "Des trajectoires, des moteurs et des cargos capables d'atteindre les autres mondes. Elle ouvre la voie vers le système solaire et le chantier stellaire de Berceau, où l'on fabrique les sondes." },
+  { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
+    name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
+  { id: 'l-regul', lane: 4, cost: 5000, req: ['l-rego'], effect: 'autoregul', icon: '♨', color: '#cfd6e6',
+    name: 'Régulateur thermique', desc: "La catapulte passe seule en surrégime et en ressort avant la surchauffe." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
     name: 'Régolithe enrichi', desc: "Le sol lunaire, bombardé de vent solaire depuis des milliards d'années, sert de cible. Catapulte +50 %." },
 ];
@@ -451,6 +465,8 @@ export const SYS_TECHS = [
     name: 'Réseau interplanétaire', desc: "Les colonies s'échangent énergie et matériaux : toute la production +10 % par planète colonisée." },
   { id: 'g-calc', lane: 5, col: 1, off: 0.32, cost: 10000, req: ['g-obs'], effect: { mult: 'observ', x: 2 }, icon: '⌕', color: '#7fffd4',
     name: 'Calcul à la vitesse de la lumière', desc: "Les observatoires calculent ensemble. Recherche des observatoires ×2." },
+  { id: 'g-mission', lane: 5, cost: 400, req: ['g-obs'], effect: 'autolaunch', icon: '➹', color: '#7fffd4',
+    name: 'Contrôle de mission', desc: "Les sondes prêtes partent seules : celles de l'essaim vers l'étoile, celles d'exploration vers le monde inconnu le plus proche." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',
     name: 'Flotte de transport', desc: "Des cargos relient toutes les planètes en continu. Toute la production +25 %." },
   { id: 'g-auto', lane: 5, cost: 8000, req: ['g-obs', 'l-auto'], effect: 'auto1', icon: '⚙', color: '#7fffd4',

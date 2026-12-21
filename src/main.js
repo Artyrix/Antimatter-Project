@@ -88,7 +88,7 @@ function step(now) {
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },
-    moisson: state.owned['colosse-moisson'] });
+    moisson: state.owned['colosse-moisson'], flights: state.yard.flights });
   UI.skyFrame(Scene.skyInfo());
   const sa = Scene.sunAudio();
   Sfx.sunRoar(sa.near);
