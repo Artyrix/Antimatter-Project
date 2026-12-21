@@ -714,3 +714,16 @@ body.tree-open #shop { visibility: hidden; }
 #inject input { flex: 1; accent-color: var(--accent); }
 #inject b { width: 42px; text-align: right; color: var(--accent); font-weight: 600; }
 #goal-num { line-height: 1.45; }
+
+/* Barre de masse critique (façon barre de boss), sous la plaque d'antimatière, visible dans toutes les vues. */
+#boss { position: absolute; left: 50%; top: 88px; transform: translateX(-50%); width: 560px; z-index: 6; pointer-events: none; text-align: center; }
+#boss[hidden] { display: none; }
+#boss .b-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #c9b6ff; margin-bottom: 5px; text-shadow: 0 1px 3px #000; }
+#boss #boss-num { letter-spacing: .04em; font-size: 13px; color: #e6ddff; font-variant-numeric: tabular-nums; text-transform: none; }
+#boss .b-bar { position: relative; height: 10px; background: rgba(8, 6, 18, .75); border: 1px solid rgba(180, 150, 255, .35); }
+#boss .b-bar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(5% - 1px), rgba(5, 4, 10, .7) calc(5% - 1px) 5%); }
+#boss-fill { height: 100%; width: 0; background: linear-gradient(90deg, #6b4dff, #b48cff 70%, #e8dcff); box-shadow: 0 0 12px rgba(160, 120, 255, .6); transition: width .1s linear; }
+#boss-sub { margin-top: 4px; font-size: 12px; color: var(--dim); text-shadow: 0 1px 3px #000; }
+#boss.ready .b-bar { border-color: rgba(111, 232, 255, .7); }
+#boss.ready #boss-sub { color: var(--accent); }
+#toasts { top: 150px; } /* sous la barre de masse critique */

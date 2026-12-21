@@ -138,7 +138,7 @@ export function init(callbacks) {
 // Où l'on est : Berceau en phase I, puis le système, une planète, ou Berceau achevé.
 function ctx() {
   if (state.phase < 1) return { kind: 'home' };
-  if (state.view === 'system' || state.view === 'porte') return { kind: 'system' };
+  if (state.view === 'system' || state.view === 'porte' || state.view === 'sun') return { kind: 'system' };
   if (PL[state.view]) return { kind: 'planet', p: PL[state.view] };
   return { kind: 'origin' };
 }
@@ -515,18 +515,29 @@ function renderHud() {
     if (document.activeElement !== $('#inj-range')) $('#inj-range').value = Math.round((state.inject || 0) * 100);
     $('#inj-val').textContent = `${Math.round((state.inject || 0) * 100)} %`;
     const eta = p.speed > 0 ? Math.ceil((1 - p.progress) / p.speed) : 0;
-    $('#goal-num').innerHTML = `Masse critique · injection ${fmt(p.inj)} AM/s · ${p.ready ? 'prête' : p.speed > 0 ? `pleine dans ${eta < 120 ? eta + ' s' : Math.ceil(eta / 60) + ' min'}` : p.inj > 0 ? 'trop faible, elle retombe' : 'à l\'arrêt'}`
-      + `<br>Recommandé : au moins ${fmt(p.goal / 4)} AM/s injectés${p.up > 0 ? ` · entretien des phases : −${fmt(p.up)} AM/s` : ''}`;
+    const etaS = eta < 120 ? eta + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : Math.ceil(eta / 3600) + ' h';
+    $('#goal-num').innerHTML = `Injection : ${fmt(p.inj)} AM/s · ${p.ready ? 'masse critique atteinte' : p.speed > 0 ? `pleine dans ${etaS}` : 'à l\'arrêt'}`
+      + (p.up > 0 ? `<br>Entretien des phases : −${fmt(p.up)} AM/s` : '');
+    // Barre de masse critique, en haut, visible partout.
+    const boss = $('#boss');
+    boss.hidden = !p.canInj || (p.progress <= 0 && !(state.inject > 0));
+    if (!boss.hidden) {
+      $('#boss-title').textContent = p.lastPlayable ? 'Masse critique du germe' : `Masse critique · vers ${p.next}`;
+      $('#boss-num').textContent = `${fmt(p.progress * p.mass)} / ${fmt(p.mass)} AM`;
+      $('#boss-fill').style.width = `${(p.progress * 100).toFixed(3)}%`;
+      $('#boss-sub').textContent = p.ready ? (p.lastPlayable ? 'Prête : faites imploser le germe' : 'Prête : lancez le passage') : p.inj > 0 ? `+${fmt(p.inj)} AM/s injectés · pleine dans ${etaS}` : 'Injection à l\'arrêt';
+      boss.classList.toggle('ready', p.ready);
+    }
     $('#expand').hidden = !p.ready || (p.lastPlayable && !hasTech('w-germe'));
     $('#expand').textContent = p.cta;
   }
   // Phase I : Planète et Lune ; phase II : le système seul, la planète visitée en fil d'Ariane.
   document.querySelectorAll('#views button').forEach((b) => {
     const v = b.dataset.v;
-    b.hidden = v === 'porte' ? state.phase < 2 : v === 'system' ? state.phase < 1 : false;
+    b.hidden = v === 'porte' ? state.phase < 2 : v === 'system' || v === 'sun' ? state.phase < 1 : false;
     b.classList.toggle('on', v === state.view || (v === 'system' && (PL[state.view] || false) !== false));
   });
-  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Trou de ver' : 'Berceau') : '';
+  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Trou de ver' : state.view === 'sun' ? 'Soleil' : 'Berceau') : '';
   if ($('#crumb').textContent !== crumb) $('#crumb').textContent = crumb;
   $('#crumb').hidden = !crumb;
 }

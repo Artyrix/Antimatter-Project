@@ -177,10 +177,9 @@ export function upkeep() {
 export const canInject = () => !(state.phase >= MAX_PHASE && (state.wormOpen || !hasTech('w-germe')));
 export const injRate = () => canInject() ? (state.inject || 0) * Math.max(0, rate() - upkeep()) : 0;
 export const netRate = () => Math.max(0, rate() - upkeep() - injRate());
-// Masse critique : à l'objectif de la phase injecté en continu, elle se remplit en ~80 s ;
-// elle fuit doucement, il faut donc injecter au moins un quart de l'objectif pour progresser.
-export const CRIT_FILL = 60, CRIT_LEAK = 0.004;
-export const critSpeed = () => injRate() / PHASES[state.phase].goal / CRIT_FILL - CRIT_LEAK;
+// Masse critique : une quantité d'antimatière à injecter (90 s de l'objectif de production de la phase).
+export const critMass = () => PHASES[state.phase].goal * 90;
+export const critSpeed = () => injRate() / critMass();
 
 export function tick(dt) {
   state.total += rate() * dt;
@@ -199,7 +198,7 @@ export function phaseInfo() {
   const p = PHASES[state.phase];
   // La jauge est la masse critique : l'antimatière injectée.
   const c = state.crit || 0;
-  return { ...p, rate: rate(), inj: injRate(), up: upkeep(), speed: critSpeed(), progress: c, ready: c >= 1, lastPlayable: state.phase >= MAX_PHASE };
+  return { ...p, rate: rate(), inj: injRate(), up: upkeep(), speed: critSpeed(), progress: c, mass: critMass(), canInj: canInject(), ready: c >= 1, lastPlayable: state.phase >= MAX_PHASE };
 }
 
 export function expand() {

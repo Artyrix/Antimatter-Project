@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import {
-  BODY_VS, HOME_FS, CLOUDS_FS, ATMO_FS, AURORA_FS, PLANET_FS, RIM_FS, SUN_FS, RING_VS, RING_FS, SKY_VS, SKY_FS,
+  BODY_VS, HOME_FS, CLOUDS_FS, ATMO_FS, AURORA_FS, PLANET_VS, PLANET_FS, RIM_FS, SUN_FS, CORONA_FS, RING_VS, RING_FS, SKY_VS, SKY_FS,
 } from './shaders.js';
 import { bakePlanet, bakeSky } from './bake.js';
 import { Installations } from './stations.js';
@@ -28,15 +28,24 @@ const BODY_SCALE = 0.3; // réduction des autres planètes
 const DEFS = [
   { id: 'hephaistos', name: 'Héphaïstos', type: 1, hot: 1, r: 0.4, orbit: 0.39 * AU, period: 260, a0: 1.2, seed: 3.1,
     c: ['#3d3631', '#8a7a6c', '#000000', '#000000'] },
-  { id: 'cendre', name: 'Cendre', type: 2, r: 0.95, orbit: 0.72 * AU, period: 480, a0: 4.0, seed: 7.7,
-    c: ['#b39a6e', '#d9c9a3', '#a08660', '#d9c9a3'], rim: '#ffe2b0' },
+  // Cendre : enveloppée de nuages épais, jaunâtres, en chevrons.
+  { id: 'cendre', name: 'Cendre', type: 4, r: 0.95, orbit: 0.72 * AU, period: 480, a0: 4.0, seed: 7.7,
+    c: ['#c9a86a', '#ecdcb4', '#a88a58', '#f2e8cc'], rim: '#ffe2b0' },
   { id: 'berceau', name: 'Berceau', home: true, r: 1, orbit: AU, period: 1500, a0: 0.6, seed: 12.3, tilt: 0.38 },
   { id: 'ferrum', name: 'Ferrum', type: 1, r: 0.53, orbit: 1.52 * AU, period: 2000, a0: 2.6, seed: 21.9,
-    c: ['#5a2b1f', '#a4664a', '#000000', '#000000'], rim: '#e0a080' },
+    c: ['#5a2b1f', '#b0704e', '#000000', '#000000'], rim: '#e0a080', relief: 1.4,
+    moons: [{ type: 1, r: 0.09, d: 2.2, p: 40, seed: 41.2, c: ['#4a4038', '#8a7d6e'] }, { type: 1, r: 0.06, d: 3.4, p: 70, seed: 17.9, c: ['#3a3633', '#77716a'] }] },
   { id: 'colosse', name: 'Colosse', type: 2, r: 7, orbit: 2.9 * AU, period: 4200, a0: 5.3, seed: 5.2, ring: true,
-    c: ['#9c7a58', '#dccbb0', '#7a5a40', '#b06048'], tilt: 0.25 },
-  { id: 'glacis', name: 'Glacis', type: 2, r: 3.8, orbit: 4.3 * AU, period: 7000, a0: 3.3, seed: 9.4,
-    c: ['#5b86a8', '#a9cde0', '#4a7090', '#c8e4f0'], rim: '#a8d8ff' },
+    c: ['#9c7a58', '#dccbb0', '#7a5a40', '#b06048'], tilt: 0.25,
+    moons: [
+      { type: 3, r: 0.42, d: 3.0, p: 60, seed: 3.3, c: ['#f2f4f7', '#d8e2ec', '#9a6a4c', '#c9b8a8'] },   // glacée, fissurée de brun
+      { type: 1, r: 0.5, d: 3.9, p: 95, seed: 8.8, c: ['#8c7a3a', '#d8c060', '#000000', '#000000'], hot: 0.7 }, // soufrée, volcanique
+      { type: 1, r: 0.36, d: 5.2, p: 150, seed: 27.5, c: ['#3c3a3a', '#8e8a86'] },
+    ] },
+  // Glacis : un monde entièrement pris dans la glace, blanc, parcouru de fissures.
+  { id: 'glacis', name: 'Glacis', type: 3, r: 3.8, orbit: 4.3 * AU, period: 7000, a0: 3.3, seed: 9.4,
+    c: ['#f4f7fb', '#dfe7ef', '#8a6a58', '#b8c8d8'], rim: '#4a5a70',
+    moons: [{ type: 1, r: 0.3, d: 1.9, p: 50, seed: 61.1, c: ['#2e2c2c', '#6e6a66'] }] },
 ];
 
 const VIEWS = {
@@ -45,6 +54,7 @@ const VIEWS = {
   moon: { dist: 1.5, min: 0.31, max: 12 },
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
+  sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -56,7 +66,7 @@ const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
 let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overlayCam, bloomPass, flashEl;
 const sunPos = new THREE.Vector3();
-let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora, farSun, farGlow;
+let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora, farSun, farGlow, corona;
 const FAR_SUN = 12000;
 let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
@@ -147,18 +157,30 @@ function makeHome(def) {
   return b;
 }
 
+function planetMat(def) {
+  return new THREE.ShaderMaterial({ vertexShader: PLANET_VS, fragmentShader: PLANET_FS, uniforms: {
+    uSun: { value: sunPos }, uSeed: { value: def.seed }, uType: { value: def.type },
+    uC1: { value: color(def.c[0]) }, uC2: { value: color(def.c[1]) }, uC3: { value: color(def.c[2] || '#000000') }, uC4: { value: color(def.c[3] || '#000000') },
+    uDev: { value: 0 }, uLight: { value: LIGHT }, uHot: { value: def.hot || 0 }, uRelief: { value: def.relief || 1 },
+  } });
+}
+
 function makeBody(def) {
   const group = new THREE.Group(), tilt = new THREE.Group();
   tilt.rotation.z = def.tilt || 0;
   group.add(tilt);
-  const seg = def.r > 2 ? 128 : 64;
-  const mat = shaderMat(PLANET_FS, {
-    uSun: { value: sunPos }, uSeed: { value: def.seed }, uType: { value: def.type },
-    uC1: { value: color(def.c[0]) }, uC2: { value: color(def.c[1]) }, uC3: { value: color(def.c[2]) }, uC4: { value: color(def.c[3]) },
-    uDev: { value: 0 }, uLight: { value: LIGHT }, uHot: { value: def.hot || 0 },
-  });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(def.r, seg, seg * 0.75), mat);
+  const mat = planetMat(def);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(def.r, 256, 192), mat);
   tilt.add(mesh);
+  // Lunes de la planète : vues seulement depuis la planète (elles suivent son groupe).
+  const moons = [];
+  for (const m of def.moons || []) {
+    const piv = new THREE.Group(); piv.rotation.z = (m.seed % 1) * 0.3 - 0.15; tilt.add(piv);
+    const mm = new THREE.Mesh(new THREE.SphereGeometry(def.r * m.r, 128, 96), planetMat({ ...m, c: [...m.c, '#000000', '#000000'].slice(0, 4) }));
+    mm.position.set(def.r * m.d, 0, 0);
+    const arm = new THREE.Group(); arm.rotation.y = m.seed; arm.add(mm); piv.add(arm);
+    moons.push({ arm, p: m.p });
+  }
   if (def.rim) {
     tilt.add(new THREE.Mesh(new THREE.SphereGeometry(def.r * 1.02, 64, 48), shaderMat(RIM_FS, {
       uSun: { value: sunPos }, uColor: { value: color(def.rim) }, uStr: { value: 0.6 },
@@ -175,7 +197,7 @@ function makeBody(def) {
   }
   // Autres planètes : tailles réduites, pour qu'elles restent des points vues de loin.
   if (def.id !== 'lune') tilt.scale.setScalar(BODY_SCALE);
-  const b = { def, group, tilt, mesh, mat };
+  const b = { def, group, tilt, mesh, mat, moons };
   if (def.id !== 'lune') makeMarker(b, false);
   scene.add(group);
   return b;
@@ -205,8 +227,8 @@ function buildSky() {
 }
 
 function buildSun() {
-  sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 96, 64), shaderMat(SUN_FS, {
-    uTime: { value: 0 }, uCat: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 1 },
+  sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 192, 128), shaderMat(SUN_FS, {
+    uTime: { value: 0 }, uCat: { value: 0 }, uFlash: { value: 0 }, uDim: { value: 1 }, uNear: { value: 0 },
     uC1: { value: new THREE.Color(1.0, 0.62, 0.32) }, uC2: { value: new THREE.Color(1.0, 0.93, 0.82) }, uC3: { value: new THREE.Color(0.82, 0.78, 1.0) },
   }));
   scene.add(sun);
@@ -224,6 +246,12 @@ function buildSun() {
   farGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.0, 0.85, 0.65), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   farGlow.scale.setScalar(fr * 6); farSun.add(farGlow);
   farSun.visible = false; scene.add(farSun);
+  // Couronne et protubérances, visibles quand on est près de l'étoile.
+  corona = new THREE.Mesh(new THREE.PlaneGeometry(SUN_R * 6, SUN_R * 6), new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: CORONA_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uR: { value: 1 / 3 }, uOn: { value: 1 }, uDim: { value: 1 } } }));
+  corona.visible = false; scene.add(corona);
   sunLight = new THREE.DirectionalLight(0xfff4e8, 3.2);
   sunLight.layers.enable(2);
   scene.add(sunLight, sunLight.target);
@@ -457,6 +485,7 @@ function target(x, y) {
   if (!hit) return null;
   if (isBody(view)) return hit.object === bodies[view].mesh ? { hit } : null;
   if (view === 'porte') return null;
+  if (view === 'sun') return { hit };
   const mine = view === 'moon' ? moon.mesh : home.mesh;
   if (hit.object !== mine) return { go: hit.object === moon.mesh ? 'moon' : 'planet' };
   return { hit };
@@ -466,7 +495,7 @@ function pick(x, y) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const targets = view === 'system' || view === 'porte' ? [sun, sunHit] : isBody(view) ? [bodies[view].mesh] : [home.mesh, moon.mesh];
+  const targets = view === 'sun' ? [sun] : view === 'system' || view === 'porte' ? [sun, sunHit] : isBody(view) ? [bodies[view].mesh] : [home.mesh, moon.mesh];
   return raycaster.intersectObjects(targets, false)[0] || null;
 }
 
@@ -483,6 +512,7 @@ function focusPos(v, out = new THREE.Vector3()) {
   if (v === 'moon') return moon.group.getWorldPosition(out);
   if (isBody(v)) return out.copy(bodies[v].group.position);
   if (v === 'porte') return out.copy(GATE_POS);
+  if (v === 'sun') return out.set(0, 0, 0);
   return v === 'planet' ? out.copy(home.group.position) : out.set(0, 0, 0);
 }
 
@@ -561,7 +591,10 @@ export function update(dt, vis, extra = {}) {
   // le Soleil reste fixe dans le ciel (pas d'effet de tourner autour de lui).
   if (view === 'system' && !trans) orbitTime += dt;
   placeBodies();
-  for (const b of Object.values(bodies)) b.mesh.rotation.y += dt * (b.def.home ? 0.012 : 0.03);
+  for (const b of Object.values(bodies)) {
+    b.mesh.rotation.y += dt * (b.def.home ? 0.012 : 0.03);
+    for (const m of b.moons || []) m.arm.rotation.y += (dt * TAU) / m.p;
+  }
   home.clouds.rotation.y += dt * 0.0135;
   geo.rotation.y = home.mesh.rotation.y;
   moon.pivot.rotation.y = (time * TAU) / 320;
@@ -662,13 +695,24 @@ export function update(dt, vis, extra = {}) {
   sun.material.uniforms.uTime.value = time;
   sun.material.uniforms.uCat.value = o.catalyseur > 0 ? 0.1 + 0.9 * cat : 0;
   sunGlow.material.color.setRGB(1.0 - cat * 0.2, 0.85 - cat * 0.05, 0.65 + cat * 0.35);
-  sunGlow.material.opacity = 0.55 * (1 - 0.8 * cov);
-  sun.material.uniforms.uDim.value = 1 - 0.75 * cov;
+  sunGlow.material.opacity = (view === 'sun' && !trans ? 0.12 : 0.55) * (1 - 0.8 * cov);
+  // De près, l'étoile est rendue moins éblouissante pour qu'on en voie la surface.
+  const nearSun = view === 'sun' && !trans ? 1 : 0;
+  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (nearSun ? 0.2 : 1);
+  sun.material.uniforms.uNear.value = nearSun;
 
   // Deux échelles. Carte du système : le Soleil et l'essaim à leur place.
   // Sur un astre (ou au trou de ver) : échelle quasi réelle — le Soleil est un petit disque à l'infini,
   // dans sa vraie direction, qui ne bouge pas quand on tourne ; l'essaim et les autres astres sont trop loin pour se voir.
-  const isLocal = viewBlend < 0.06;
+  const isLocal = viewBlend < 0.06 && view !== 'sun' && !(trans && trans.from === 'sun');
+  const atSun = view === 'sun' || (trans && trans.from === 'sun');
+  corona.visible = atSun;
+  if (atSun) {
+    corona.quaternion.copy(camera.quaternion);
+    corona.material.uniforms.uTime.value = time;
+    corona.material.uniforms.uDim.value = 1 - 0.7 * cov;
+  }
+  sunGlow.scale.setScalar(SUN_R * (atSun ? 3.2 : 6));
   sun.visible = sunGlow.visible = !isLocal;
   if (isLocal) dyson.mesh.visible = false;
   farSun.visible = isLocal;
@@ -713,7 +757,7 @@ export function update(dt, vis, extra = {}) {
   lu.uAsp.value = camera.aspect;
   // Implosion : éblouissement, halo renforcé, secousse.
   flashEl.style.opacity = gate.screenFlash.toFixed(3);
-  bloomPass.strength = 0.55 + 2.5 * gate.screenFlash;
+  bloomPass.strength = (view === 'sun' && !trans ? 0.25 : 0.55) + 2.5 * gate.screenFlash;
   const sh = gate.shake * 0.35;
   const shakeV = new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
   camera.position.add(shakeV);

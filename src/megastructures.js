@@ -252,11 +252,13 @@ const SWIRL_FS = /* glsl */`
 uniform float uTime, uCore, uOn;
 varying vec2 vUv;
 ${WNOISE}
-// Une couche de filaments : des stries fines le long d'une spirale logarithmique,
-// qui tournent (plus vite près du centre) et tombent lentement vers l'intérieur.
+// Une couche de filaments : des stries fines le long d'une spirale logarithmique FIXE.
+// Le motif glisse le long de la spirale vers le centre (la matière tombe en tournant) :
+// la forme ne s'enroule jamais davantage, même après des heures.
 float layer(float a, float lr, float r, float k, float w, float fall, float seed){
-  float c = a - k * lr + uTime * w * pow(max(r, .08), -1.5) * .08;
-  float v = lr * 1.3 + uTime * fall;
+  float s = lr + uTime * fall * (1. + w);   // position le long de la spirale, qui avance vers l'intérieur
+  float c = a - k * s;
+  float v = s * 1.3;
   vec2 cc = vec2(cos(c), sin(c));
   float n = fbm(vec3(cc * 3.5 + seed, v * 1.2));
   float m = fbm(vec3(cc * 1.2 - seed, v * .5 + 7.));
