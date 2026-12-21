@@ -1511,3 +1511,19 @@ button.sv-c:hover { background: rgba(111, 232, 255, .28); }
 .sv-l { display: flex; gap: 16px; align-items: center; font-size: 12px; color: #8f9abb; flex-wrap: wrap; } .sv-l i { font-style: normal; color: #ff7a7a; } .sv-l .g { color: #ff9c7a; } .sv-l .s { color: #ffe08c; } .sv-l .yb { margin-left: auto; }
 .sv-c.op.e i { display: flex; gap: 3px; margin-top: 4px; font-size: 0; } .sv-c.op.e i::before { content: none; }
 .sv-dot { display: inline-block; width: 7px; height: 7px; background: #ff5a5a; transform: rotate(45deg); }
+/* v0.29 : chaîne d'assemblage et calcul de tir */
+#yd-body { grid-template-columns: 0.9fr 1.35fr 1.1fr; }
+.lns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ln { padding: 9px 10px; background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px rgba(140, 190, 255, .1); display: flex; flex-direction: column; gap: 6px; }
+.ln-h b { display: block; font-size: 13px; color: #eef1ff; } .ln-h span { font-size: 11px; color: #6d7695; }
+.ln-p { font-size: 12px; color: #cfd6ea; min-height: 16px; }
+.ln-g { position: relative; height: 14px; background: rgba(255, 255, 255, .05); opacity: .45; }
+.ln-g.on { opacity: 1; }
+.ln-g i { position: absolute; left: 40%; width: 20%; top: 0; bottom: 0; background: rgba(127, 255, 212, .3); }
+.ln-g s { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1px; background: #fff; text-decoration: none; }
+.ln .yb { justify-content: center; } .ln .yb:disabled { opacity: .35; cursor: default; }
+.yw { display: flex; gap: 6px; font-size: 18px; color: #6fe8ff; }
+#shot-cv { display: block; width: 100%; height: 230px; background: rgba(0, 0, 0, .3); }
+.sh-s { display: flex; flex-direction: column; gap: 2px; } .sh-s label { display: grid; grid-template-columns: 70px 1fr; align-items: center; font-size: 12px; color: #9aa4c4; }
+.yl-t { grid-template-columns: repeat(3, 1fr); } .yl-t button { padding: 4px 6px; }
+#yard .yp p { display: none; }

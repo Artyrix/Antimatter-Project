@@ -8,11 +8,12 @@ import {
   AUTO, events as gameEvents, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
+import { worldXY, shot, shotFactor } from './orbits.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
-  CREW, crewMax, crewUsed, setCrew, obsMult, campMult } from './systems.js';
+  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
@@ -71,6 +72,7 @@ export function init(callbacks) {
   window.addEventListener('pointerup', () => { if (instDrag) { instDrag = null; save(); } });
   startAtoms();
   $('#yard').addEventListener('click', onYardClick);
+  $('#yard').addEventListener('input', (e) => { const k = e.target.dataset.shot; if (k === 'a') shotA = +e.target.value; else if (k === 'p') shotP = +e.target.value; else if (k === 'c') shotC = +e.target.value; });
   $('#sys-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'sys' ? null : 'sys'); });
   $('#syst').addEventListener('click', onSysClick);
   $('#syst').addEventListener('pointerdown', sysMapClick);
@@ -1302,6 +1304,7 @@ function drawInst() {
 export function skyFrame(info) {
   drawInst();
   drawSys();
+  drawYard();
   const hit = $('#skyhit'), edge = $('#skyedge');
   if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
   if (info.inView) {
@@ -1603,7 +1606,7 @@ function drawSys() {
   const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
   const cx = W / 2, cy = H / 2, K = Math.min(W, H) * 0.46 / Math.sqrt(4.3), t = (state.playTime || 0);
   const R = (au) => Math.sqrt(au) * K;
-  const pos = (au, i) => { const a = i * 1.7 + t * 0.02 / Math.pow(au, 1.5); return [cx + Math.cos(a) * R(au), cy + Math.sin(a) * R(au) * 0.92]; };
+  const pos = (au, i, id) => { const v = worldXY(id, t); return [cx + v[0] * K, cy + v[1] * K]; };
   const g = x.createRadialGradient(cx, cy, 0, cx, cy, 34); g.addColorStop(0, '#fff6d8'); g.addColorStop(0.35, '#ffd27a'); g.addColorStop(1, 'rgba(255,156,58,0)');
   x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 34, 0, Math.PI * 2); x.fill();
   const worlds = [{ id: 'planet', au: 1, i: 2.2, c: '#6fe8ff', n: 'Berceau' }, ...PLANETS.map((p, i) => ({ id: p.id, au: p.au, i, c: state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695', n: p.name, p }))];
@@ -1612,7 +1615,7 @@ function drawSys() {
   for (const w of worlds) { x.strokeStyle = sysSel === w.id ? 'rgba(111,232,255,.45)' : 'rgba(140,190,255,.12)'; x.beginPath(); x.ellipse(cx, cy, R(w.au), R(w.au) * 0.92, 0, 0, Math.PI * 2); x.stroke(); }
   const P0 = {};
   for (const w of worlds) {
-    const [px, py] = pos(w.au, w.i); P0[w.id] = [px, py];
+    const [px, py] = pos(w.au, w.i, w.id); P0[w.id] = [px, py];
     const r = w.id === 'colosse' ? 9 : w.id === 'glacis' ? 7 : 5;
     x.fillStyle = w.c; x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
     if (sysSel === w.id) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(px, py, r + 5, 0, Math.PI * 2); x.stroke(); x.lineWidth = 1; }
@@ -1642,14 +1645,52 @@ function sysMapClick(e) {
 }
 
 // ---------- Chantier stellaire ----------
-let yardSig = '', exploPick = null;
+let yardSig = '', exploPick = null, shotA = 0.5, shotP = 0.4, shotC = 0;
+// Calcul de tir courant (vers la cible choisie), et dessin animé de la chaîne et de la carte de tir.
+const curShot = () => shot(state.playTime || 0, exploPick, shotA, shotP, shotC);
+function drawYard() {
+  if ($('#yard').hidden) return;
+  const y = state.yard;
+  for (let i = 0; i < 4; i++) {
+    const it = y.line[i], c = $(`[data-lnc="${i}"]`); if (!c) return;
+    c.style.left = `${(stageCursor(state, i) * 100).toFixed(1)}%`;
+    const pe = $(`[data-lnp="${i}"]`), be = $(`[data-lnb="${i}"]`), bt = $(`[data-place="${i}"]`);
+    const txt = it ? `${PROBES[it.k].icon} ${PROBES[it.k].name}${it.left <= 0 ? ' · prête, attend le poste suivant' : ''}` : 'libre';
+    if (pe.textContent !== txt) pe.textContent = txt;
+    be.style.width = it ? `${((1 - it.left / it.dur) * 100).toFixed(1)}%` : '0';
+    bt.disabled = !it || it.left <= 0;
+    c.parentElement.classList.toggle('on', !!it && it.left > 0);
+  }
+  const cv = $('#shot-cv');
+  if (cv && cv.clientWidth && exploPick) {
+    const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
+    const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
+    const S0 = curShot(), K = Math.min(W, H) * 0.47 / Math.sqrt(4.3), cx = W / 2, cy = H / 2, P = (v) => [cx + v[0] * K, cy + v[1] * K], t = state.playTime || 0;
+    x.fillStyle = '#ffd27a'; x.beginPath(); x.arc(cx, cy, 5, 0, Math.PI * 2); x.fill();
+    for (const id of ['planet', ...PLANETS.map((p) => p.id)]) {
+      const r = Math.sqrt(id === 'planet' ? 1 : PL[id].au) * K;
+      x.strokeStyle = 'rgba(140,190,255,.1)'; x.beginPath(); x.ellipse(cx, cy, r, r * 0.92, 0, 0, Math.PI * 2); x.stroke();
+      const [px, py] = P(worldXY(id, t)), tg = id === exploPick, as = id === S0.assist;
+      x.fillStyle = id === 'planet' ? '#6fe8ff' : tg ? '#ff9c7a' : as ? '#ffe08c' : '#6d7695'; x.beginPath(); x.arc(px, py, tg || id === 'planet' ? 5 : 3.5, 0, Math.PI * 2); x.fill();
+      if (tg) { x.strokeStyle = '#ff9c7a'; x.beginPath(); x.arc(px, py, 0.55 * K * 0.5 + 6, 0, Math.PI * 2); x.stroke(); }
+      if (as) { x.strokeStyle = '#ffe08c'; x.beginPath(); x.arc(px, py, 0.2 * K + 2, 0, Math.PI * 2); x.stroke(); }
+    }
+    x.strokeStyle = S0.score > 0.7 ? '#7fffd4' : S0.score > 0.2 ? '#ffe08c' : '#ff7a7a'; x.lineWidth = 1.6; x.setLineDash([5, 4]); x.beginPath();
+    S0.pts.forEach((pt, i) => { const [px, py] = P(pt); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); x.setLineDash([]); x.lineWidth = 1;
+    const [ex, ey] = P(S0.E); x.strokeStyle = '#fff'; x.beginPath(); x.moveTo(ex - 4, ey - 4); x.lineTo(ex + 4, ey + 4); x.moveTo(ex + 4, ey - 4); x.lineTo(ex - 4, ey + 4); x.stroke();
+    const st = $('#shot-st'), f = shotFactor(S0.score, S0.assist), T0 = Math.round(flightTime(PL[exploPick].au) * f);
+    const html = `Précision <b class="${S0.score > 0.7 ? 'ok' : S0.score > 0.2 ? '' : 'red'}">${Math.round(S0.score * 100)} %</b>${S0.assist ? ` · <b style="color:#ffe08c">assistance de ${PL[S0.assist].name}</b>` : ''} · vol <b>${dur(T0)}</b>`;
+    if (st.innerHTML !== html) st.innerHTML = html;
+  }
+}
 const siteName = (loc) => (loc === 'planet' ? 'Berceau' : PL[loc].name);
 function renderYard() {
   $('#yard-btn').hidden = !yardOpen();
   const w = $('#yard');
   if (w.hidden) return;
   const y = state.yard, built = Object.values(y.lv).some((v) => v > 0);
-  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
+  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, exploPick, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
   if (sig !== yardSig) {
     yardSig = sig;
     const sites = yardSites().map((loc) => {
@@ -1663,14 +1704,22 @@ function renderYard() {
       return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${y.hangar[k] || 0} au hangar</em></div><p>${P.desc}</p>
         <div class="yp-c" data-live="pc:${k}"></div><div class="yp-a"><button class="yb go" data-build="${k}">Fabriquer</button>${autoB}</div></div>`;
     }).join('');
-    const q = y.queue.map((it, i) => `<div class="yq"><i>${PROBES[it.k].icon}</i><b>${PROBES[it.k].name}</b>${i === 0 ? '<div class="ic-bar"><s data-live="q0"></s></div>' : '<em>en attente</em>'}</div>`).join('') || '<div class="yq none">Rien en fabrication.</div>';
+    const q = y.queue.length ? `<div class="yw">${y.queue.map((it) => `<span title="${PROBES[it.k].name}">${PROBES[it.k].icon}</span>`).join('')}</div>` : '<div class="yq none">Aucune commande en attente.</div>';
+    const line = STAGES.map((st, i) => `<div class="ln" data-ln="${i}"><div class="ln-h"><b>${i + 1}. ${st.name}</b><span>${st.what}</span></div>
+      <div class="ln-p" data-lnp="${i}"></div><div class="ic-bar"><s data-lnb="${i}"></s></div>
+      <div class="ln-g"><i></i><s data-lnc="${i}"></s></div><button class="yb" data-place="${i}">Poser</button></div>`).join('');
     const tg = exploreTargets();
     if (!tg.some((p) => p.id === exploPick)) exploPick = tg.length ? tg[0].id : null;
-    const launchE = (y.hangar.explo || 0) > 0 ? (tg.length ? `<div class="yl"><span>Destination de la sonde d'exploration</span><div class="yl-t">${tg.map((p) => `<button class="${exploPick === p.id ? 'on' : ''}" data-tgt="${p.id}"><b>${p.name}</b><em>${p.au} UA · ${dur(flightTime(p.au))}</em></button>`).join('')}</div><button class="yb go" data-launch="explo">Lancer vers ${PL[exploPick].name}</button></div>` : '<div class="yl"><span>Tous les mondes sont explorés ou visés.</span></div>') : '';
+    const launchE = (y.hangar.explo || 0) > 0 ? (tg.length ? `<div class="yl"><span>Calcul de tir · sonde d'exploration</span><div class="yl-t">${tg.map((p) => `<button class="${exploPick === p.id ? 'on' : ''}" data-tgt="${p.id}"><b>${p.name}</b><em>${String(p.au).replace('.', ',')} UA</em></button>`).join('')}</div>
+      <canvas id="shot-cv"></canvas>
+      <div class="sh-s"><label>Angle<input type="range" class="ic-rg" data-shot="a" min="0" max="1" step="0.001" value="${shotA}"></label><label>Poussée<input type="range" class="ic-rg" data-shot="p" min="0" max="1" step="0.001" value="${shotP}"></label><label>Courbure<input type="range" class="ic-rg" data-shot="c" min="-1" max="1" step="0.01" value="${shotC}"></label></div>
+      <div class="ic-st" id="shot-st"></div><button class="yb go" data-launch="explo">Lancer vers ${PL[exploPick].name}</button></div>` : '<div class="yl"><span>Tous les mondes sont explorés ou visés.</span></div>') : '';
     const launchD = (y.hangar.dyson || 0) > 0 ? `<div class="yl"><span>${y.hangar.dyson} sonde${y.hangar.dyson > 1 ? 's' : ''} de l'essaim prête${y.hangar.dyson > 1 ? 's' : ''}</span><button class="yb go" data-launch="dyson">Lancer vers l'étoile</button>${y.hangar.dyson > 1 ? '<button class="yb" data-launch="dyson-all">Tout lancer</button>' : ''}</div>` : '';
     $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Recherchez « Navigation interplanétaire » pour ouvrir le chantier stellaire.</div>' : `
-      <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div><p class="yd-p">Un chantier par monde : Berceau, puis chaque colonie. Leurs niveaux s'additionnent pour la vitesse de fabrication.</p>${sites}</div>
-      <div class="yc"><div class="yk">Fabrication <em>${y.queue.length}/${YARD_QMAX}</em></div>${built ? '' : '<p class="yd-p red">Bâtissez d\'abord un chantier.</p>'}${plans}<div class="yk">File</div>${q}</div>
+      <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div><p class="yd-p">Un chantier par monde ; leurs niveaux s'additionnent pour la vitesse de la chaîne.</p>${sites}
+        <div class="yk">Commandes <em>${y.queue.length}/${YARD_QMAX}</em></div>${built ? '' : '<p class="yd-p red">Bâtissez d\'abord un chantier.</p>'}${plans}</div>
+      <div class="yc"><div class="yk">Chaîne d'assemblage</div><p class="yd-p">Quatre postes travaillent en même temps. Cliquez <b>Poser</b> quand le curseur est dans la <b>zone verte</b> : l'étape se termine d'un coup. À côté, le poste perd ${STAGE_MISS} s.</p>
+        <div class="lns">${line}</div><div class="yk">En attente</div>${q}</div>
       <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${!launchE && !launchD ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
         ${hasEffect('autolaunch') ? '<div class="ic-auto on">⚙ Lancements automatiques · Contrôle de mission</div>' : autoLine('autolaunch', 'g-mission')}
         <div class="yk">En vol</div><div id="yd-fl"></div></div>`;
@@ -1683,7 +1732,7 @@ function renderYard() {
     else if (k === 'pc') { const c = probeCostOf(v); const ok = state.am >= c.am && Object.entries(c.parts).every(([p, n]) => state.part[p] >= n);
       el.innerHTML = `${am(c.am)} ${Object.entries(c.parts).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}`;
       const bt = el.parentElement.querySelector('[data-build]'); if (bt) bt.classList.toggle('no', !ok || !built || y.queue.length >= YARD_QMAX); }
-    else if (k === 'q0' && y.queue[0]) el.style.width = `${((1 - y.queue[0].left / y.queue[0].dur) * 100).toFixed(1)}%`;
+
   }
   const fl = $('#yd-fl');
   if (fl) fl.innerHTML = y.flights.length ? y.flights.map((f) => `<div class="yq"><i>${PROBES[f.k].icon}</i><b>${f.k === 'dyson' ? 'Vers l\'étoile' : `Vers ${PL[f.to].name}`}</b><div class="ic-bar"><s style="width:${((1 - f.left / f.dur) * 100).toFixed(1)}%"></s></div><em>${dur(f.left)}</em></div>`).join('') : '<div class="yq none">Aucune sonde en vol.</div>';
@@ -1694,9 +1743,11 @@ function onYardClick(e) {
   if ((b = g('[data-yup]'))) { if (!upgradeYard(b.dataset.yup)) return; Sfx.upgrade(); }
   else if ((b = g('[data-build]'))) { if (!buildProbe(b.dataset.build)) { toast('Il manque de l\'antimatière, des particules, un chantier, ou la file est pleine.', 3); return; } Sfx.buy(2); }
   else if ((b = g('[data-tgt]'))) { exploPick = b.dataset.tgt; Sfx.tick(); }
+  else if ((b = g('[data-place]'))) { const r0 = placeStage(state, +b.dataset.place); if (r0 === 'hit') Sfx.capture(); else if (r0 === 'miss') Sfx.tick(); else return; drawYard(); save(); return; }
   else if ((b = g('[data-launch]'))) {
     const k = b.dataset.launch;
     if (k === 'dyson-all') { while (state.yard.hangar.dyson > 0) launchProbe('dyson', 'sun'); }
+    else if (k === 'explo') { const S0 = curShot(); if (!launchProbe(k, exploPick, { score: S0.score, assist: S0.assist })) return; }
     else if (!launchProbe(k, exploPick)) return;
     Sfx.capture();
   }

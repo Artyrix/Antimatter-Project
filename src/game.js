@@ -1,6 +1,7 @@
 // État de la partie, économie et sauvegarde.
 import { artFx, tickForge, MAT_IDS, A as ARTS_BY_ID } from './forge.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
+import { shotFactor } from './orbits.js';
 import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
@@ -338,7 +339,7 @@ export function upgradeYard(loc) {
 }
 export const yardUpCost = (loc) => yardCost(yardLv(loc)) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
 // Une sonde de Dyson coûte ce que coûterait le prochain satellite, en comptant celles déjà en route.
-const dysonPending = () => state.yard.hangar.dyson + state.yard.queue.filter((q) => q.k === 'dyson').length + state.yard.flights.filter((f) => f.k === 'dyson').length;
+const dysonPending = () => state.yard.hangar.dyson + state.yard.queue.filter((q) => q.k === 'dyson').length + state.yard.line.filter((q) => q && q.k === 'dyson').length + state.yard.flights.filter((f) => f.k === 'dyson').length;
 export const probeCostOf = (k) => probeCost(state, k, costOf(B.dyson, 1 + dysonPending()) - costOf(B.dyson, dysonPending()));
 export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES[k].tech));
 export function buildProbe(k) {
@@ -346,17 +347,18 @@ export function buildProbe(k) {
   const c = probeCostOf(k);
   if (!canPay(state, c)) return false;
   pay(state, c);
-  state.yard.queue.push({ k, left: PROBES[k].build, dur: PROBES[k].build });
+  state.yard.queue.push({ k });
   return true;
 }
 // Cibles d'exploration : les mondes du système pas encore explorés (ni déjà visés).
 export const exploreTargets = () => PLANETS.filter((p) => !state.explored.includes(p.id) && !state.survey[p.id] && !state.yard.flights.some((f) => f.to === p.id));
-export function launchProbe(k, to) {
+// q : qualité du tir ({ score 0 à 1, assist }) ; sans calcul de tir, un tir moyen.
+export function launchProbe(k, to, q = { score: 0.6, assist: null }) {
   if (!(state.yard.hangar[k] > 0)) return false;
   if (k === 'explo') { if (!exploreTargets().some((p) => p.id === to)) return false; }
   else to = 'sun';
   state.yard.hangar[k]--;
-  const t = k === 'dyson' ? 30 : flightTime(PL[to].au);
+  const t = k === 'dyson' ? 30 : Math.round(flightTime(PL[to].au) * shotFactor(q.score, q.assist));
   state.yard.flights.push({ k, to, left: t, dur: t });
   return true;
 }

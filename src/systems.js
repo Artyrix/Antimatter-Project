@@ -80,12 +80,29 @@ export const yardTotal = (s) => Object.values(s.yard.lv).reduce((a, b) => a + b,
 // Vitesse de fabrication : la somme des niveaux de tous les chantiers.
 export const yardSpeed = (s) => yardTotal(s);
 export const YARD_QMAX = 5;
+// La chaîne d'assemblage : quatre postes qui travaillent en même temps, chacun sur une sonde.
+export const STAGES = [
+  { id: 'chassis', name: 'Châssis', what: 'antimatière' },
+  { id: 'moteur', name: 'Moteur', what: 'protons' },
+  { id: 'charge', name: 'Charge utile', what: 'capteurs ou collecteur' },
+  { id: 'essai', name: 'Essai', what: 'contrôle final' },
+];
+// Le petit jeu de rythme : un curseur balaie chaque poste ; « Poser » dans la zone verte termine l'étape.
+export const STAGE_GREEN = [0.4, 0.6], STAGE_MISS = 3;
+export const stageCursor = (s, i) => ((s.playTime || 0) * 0.45 + i * 0.27) % 1;
+export function placeStage(s, i) {
+  const it = s.yard.line[i];
+  if (!it || it.left <= 0) return null;
+  const c = stageCursor(s, i);
+  if (c >= STAGE_GREEN[0] && c <= STAGE_GREEN[1]) { it.left = 0; return 'hit'; }
+  it.left = Math.min(it.dur * 2, it.left + STAGE_MISS); return 'miss';
+}
 
 export function freshSystems() {
   return {
     part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], accBoost: 0, accLock: 0, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
-    yard: { lv: {}, queue: [], hangar: { explo: 0, dyson: 0 }, flights: [], autoBuild: null, autoLaunch: false },
+    yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [], survey: {}, worlds: {},
   };
 }
@@ -97,6 +114,7 @@ export function sanitizeSystems(s) {
   if (!Array.isArray(s.coilV) || s.coilV.length !== 3) s.coilV = f.coilV.slice();
   s.yard = { ...f.yard, ...s.yard, hangar: { ...f.yard.hangar, ...(s.yard.hangar || {}) } };
   if (!Array.isArray(s.yard.queue)) s.yard.queue = [];
+  if (!Array.isArray(s.yard.line) || s.yard.line.length !== 4) s.yard.line = [null, null, null, null];
   if (!Array.isArray(s.yard.flights)) s.yard.flights = [];
   if (!Array.isArray(s.explored)) s.explored = [];
   for (const c of s.colonies || []) if (!s.explored.includes(c)) s.explored.push(c);
@@ -182,10 +200,17 @@ export function tickSystems(s, dt, ctx) {
   changed = changed || (s.owned.laser > 0) || (s.owned.magneto > 0) || (s.owned.collune > 0);
   // Chantier : fabrication, puis vols des sondes.
   const y = s.yard, sp = yardSpeed(s);
-  if (sp > 0 && y.queue.length) {
-    const it = y.queue[0];
-    it.left -= dt * sp;
-    if (it.left <= 0) { y.queue.shift(); y.hangar[it.k] = (y.hangar[it.k] || 0) + 1; ctx.onBuilt && ctx.onBuilt(it.k); }
+  if (sp > 0) {
+    // Du dernier poste au premier : une sonde terminée sort, les autres avancent si le poste suivant est libre.
+    for (let i = 3; i >= 0; i--) {
+      const it = y.line[i];
+      if (!it) continue;
+      if (it.left > 0) it.left = Math.max(0, it.left - dt * sp);
+      if (it.left > 0) continue;
+      if (i === 3) { y.line[3] = null; y.hangar[it.k] = (y.hangar[it.k] || 0) + 1; ctx.onBuilt && ctx.onBuilt(it.k); }
+      else if (!y.line[i + 1]) { y.line[i + 1] = { k: it.k, left: it.dur, dur: it.dur }; y.line[i] = null; }
+    }
+    if (!y.line[0] && y.queue.length) { const q = y.queue.shift(); const d = PROBES[q.k].build / 4; y.line[0] = { k: q.k, left: d, dur: d }; }
   }
   const arrived = [];
   for (const f of y.flights) { f.left -= dt; if (f.left <= 0) arrived.push(f); }
@@ -211,7 +236,7 @@ export function probeAvail(s, k, hasTech) { const P = PROBES[k]; return !P.tech 
 export function probeCost(s, k, dysonCost) {
   if (k === 'dyson') return { am: dysonCost, parts: PROBES.dyson.parts };
   const n = s.explored.length + Object.keys(s.survey || {}).length
-    + s.yard.queue.filter((q) => q.k === 'explo').length + s.yard.hangar.explo + s.yard.flights.filter((f) => f.k === 'explo').length;
+    + s.yard.queue.filter((q) => q.k === 'explo').length + s.yard.line.filter((q) => q && q.k === 'explo').length + s.yard.hangar.explo + s.yard.flights.filter((f) => f.k === 'explo').length;
   return { am: PROBES.explo.am * Math.pow(10, n), parts: { p: PROBES.explo.parts.p * (1 + n) } };
 }
 export function canPay(s, cost) { return s.am >= cost.am && Object.entries(cost.parts).every(([p, n]) => s.part[p] >= n); }
