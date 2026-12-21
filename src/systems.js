@@ -1,4 +1,4 @@
-import { freshVac, vacYield, vacAuto } from './vacuum.js';
+import { freshVac, vacYield, vacAuto, vacNowOf } from './vacuum.js';
 // Commandes des méthodes (phase I) et Chantier stellaire : tout se règle à la main, puis s'automatise.
 // Fonctions pures sur l'état (pas d'import de game.js : il les appelle).
 //  - Extraction du vide : produit des particules, on choisit lesquelles favoriser.
@@ -166,11 +166,9 @@ export function partRates(s, hasTech) {
   const out = {};
   for (const k of PART_IDS) out[k] = 0;
   if (!ids.length || !tot) { out.d += (s.owned.catapulte || 0) * ICE_D * s.cargo.ice; return out; }
-  // Répartition du dernier réglage validé (avant tout réglage : parts égales). Une particule débloquée depuis
-  // le réglage n'a rien tant qu'on n'a pas réamorcé une chambre.
-  const sh = s.vac && s.vac.sh, y = tot * vacYield(s.vac || {});
-  if (!sh) for (const k of ids) out[k] = y / ids.length;
-  else { let z = 0; for (const k of ids) z += sh[k] || 0; for (const k of ids) out[k] = y * (sh[k] || 0) / (z || 1); }
+  // Répartition donnée par le réglage des trois ondes.
+  const { sh, eff } = vacNowOf(s.vac, ids), y = tot * vacYield(eff);
+  for (const k of ids) out[k] = y * sh[k];
   out.d += (s.owned.catapulte || 0) * ICE_D * s.cargo.ice; // glace lunaire livrée par la catapulte
   return out;
 }
@@ -186,12 +184,12 @@ export function tickSystems(s, dt, ctx) {
   const { hasTech, auto } = ctx;
   // Particules : production, puis consommation par les recettes ; l'approvisionnement fixe le rendement.
   const prod = partRates(s, hasTech), use = partUse(s);
-  if (auto.focus && !s.vac.open) {
-    // Automate : quand la particule la plus demandée change (ou toutes les 2 min), il réamorce et règle, plafonné.
+  if (auto.focus) {
+    // Automate : quand la particule la plus demandée change (ou toutes les 2 min), il règle les ondes, plafonné.
     const ids = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
     const want = ids.slice().sort((a, b) => (use[b] - s.part[b] / 60) - (use[a] - s.part[a] / 60))[0];
     s.vac.autoAt = (s.vac.autoAt || 0) + dt;
-    if (want && use[want] > 0 && (want !== s.vac.want || s.vac.autoAt > 120 || !ids.every((k) => s.vac.sh && k in s.vac.sh))) { s.vac.autoAt = 0; vacAuto(s.vac, ids, want, auto.plusB ? 0.85 : 0.7); s.vfocus = want; }
+    if (want && use[want] > 0 && (want !== s.vac.want || s.vac.autoAt > 120)) { s.vac.autoAt = 0; vacAuto(s.vac, ids, want, auto.plusB ? 0.85 : 0.7); s.vfocus = want; }
   }
   for (const k of PART_IDS) s.part[k] += prod[k] * dt;
   let changed = false;

@@ -1,7 +1,8 @@
 // Extraction du vide : trois ondes couplées excitent le vide entre les plaques. Chaque particule résonne dans sa bande
 // du spectre ; l'énergie qui y tombe la produit, celle qui tombe à côté est perdue. Les ondes interfèrent (phases) et
 // chaque curseur déplace aussi les deux autres. Chaque « chambre » (graine) tire de nouvelles bandes et de nouveaux
-// couplages : pour changer la répartition, on réamorce une chambre et on règle à nouveau. Jamais de réglage parfait.
+// couplages. La chambre d'une partie est fixe : les curseurs se règlent à tout moment, et un même réglage redonne
+// toujours la même répartition. Jamais de réglage parfait.
 const TAU = Math.PI * 2, N = 160;
 export const VAC_W = 0.03;
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -38,16 +39,15 @@ export function vacShares(C, s, ids) {
   for (const k of ids) sh[k] = (E[k] + fl) / sum;
   return { sh, eff: Math.min(1, inb / Math.max(1e-9, tot) * 1.6) };
 }
-export const freshVac = () => ({ seed: 1, s: [0.5, 0.5, 0.5], open: false, sh: null, eff: 0.85, n: 0, autoAt: 0, want: '' });
-export function vacOpen(v) { v.seed = (Math.random() * 1e9) | 0; v.s = [Math.random(), Math.random(), Math.random()]; v.open = true; v.n = (v.n || 0) + 1; }
-export function vacValidate(v, ids) { const r = vacShares(chamber(v.seed, ids), v.s, ids); v.sh = r.sh; v.eff = r.eff; v.open = false; return r; }
+export const freshVac = () => ({ seed: (Math.random() * 1e9) | 0, s: [0.5, 0.5, 0.5], n: 0, autoAt: 0, want: '' });
+export const vacNowOf = (v, ids) => vacShares(chamber(v.seed, ids), v.s, ids);
 // Automate : nouvelle chambre, cherche un réglage qui favorise « want » jusqu'à un plafond (il ne vise pas la perfection).
 export function vacAuto(v, ids, want, cap) {
-  v.seed = (Math.random() * 1e9) | 0; const C = chamber(v.seed, ids);
+  const C = chamber(v.seed, ids);
   let best = null, bs = -1;
   for (let t = 0; t < 160; t++) { const s = [Math.random(), Math.random(), Math.random()], r = vacShares(C, s, ids), sc = Math.min(r.sh[want] || 0, cap) + 0.25 * r.eff; if (sc > bs) { bs = sc; best = [s, r]; } }
-  v.s = best[0]; v.sh = best[1].sh; v.eff = best[1].eff; v.open = false; v.want = want;
+  v.s = best[0]; v.want = want;
   return best[1];
 }
 // Débit total : ×0,5 sans énergie captée, ×1 vers 83 %, ×1,1 au mieux.
-export const vacYield = (v) => 0.5 + 0.6 * (v.eff ?? 0.85);
+export const vacYield = (eff) => 0.5 + 0.6 * eff;

@@ -11,7 +11,7 @@ import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
 import { GUIDE_STEPS, PAGE_NAME } from './guide.js';
 import { TASKS, crewTotal, crewFree, toggleCrew, PLUS } from './automation.js';
-import { chamber, spectrum, waveFreqs, vacShares, vacOpen, vacValidate } from './vacuum.js';
+import { chamber, spectrum, waveFreqs, vacShares } from './vacuum.js';
 import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap, sysMult } from './systems.js';
@@ -77,7 +77,7 @@ export function init(callbacks) {
     const t = e.target;
     if (t.dataset.freq) state.lfreq = +t.value;
     else if (t.dataset.coil) { setCoil(state, +t.dataset.coil, +t.value); state.coilFix = (state.coilFix || 0) + 1; }
-    else if (t.dataset.wave && state.vac.open) state.vac.s[+t.dataset.wave] = +t.value;
+    else if (t.dataset.wave) state.vac.s[+t.dataset.wave] = +t.value;
     else return;
     invalidate();
   };
@@ -86,7 +86,7 @@ export function init(callbacks) {
   $('#pins').addEventListener('click', onPinClick);
   $('#pins').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
   $('#inst').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
-  window.addEventListener('pointerup', () => { if (instDrag) { instDrag = null; save(); } });
+  window.addEventListener('pointerup', () => { if (instDrag) { if (instDrag.dataset.wave != null) { state.vac.n = (state.vac.n || 0) + 1; const r0 = vacNow(); logPush('vide', `Réglage · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')} · énergie ${Math.round(r0.eff * 100)} %`); } instDrag = null; save(); } });
   startAtoms();
   $('#yard').addEventListener('click', onYardClick);
   $('#yard').addEventListener('input', (e) => { const k = e.target.dataset.shot; if (k === 'a') shotA = +e.target.value; else if (k === 'p') shotP = +e.target.value; else if (k === 'c') shotC = +e.target.value; });
@@ -1651,16 +1651,11 @@ function drawSpectrum(f) {
 const WAVE_C = ['#ff8ce6', '#8cc8ff', '#c8ff8c'];
 const vIds = () => PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
 // Répartition affichée : en cours de réglage, l'aperçu ; sinon le réglage validé.
-function vacNow() {
-  const v = state.vac, ids = vIds();
-  if (v.open) return { ...vacShares(chamber(v.seed, ids), v.s, ids), live: true };
-  if (v.sh) { const sh = {}; let z = 0; for (const k of ids) z += v.sh[k] || 0; for (const k of ids) sh[k] = (v.sh[k] || 0) / (z || 1); return { sh, eff: v.eff }; }
-  const sh = {}; for (const k of ids) sh[k] = 1 / ids.length; return { sh, eff: v.eff };
-}
+function vacNow() { const ids = vIds(); return vacShares(chamber(state.vac.seed, ids), state.vac.s, ids); }
 const vacFx = { p: [], acc: 0, last: 0 };
 function drawVacScene(x, W, H) {
   const now = performance.now() / 1000, dt = Math.min(0.1, now - (vacFx.last || now)); vacFx.last = now;
-  const big = H > 220, top = big ? 30 : 20, ids = vIds(), { sh, eff, live } = vacNow(), n = state.owned.vide || 0;
+  const big = H > 220, top = big ? 30 : 20, ids = vIds(), { sh, eff } = vacNow(), n = state.owned.vide || 0, live = instDrag && instDrag.dataset.wave != null, auto = autoOn('autofocus');
   x.fillStyle = '#05070e'; x.fillRect(0, 0, W, H);
   x.strokeStyle = 'rgba(140,170,220,.06)'; x.lineWidth = 1; for (let i = 1; i < 12; i++) { x.beginPath(); x.moveTo(i * W / 12, top); x.lineTo(i * W / 12, H); x.stroke(); } for (let j = 1; j < 5; j++) { x.beginPath(); x.moveTo(0, top + j * (H - top) / 5); x.lineTo(W, top + j * (H - top) / 5); x.stroke(); }
   const y1 = top + (H - top) * 0.2, y2 = top + (H - top) * 0.82, x0 = W * 0.05, x1 = W * 0.66;
@@ -1677,7 +1672,7 @@ function drawVacScene(x, W, H) {
     x.strokeStyle = PARTS[k].c; x.globalAlpha = 0.85; x.strokeRect(bx, by, W * 0.16, bh); x.globalAlpha = 0.4; x.fillStyle = PARTS[k].c; x.fillRect(bx, by + bh * (1 - fr), W * 0.16, bh * fr); x.globalAlpha = 1;
     x.fillStyle = '#eef1ff'; x.font = `700 ${big ? 13 : 11}px Rajdhani`; const lt = `${PARTS[k].icon} ${Math.round(sh[k] * 100)} %`; if (bh >= 17) x.fillText(lt, bx + 5, by + (big ? 16 : 13)); else { x.textAlign = 'right'; x.fillText(lt, bx - 5, by + bh / 2 + 4); x.textAlign = 'left'; } });
   x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, top - 6); x.font = `700 ${big ? 13 : 10}px Rajdhani`; x.fillStyle = '#ff8ce6'; x.fillText(`ÉNERGIE CAPTÉE ${Math.round(eff * 100)} %`, 6, big ? 16 : 10.5);
-  x.textAlign = 'right'; x.fillStyle = live ? '#ffe08c' : '#8f9abb'; x.fillText(live ? 'RÉGLAGE EN COURS' : 'CHAMBRE VERROUILLÉE', W - 6, big ? 16 : 10.5); x.textAlign = 'left';
+  x.textAlign = 'right'; x.fillStyle = live ? '#ffe08c' : auto ? '#7fffd4' : '#8f9abb'; x.fillText(live ? 'RÉGLAGE EN COURS' : auto ? 'RÉGLAGE AUTOMATIQUE' : 'TROIS ONDES COUPLÉES', W - 6, big ? 16 : 10.5); x.textAlign = 'left';
 }
 function drawVacSpec(x, W, H) {
   const ids = vIds(), v = state.vac, C = chamber(v.seed, ids), sp = spectrum(C, v.s), n = sp.length, big = H > 140, b = H - (big ? 16 : 13), top = 4;
@@ -1691,7 +1686,6 @@ function drawVacSpec(x, W, H) {
     x.fillStyle = c + (best ? '55' : '30'); x.beginPath(); x.moveTo(u * W, b); x.lineTo(u * W, ya); x.lineTo((i + 1) / (n - 1) * W, yb); x.lineTo((i + 1) / (n - 1) * W, b); x.fill();
     x.strokeStyle = c; x.lineWidth = 1.5; x.beginPath(); x.moveTo(u * W, ya); x.lineTo((i + 1) / (n - 1) * W, yb); x.stroke(); }
   waveFreqs(C, v.s).forEach((f, i) => { x.strokeStyle = WAVE_C[i]; x.setLineDash([3, 4]); x.beginPath(); x.moveTo(f * W, top); x.lineTo(f * W, b); x.stroke(); x.setLineDash([]); x.fillStyle = WAVE_C[i]; x.font = '700 11px Rajdhani'; x.fillText(String(i + 1), f * W + 3, top + 11); });
-  if (!v.open) { x.fillStyle = 'rgba(5,7,14,.45)'; x.fillRect(0, 0, W, H); }
 }
 
 // ---------- Accélérateurs : l'anneau à combos (module et épingle) ----------
@@ -1875,8 +1869,7 @@ function pinBody(id) {
   if (id === 'accel') return `<div class="pin-scr"><canvas class="pin-cv acc" data-pcv="accel" data-hit="1" title="Cliquez quand les paquets entrent dans la zone"></canvas></div><div class="pin-lab"><span>Faisceau</span><em>cliquez dans l'anneau au contact</em></div><div class="pin-ch">${RECIPES.accel.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.accel === r.id ? 'on' : ''}" data-rec="accel:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
   if (id === 'vide') { const v = state.vac;
     return `<div class="pin-scr"><canvas class="pin-cv" data-pcv="vide"></canvas></div><div class="pin-scr spec"><canvas class="pin-cv" data-pcv="vspec"></canvas></div>
-      ${[0, 1, 2].map((i) => `<div class="pin-lab"><span style="color:${WAVE_C[i]}">Onde ${i + 1}</span><em data-pl="wave:${i}"></em></div><div class="psl wv" style="--w:${WAVE_C[i]}"><input type="range" data-wave="${i}" min="0" max="1" step="0.001" value="${v.s[i]}" ${v.open ? '' : 'disabled'}></div>`).join('')}
-      <div class="pin-two"><button class="pin-go" data-vmod="1">${v.open ? 'Réamorcer' : 'Modifier le réglage'}</button><button class="pin-go ok" data-vok="1" ${v.open ? '' : 'disabled'}>Valider</button></div>`; }
+      ${[0, 1, 2].map((i) => `<div class="pin-lab"><span style="color:${WAVE_C[i]}">Onde ${i + 1}</span><em data-pl="wave:${i}"></em></div><div class="psl wv" style="--w:${WAVE_C[i]}"><input type="range" data-wave="${i}" min="0" max="1" step="0.001" value="${v.s[i]}"></div>`).join('')}`; }
   if (id === 'labo') return `${cv}${Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('')}`;
   if (id === 'catapulte') return `${cv}${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
   if (id === 'collune') return `${cv}<div class="pin-lab"><span>Recette de la campagne</span></div><div class="pin-ch col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.collune === r.id ? 'on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
@@ -1900,7 +1893,7 @@ function pinLive(id) {
 function renderPins() {
   const box = $('#pins');
   const ids = (state.pins || []).filter((id) => CMD_IDS.includes(id) && bOpen(id));
-  const sig = JSON.stringify([ids, state.vac.open, state.vac.seed, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state)]);
+  const sig = JSON.stringify([ids, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state)]);
   if (sig !== pinSig) {
     pinSig = sig;
     for (const el of [...box.children]) if (!ids.includes(el.dataset.pinw)) el.remove();
@@ -2074,7 +2067,7 @@ function logWatch() {
     if (P.af !== undefined && (a.fails || 0) > P.af) logPush('accel', `Raté ${a.miss || ACC_MISS} / ${ACC_MISS}`, 'red');
     if (P.al !== undefined && (a.lost || 0) > P.al) logPush('accel', 'Faisceau perdu · combo à zéro', 'red');
     P.an = a.n; P.af = a.fails || 0; P.al = a.lost || 0; }
-  for (const [j, [k, v, txt]] of [['vide', state.vac.open ? 'open' : JSON.stringify(state.vac.sh), (v) => (v === 'open' ? 'Chambre amorcée : réglage en cours' : `Réglage ${state.vac.want && autoOn('autofocus') ? 'automatique' : 'validé'} · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round((state.vac.sh?.[k] || 0) * 100)} %`).join(' · ')} · énergie ${Math.round(state.vac.eff * 100)} %`)], ['accel', state.recipe.accel, (v) => `Recette : ${RECIPES.accel.find((r) => r.id === v).name}`],
+  for (const [j, [k, v, txt]] of [['vide', state.vac.want, (v) => { const r0 = vacNow(); return `Réglage automatique · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')}`; }], ['accel', state.recipe.accel, (v) => `Recette : ${RECIPES.accel.find((r) => r.id === v).name}`],
     ['collune', state.recipe.collune, (v) => `Campagne : ${RECIPES.collune.find((r) => r.id === v).name}`], ['labo', JSON.stringify(state.crew), () => `Équipe : ${Object.entries(CREW).map(([q, C0]) => `${C0.name} ${state.crew[q]}`).join(' · ')}`],
     ['catapulte', JSON.stringify(state.cargo), () => `Soutes : ${state.cargo.reg} rég. · ${state.cargo.he3} He-3 · ${state.cargo.ice} glace`], ['labo', state.res ? state.res.id : '', (v) => v ? `Recherche lancée : ${T[v].name}` : 'Aucune recherche en cours']].entries()) {
     const key = 'e' + j; if (P[key] !== undefined && P[key] !== v) logPush(k, txt(v)); P[key] = v; }
@@ -2131,7 +2124,7 @@ function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
   const w = $('#inst');
   if (w.hidden) return;
-  const sig = JSON.stringify([instTab, state.vac.open, state.vac.seed, state.pins, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), state.owned[instTab]]);
+  const sig = JSON.stringify([instTab, state.pins, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), state.owned[instTab]]);
   if (sig !== instSig) {
     instSig = sig;
     if (!CMD_IDS.includes(instTab)) instTab = 'laser';
@@ -2144,8 +2137,8 @@ function renderInst() {
       `<div class="ic-st" data-live="coils"></div>${autoBlock('autocoil')}`);
     else if (id === 'accel') h = modCard(id, `Choisissez la <b>recette</b> : deux paquets partent en sens inverse vers un point de collision. <b>Cliquez dans l'anneau</b> quand ils entrent dans la zone : chaque collision ajoute un <b>combo</b> (+10 % de production) et accélère le faisceau. Manqué, ils refont un tour ; trois <b>ratés</b> d'affilée et le faisceau est perdu.`,
       `<div class="ic-st" data-live="sup:accel"></div>${autoBlock('autosync')}${autoBlock('autorecipe')}`);
-    else if (id === 'vide') h = modCard(id, `Trois <b>ondes</b> excitent le vide entre les plaques ; chaque particule résonne dans sa <b>bande</b> du spectre, l'énergie qui tombe à côté est perdue. Les ondes sont <b>couplées</b> (un curseur bouge les autres) et <b>interfèrent</b>. Pour changer la répartition : <b>Modifier le réglage</b> amorce une nouvelle chambre (jamais la même), réglez, puis <b>validez</b>. Aucun réglage n'est parfait.`,
-      `<div class="ic-st">Chambres amorcées : <b>${state.vac.n || 0}</b>${state.vac.open ? ' · <b class="or">réglage en cours</b> : la production garde l\'ancien réglage jusqu\'à la validation' : ''}</div>${autoBlock('autofocus')}`);
+    else if (id === 'vide') h = modCard(id, `Trois <b>ondes</b> excitent le vide entre les plaques ; chaque particule résonne dans sa <b>bande</b> du spectre, l'énergie qui tombe à côté est perdue. Les ondes sont <b>couplées</b> (un curseur bouge les autres) et <b>interfèrent</b>. Réglez quand vous voulez : la répartition suit les curseurs en direct, et un même réglage redonne la même répartition. Aucun réglage n'est parfait.`,
+      `<div class="ic-st">Réglages faits : <b>${state.vac.n || 0}</b></div>${autoBlock('autofocus')}`);
     else if (id === 'labo') h = modCard(id, `Répartissez les <b>chercheurs</b> (un de plus à 1, 4, 9, 16… laboratoires) : théorie = points de recherche, ingénierie = vitesse, observation = événements du ciel.`,
       `<div class="ic-st">${Object.values(CREW).map((C0) => `<b style="color:${C0.c}">${C0.name}</b> : ${C0.desc}`).join('<br>')}</div>
        <div class="ic-st">Chercheurs <b>${crewUsed(state)} / ${crewMax(state)}</b> · points ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · ciel ${x2(obsMult(state))}</div>`);
@@ -2253,8 +2246,7 @@ function onInstClick(e) {
   else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); toast('Réglage épinglé sur la vue 3D. La page Modules le retire ou l\'ouvre en grand.', 3); } else renderInst(); return; }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
-  else if ((b = g('[data-vmod]'))) { vacOpen(state.vac); Sfx.tick(); pinSig = ''; instSig = ''; }
-  else if ((b = g('[data-vok]'))) { const r0 = vacValidate(state.vac, vIds()); Sfx.capture(); toast(`<b>Réglage validé</b> · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')} · énergie ${Math.round(r0.eff * 100)} %`, 3); pinSig = ''; instSig = ''; }
+
   else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
   else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }
   else if ((b = g('[data-page]'))) { openPage(b.dataset.page); return; }
