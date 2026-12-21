@@ -2014,7 +2014,7 @@ function onInstClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
-  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) toast('Réglage épinglé : il vous attend sur la vue 3D (bouton Scène).', 3); renderInst(); return; }
+  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); toast('Réglage épinglé sur la vue 3D. La page Modules le retire ou l\'ouvre en grand.', 3); } else renderInst(); return; }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
   else if ((b = g('[data-hit]'))) { const r0 = hitPackets(state); if (r0 === 'hit') { Sfx.capture(); toast('<b>Collision !</b> Accélérateurs ×2 pendant 10 s', 2); } else if (r0 === 'miss') Sfx.tick(); invalidate(); save(); return; }
