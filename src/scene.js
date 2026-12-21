@@ -423,13 +423,13 @@ export function init(container, { onClick, asteroid, onView }) {
   buildFx();
   asteroids = new Asteroids(home.group, labelLayer, camera, el, GLOW, astroCb, location.hash.startsWith('#dev'));
   placeBodies();
-  // Matériaux des astéroïdes préparés dès le chargement : plus d'à-coup à leur première apparition.
+  // Tous les matériaux préparés dès le chargement (astéroïdes, système, trou de ver, galaxie…) :
+  // plus d'à-coup la première fois qu'un objet apparaît.
   {
-    const objs = [asteroids.mesh, asteroids.trail, asteroids.flash, asteroids.beam, ...asteroids.catchers.map((c) => c.m)];
-    const was = objs.map((o) => o.visible);
-    objs.forEach((o) => { o.visible = true; });
-    try { renderer.compile(home.group, camera); } catch (e) { /* sans gravité */ }
-    objs.forEach((o, i) => { o.visible = was[i]; });
+    const hidden = [];
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try { renderer.compile(scene, camera); } catch (e) { /* sans gravité */ }
+    for (const o of hidden) o.visible = false;
   }
 
   new ResizeObserver(resize).observe(el);
