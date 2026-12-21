@@ -10,7 +10,7 @@ import * as Sfx from './audio.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
-let qty = 1, listSig = '', treePage = null;
+let qty = 1, listSig = '';
 let cb = {};
 
 export function init(callbacks) {
@@ -72,11 +72,29 @@ export function init(callbacks) {
     if (e.key === 't' || e.key === 'T') toggleTree();
     else if (e.key === 'Escape' && !$('#tree').hidden) toggleTree(false);
   });
-  $('#tr-pages').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-page]');
-    if (b) { treePage = b.dataset.page; treeSig = ''; Sfx.tick(); renderTree(); treeDetail(null); }
+  // Arbre : glisser pour se déplacer, molette pour zoomer (autour du pointeur).
+  let drag = null;
+  $('#tr-grid').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, vx: treeView.x, vy: treeView.y, moved: false }; });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (drag.moved) { treeView.x = drag.vx + dx; treeView.y = drag.vy + dy; applyTreeView(); $('#tr-grid').classList.add('dragging'); }
   });
+  window.addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); $('#tr-grid').classList.remove('dragging'); });
+  $('#tr-grid').addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = $('#tr-grid').getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const z0 = treeView.z, z1 = Math.max(0.35, Math.min(1.6, z0 * Math.exp(-e.deltaY * 0.0015)));
+    treeView.x = mx - (mx - treeView.x) * (z1 / z0);
+    treeView.y = my - (my - treeView.y) * (z1 / z0);
+    treeView.z = z1;
+    applyTreeView();
+  }, { passive: false });
+  $('#tr-fit').addEventListener('click', () => { fitTree(true); applyTreeView(); });
   $('#tr-grid').addEventListener('click', (e) => {
+    if (drag && drag.moved) return;
     const n = e.target.closest('.tn');
     if (n && research(n.dataset.id)) { Sfx.upgrade(); treeSig = ''; refresh(true); }
   });
@@ -84,7 +102,7 @@ export function init(callbacks) {
     const n = e.target.closest('.tn');
     if (n) treeDetail(T[n.dataset.id]);
   });
-  window.addEventListener('resize', () => { treeSig = ''; });
+  window.addEventListener('resize', () => { treeView = null; });
   $('#views').addEventListener('click', (e) => {
     const v = e.target.closest('button')?.dataset.v;
     if (v) cb.onView(v);
@@ -207,11 +225,12 @@ function renderList() {
            <div class="hex"><span>${b.icon}</span></div>
            <div class="info">
              <div class="name">${b.name}</div>
-             <div class="sub"></div>
              <div class="cost"></div>
+             <div class="sub"></div>
            </div>
            <div class="count"></div>
            <button class="tier"></button>
+           <div class="afford"><i></i></div>
          </div>`
       : b.tech
         ? `<div class="bld unknown" data-tree="1"><div class="hex"><span>⟁</span></div><div class="info"><div class="name">Méthode inconnue</div>
@@ -233,10 +252,11 @@ function renderList() {
     const n = state.owned[b.id];
     row.querySelector('.cost').textContent = `${qty > 1 ? `×${qty} · ` : ''}${am(c)}`;
     row.querySelector('.count').textContent = n || '';
-    const sub = `${pips(tierOf(b.id))}<span>${n ? `Produit ${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : 'Aucune unité'}</span>`;
+    const sub = `${pips(tierOf(b.id))}<span>${n ? `${fmt(prodEach(b.id) * n)} ${unitOf(b)}/s` : `${fmt(prodEach(b.id))} ${unitOf(b)}/s par ${b.unit}`}</span>`;
     const s = row.querySelector('.sub');
     if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
     row.classList.toggle('poor', state.am < c);
+    row.querySelector('.afford i').style.width = `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
     // Palier suivant, acheté en points de recherche directement depuis la carte.
     const nt = nextTier(b.id), tb = row.querySelector('.tier');
     let html = '', cls = 'tier', up = '';
@@ -244,10 +264,6 @@ function renderList() {
       up = nt.u.id;
       html = `▲ Palier ${nt.u.badge} — ${nt.u.name} · ${pr(nt.u.cost)}`;
       cls += state.rp < nt.u.cost ? ' poor' : ' ok';
-    } else if (nt && n > 0) {
-      const need = [1, 5, 25, 50, 100][nt.u.tier - 1];
-      html = `Palier ${nt.u.badge} — ${nt.u.name} · à ${need} ${need > 1 ? b.units : b.unit}`;
-      cls += ' wait';
     } else cls += ' none';
     if (tb.dataset.sig !== html + cls) { tb.innerHTML = html; tb.className = cls; tb.dataset.up = up; tb.dataset.sig = html + cls; }
   }
@@ -261,6 +277,7 @@ function toggleTree(on) {
   const t = $('#tree');
   t.hidden = on === undefined ? !t.hidden : !on;
   $('#tree-btn').classList.toggle('on', !t.hidden);
+  document.body.classList.toggle('tree-open', !t.hidden);
   Sfx.tick();
   hideTip();
   treeSig = '';
@@ -270,102 +287,125 @@ function toggleTree(on) {
 const statusText = (t, st) => st === 'done' ? (t.effect && t.effect.doctrine ? '✓ En place' : '✓')
   : (t.phase || 0) > state.phase ? `Phase ${PHASES[t.phase].num}` : pr(t.cost);
 
-function renderTree() {
-  // Indication sur le bouton : une technologie est recherchable.
-  const page = treePage || (state.phase >= 1 ? 'sys' : 'home');
-  const TS = page === 'sys' ? SYS_TECHS : TECHS, LS = page === 'sys' ? SYS_LANES : LANES;
-  const can = [...TECHS, ...SYS_TECHS].filter((t) => techStatus(t) === 'open' && state.rp >= t.cost).length;
-  const pages = state.phase >= 1 ? ['home', 'sys'].map((pg) => `<button data-page="${pg}" class="${pg === page ? 'on' : ''}">${pg === 'sys' ? 'II · Système' : 'I · Berceau'}</button>`).join('') : '';
-  if ($('#tr-pages').innerHTML !== pages) $('#tr-pages').innerHTML = pages;
-  $('#tree-btn').classList.toggle('ready', can > 0);
-  $('#tree-hint').textContent = can ? String(can) : '';
-  if ($('#tree').hidden) return;
-  $('#tr-rp').innerHTML = `⟁ ${fmt(state.rp)}<span class="per">PR · +${fmt(rpRate())}/s</span>`;
-  const g = $('#tr-grid');
-  const W = g.clientWidth, H = g.clientHeight;
-  const cx = W / 2, cy = H / 2;
-  // Ovale : on profite de la largeur de l'écran. r est normalisé (0 au centre, 1 au bord).
-  // Vue de dessus : un vrai cercle.
-  const rx = Math.min(W / 2 - 200, H / 2 - 66), ry = rx;
-  const nC = Math.max(...TS.map((t) => t.col)) + 1;
-  const R1 = nC <= 4 ? 0.36 : 0.27, step = (1 - R1) / (nC - 1), Rmax = 1;
-  const nL = LS.length, sector = (Math.PI * 2) / nL;
-  const laneAng = (i) => -Math.PI / 2 + sector / 2 + i * sector; // branches gauche/droite : là où il y a de la place
-  const polar = (t) => [R1 + t.col * step, laneAng(t.lane)];
-  const xy = ([r, a]) => [cx + r * rx * Math.cos(a), cy + r * ry * Math.sin(a)];
-  // Décalage dans la branche : perpendiculaire au rayon, en pixels (écart constant entre voisins).
+// Un seul arbre, vu de dessus : Berceau au centre (phase I), le système tout autour (phase II).
+// On le parcourt en glissant et en zoomant (molette), comme une carte.
+const RI = 380; // rayon de l'arbre de Berceau, en pixels du monde
+const SYS_R0 = 1.38, SYS_STEP = 0.3, SYS_RING = 1.22; // anneaux du système, en multiples de RI
+let treeView = null; // { x, y, z } : translation et zoom
+function treeLayout() {
+  const ALL = [...TECHS, ...SYS_TECHS];
+  const nL = LANES.length, secI = (Math.PI * 2) / nL;
+  const nS = SYS_LANES.length, secS = (Math.PI * 2) / nS;
+  const angI = (i) => -Math.PI / 2 + secI / 2 + i * secI;
+  const angS = (i) => -Math.PI / 2 + secS / 2 + i * secS;
+  const R1 = 0.27, step = (1 - R1) / 4;
+  const polar = (t) => t.sys ? [SYS_R0 + t.col * SYS_STEP, angS(t.lane)] : [R1 + t.col * step, angI(t.lane)];
+  const xy = ([r, a]) => [r * RI * Math.cos(a), r * RI * Math.sin(a)];
   const offv = (t) => {
-    const a = laneAng(t.lane), o = (t.off || 0) * 100;
+    const a = polar(t)[1], o = (t.off || 0) * (t.sys ? 130 : 100);
     return [-Math.sin(a) * o, Math.cos(a) * o];
   };
-  const pos0 = (t) => { const [x, y] = xy(polar(t)), [ox, oy] = offv(t); return [x + ox, y + oy]; };
-  // Petite relaxation : deux étiquettes qui se chevauchent glissent le long de leur anneau.
-  const P = new Map(TS.map((t) => [t.id, pos0(t)]));
+  const P = new Map(ALL.map((t) => { const [x, y] = xy(polar(t)), [ox, oy] = offv(t); return [t.id, [x + ox, y + oy]]; }));
   const BW = 108, BH = 66;
   for (let it = 0; it < 80; it++) {
     let moved = false;
-    for (let i = 0; i < TS.length; i++) for (let j = i + 1; j < TS.length; j++) {
-      const a = P.get(TS[i].id), b = P.get(TS[j].id);
+    for (let i = 0; i < ALL.length; i++) for (let j = i + 1; j < ALL.length; j++) {
+      const a = P.get(ALL[i].id), b = P.get(ALL[j].id);
       const dx = b[0] - a[0], dy = b[1] - a[1];
       const ox = BW - Math.abs(dx), oy = BH - Math.abs(dy);
       if (ox <= 0 || oy <= 0) continue;
       moved = true;
       for (const [p, sgn] of [[a, -1], [b, 1]]) {
-        // direction tangentielle (perpendiculaire au rayon), orientée pour écarter les deux nœuds
-        const rx0 = p[0] - cx, ry0 = p[1] - cy, l = Math.hypot(rx0, ry0) || 1;
-        let tx = -ry0 / l, ty = rx0 / l;
+        const l = Math.hypot(p[0], p[1]) || 1;
+        let tx = -p[1] / l, ty = p[0] / l;
         if ((tx * dx + ty * dy) * sgn < 0) { tx = -tx; ty = -ty; }
         const k = Math.min(ox, oy) * 0.25 + 0.5;
-        const nx = p[0] + tx * k, ny = p[1] + ty * k, nl = Math.hypot(nx - cx, ny - cy);
-        p[0] = cx + (nx - cx) * (l / nl); p[1] = cy + (ny - cy) * (l / nl); // on reste sur l'anneau
+        const nx = p[0] + tx * k, ny = p[1] + ty * k, nl = Math.hypot(nx, ny);
+        p[0] = nx * (l / nl); p[1] = ny * (l / nl);
       }
     }
     if (!moved) break;
   }
-  const pos = (t) => P.get(t.id);
-  const sig = `${page}|${W}x${H}|${state.techs.join(',')}|${state.phase}`;
+  return { ALL, P, polar, xy, offv, angI, angS, secI, secS, R1, step };
+}
+
+function fitTree(force) {
+  const g = $('#tr-grid');
+  const W = g.clientWidth, H = g.clientHeight;
+  if (treeView && !force) return;
+  // Phase I : l'arbre de Berceau remplit l'écran ; ensuite on recule pour voir le système autour.
+  const want = state.phase >= 1 ? (SYS_R0 + 3 * SYS_STEP + 0.25) * RI : 1.2 * RI;
+  // Jamais trop petit pour être lu : on recule à la molette pour la vue d'ensemble.
+  const z = Math.max(state.phase >= 1 ? 0.82 : 0.6, Math.min(1, Math.min(W, H) / 2 / want));
+  treeView = { x: W / 2, y: H / 2, z };
+}
+function applyTreeView() {
+  const w = $('#tr-world');
+  if (w) w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
+}
+
+function renderTree() {
+  // Indication sur le bouton : une technologie est recherchable.
+  const can = [...TECHS, ...SYS_TECHS].filter((t) => techStatus(t) === 'open' && state.rp >= t.cost).length;
+  $('#tree-btn').classList.toggle('ready', can > 0);
+  $('#tree-hint').textContent = can ? String(can) : '';
+  if ($('#tree').hidden) return;
+  $('#tr-rp').innerHTML = `⟁ ${fmt(state.rp)}<span class="per">PR · +${fmt(rpRate())}/s</span>`;
+  fitTree(false);
+  const g = $('#tr-grid');
+  const sig = `${state.techs.join(',')}|${state.phase}`;
   if (sig !== treeSig) {
     treeSig = sig;
+    const L = treeLayout();
+    const { ALL, P, polar, xy, angI, angS, secI, secS, R1, step } = L;
+    const pos = (t) => P.get(t.id);
     const svg = [];
-    // Anneaux et séparations des branches, très discrets.
-    for (let k = 0; k < nC; k++) svg.push(`<ellipse class="ring" cx="${cx}" cy="${cy}" rx="${(R1 + k * step) * rx}" ry="${(R1 + k * step) * ry}"/>`);
-    for (let i = 0; i < nL; i++) {
-      const a = laneAng(i) + sector / 2;
-      const [x1, y1] = xy([R1 * 0.6, a]), [x2, y2] = xy([Rmax + 0.06, a]);
+    const circ = (r, cls) => svg.push(`<circle class="${cls}" cx="0" cy="0" r="${r * RI}"/>`);
+    for (let k = 0; k < 5; k++) circ(R1 + k * step, 'ring');
+    for (let k = 0; k < 4; k++) circ(SYS_R0 + k * SYS_STEP, 'ring');
+    circ(SYS_RING, 'ring frontier');
+    const sep = (a, r1, r2) => {
+      const [x1, y1] = xy([r1, a]), [x2, y2] = xy([r2, a]);
       svg.push(`<line class="sep" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
-    }
-    // Liens : du centre vers les racines, puis de chaque prérequis vers sa technologie.
+    };
+    for (let i = 0; i < LANES.length; i++) sep(angI(i) + secI / 2, R1 * 0.6, 1.06);
+    for (let i = 0; i < SYS_LANES.length; i++) sep(angS(i) + secS / 2, SYS_RING + 0.04, SYS_R0 + 3 * SYS_STEP + 0.12);
     const link = (ta, tb, cls) => {
-      const [x1, y1] = ta ? pos(ta) : [cx, cy], [x2, y2] = pos(tb);
-      // Point de contrôle : à mi-rayon, pour des courbes qui suivent la forme circulaire.
-      const pa = ta ? polar(ta) : [0, polar(tb)[1]], pb = polar(tb);
+      const [x2, y2] = pos(tb);
+      let x1, y1, pa;
+      if (ta) { [x1, y1] = pos(ta); pa = polar(ta); }
+      else if (tb.sys) { pa = [SYS_RING, polar(tb)[1]]; [x1, y1] = xy(pa); }
+      else { x1 = 0; y1 = 0; pa = [0, polar(tb)[1]]; }
+      const pb = polar(tb);
       let a1 = pa[1], a2 = pb[1];
       if (a2 - a1 > Math.PI) a1 += Math.PI * 2; else if (a1 - a2 > Math.PI) a2 += Math.PI * 2;
       const [mx, my] = xy([(pa[0] + pb[0]) / 2, (a1 + a2) / 2]);
-      const oa = ta ? offv(ta) : [0, 0], ob = offv(tb);
-      svg.push(`<path class="${cls}" d="M${x1},${y1} Q${mx + (oa[0] + ob[0]) / 2},${my + (oa[1] + ob[1]) / 2} ${x2},${y2}"/>`);
+      svg.push(`<path class="${cls}" d="M${x1},${y1} Q${mx},${my} ${x2},${y2}"/>`);
     };
-    for (const t of TS) {
+    for (const t of ALL) {
       const st = techStatus(t);
       const cls = st === 'done' ? 'done' : st === 'open' ? 'open' : '';
       if (!t.req.length) link(null, t, cls);
       for (const r of t.req) link(T[r], t, cls);
     }
-    const names = LS.map((l, i) => {
-      let [x, y] = xy([Rmax + 0.17, laneAng(i)]);
-      if (Math.abs(Math.sin(laneAng(i))) > 0.5) x += Math.sign(Math.cos(laneAng(i))) * 95; // à l'écart des nœuds
-      else x += Math.sign(Math.cos(laneAng(i))) * 70;
-      y = Math.max(16, Math.min(H - 16, y));
-      return `<div class="lane-name" style="left:${x}px;top:${y}px;--c:${l.color}">${l.name}</div>`;
-    }).join('');
-    g.innerHTML = `<svg id="tr-links">${svg.join('')}</svg>` + names
-      + `<div class="tr-core" style="left:${cx}px;top:${cy}px"><b>${page === 'sys' ? '☼' : '◈'}</b><span>${page === 'sys' ? 'Système' : 'Berceau'}</span></div>`
-      + TS.map((t) => {
+    const lname = (l, r, a, sys) => {
+      const [x, y] = xy([r, a]);
+      return `<div class="lane-name${sys ? ' sys' : ''}" style="left:${x}px;top:${y}px;--c:${l.color}">${l.name}</div>`;
+    };
+    const names = LANES.map((l, i) => lname(l, 1.12, angI(i), false)).join('')
+      + SYS_LANES.map((l, i) => lname(l, SYS_R0 + 3 * SYS_STEP + 0.22, angS(i), true)).join('');
+    const locked = state.phase < 1;
+    g.innerHTML = `<div id="tr-world">
+      <svg id="tr-links" style="overflow:visible">${svg.join('')}</svg>${names}
+      <div class="tr-frontier" style="top:${-SYS_RING * RI}px">II · Système solaire${locked ? ' — à la phase II' : ''}</div>
+      <div class="tr-core"><b>◈</b><span>Antimatière</span></div>
+      ${ALL.map((t) => {
         const [x, y] = pos(t);
-        return `<div class="tn ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
+        return `<div class="tn ${techStatus(t)}${t.sys && locked ? ' far' : ''}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
           <div class="hx">${t.icon}</div><div class="tx"><div class="nm">${t.name}</div><div class="st"></div></div></div>`;
-      }).join('');
+      }).join('')}</div>`;
   }
+  applyTreeView();
   for (const n of g.querySelectorAll('.tn')) {
     const t = T[n.dataset.id], st = techStatus(t);
     n.classList.toggle('poor', st === 'open' && state.rp < t.cost);
@@ -383,9 +423,7 @@ function treeDetail(t) {
   $('#tr-detail').innerHTML = t
     ? `<b>${t.name}</b><span class="lane-tag" style="color:${L.color}">${L.name}</span> ${t.desc} ${what(t)}${doc}
        <span style="color:var(--mute)">${pr(t.cost)}${t.req.length ? ` · Prérequis : ${t.req.map((r) => T[r].name).join(', ')}` : ''}</span>`
-    : (treePage || (state.phase >= 1 ? 'sys' : 'home')) === 'sys'
-      ? 'Arbre du système : une branche par type de planète. Chaque branche ouvre la colonisation, puis ses méthodes, et se termine par une doctrine qui pousse ce type ×4. Une seule doctrine à la fois.'
-      : 'Les technologies se paient en points de recherche (⟁ PR), produits par la base de recherche lunaire. Chacune débloque une méthode de production ou un effet permanent.';
+    : 'Au centre, Berceau ; tout autour, le système solaire (phase II) : une branche par type de planète, terminée par une doctrine (une seule à la fois). Glissez pour vous déplacer, molette pour zoomer.';
 }
 
 // ---------- Infobulle ----------
@@ -429,8 +467,8 @@ function renderHud() {
   $('#rate').textContent = `+${fmt(r)} /s`;
   const rr = rpRate();
   $('#rp').hidden = state.rp <= 0 && rr <= 0;
-  $('#rp-v').textContent = fmt(state.rp);
-  $('#rp-r').textContent = `+${fmt(rr)} /s`;
+  $('#rp-v').textContent = short(state.rp);
+  $('#rp-r').textContent = `+${short(rr)}/s`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
@@ -465,6 +503,12 @@ function renderHud() {
   $('#crumb').hidden = !crumb;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+// Nombre court pour le menu de gauche : 1,12 M, 3,4 Md…
+function short(n) {
+  const u = [[1e12, 'B'], [1e9, 'Md'], [1e6, 'M'], [1e4, 'k']];
+  for (const [v, l] of u) if (n >= v) return `${(n / v).toLocaleString('fr-FR', { maximumFractionDigits: n / v < 10 ? 2 : n / v < 100 ? 1 : 0 })} ${l}`;
+  return fmt(n);
+}
 
 export function refresh() {
   renderHud();
