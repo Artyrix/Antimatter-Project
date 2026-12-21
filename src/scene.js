@@ -56,7 +56,8 @@ const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
 let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overlayCam, bloomPass, flashEl;
 const sunPos = new THREE.Vector3();
-let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
+let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora, farSun, farGlow;
+const FAR_SUN = 12000;
 let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
@@ -215,6 +216,13 @@ function buildSun() {
   scene.add(sunGlow);
   sunHit = new THREE.Mesh(new THREE.SphereGeometry(SUN_R * 3, 16, 12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   scene.add(sunHit);
+  // Le Soleil « à l'infini » des vues locales : même matière, rayon apparent ≈ 0,45°.
+  farSun = new THREE.Group();
+  const fr = FAR_SUN * Math.tan(THREE.MathUtils.degToRad(0.45));
+  farSun.add(new THREE.Mesh(new THREE.SphereGeometry(fr, 48, 32), sun.material));
+  farGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.0, 0.85, 0.65), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  farGlow.scale.setScalar(fr * 9); farSun.add(farGlow);
+  farSun.visible = false; scene.add(farSun);
   sunLight = new THREE.DirectionalLight(0xfff4e8, 3.2);
   sunLight.layers.enable(2);
   scene.add(sunLight, sunLight.target);
@@ -306,7 +314,8 @@ export function init(container, { onClick, asteroid, onView }) {
   controls.rotateSpeed = 0.5;
   controls.zoomSpeed = 1.6;
 
-  composer = new EffectComposer(renderer);
+  // Anticrénelage : la chaîne d'effets rend dans des cibles multi-échantillonnées (MSAA ×4).
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
   // Filet de sécurité : un pixel invalide (NaN) serait étalé par le halo en un grand carré noir.
   composer.addPass(new ShaderPass({
@@ -580,11 +589,6 @@ export function update(dt, vis, extra = {}) {
   // Fondu des éléments de carte selon la distance.
   viewBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(110)) / (Math.log(700) - Math.log(110)), 0, 1);
   // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
-  // Vu depuis un astre, le Soleil paraît bien plus petit : il est très loin. Taille normale sur la carte.
-  const sunK = 0.22 + 0.78 * viewBlend;
-  sun.scale.setScalar(sunK);
-  dyson.mesh.scale.setScalar(SUN_R * 1.75 * sunK);
-  sunGlow.scale.setScalar(SUN_R * 6 * (0.35 + 0.65 * viewBlend));
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
   moonOrbit.material.opacity = 0.55 * localBlend;
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
@@ -653,6 +657,23 @@ export function update(dt, vis, extra = {}) {
   sunGlow.material.color.setRGB(1.0 - cat * 0.2, 0.85 - cat * 0.05, 0.65 + cat * 0.35);
   sunGlow.material.opacity = 0.55 * (1 - 0.8 * cov);
   sun.material.uniforms.uDim.value = 1 - 0.75 * cov;
+
+  // Deux échelles. Carte du système : le Soleil et l'essaim à leur place.
+  // Sur un astre (ou au trou de ver) : échelle quasi réelle — le Soleil est un petit disque à l'infini,
+  // dans sa vraie direction, qui ne bouge pas quand on tourne ; l'essaim et les autres astres sont trop loin pour se voir.
+  const isLocal = viewBlend < 0.06;
+  sun.visible = sunGlow.visible = !isLocal;
+  if (isLocal) dyson.mesh.visible = false;
+  farSun.visible = isLocal;
+  if (isLocal) {
+    const dir = sunPos.clone().sub(focusPos(view, vB)).normalize();
+    farSun.position.copy(camera.position).addScaledVector(dir, FAR_SUN);
+    farGlow.material.opacity = 0.7 * (1 - 0.8 * cov);
+    farGlow.material.color.copy(sunGlow.material.color);
+  }
+  // Le trou de ver : seulement sur sa vue ou sur la carte.
+  if (worm.on) gate.group.visible = view === 'porte' || viewBlend > 0.05;
+  home.group.visible = viewBlend > 0.02 || view === 'planet' || view === 'moon' || (trans && (trans.from === 'planet' || trans.from === 'moon'));
 
   // Repères et étiquettes.
   const W = el.clientWidth, H = el.clientHeight;
