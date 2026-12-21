@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.7.1';
+export const VERSION = '0.8.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -94,16 +94,6 @@ export const BUILDINGS = [
       ['Déviation gravitationnelle', 'Plus aucun astéroïde ne passe sans être pris.'],
     ] },
 
-  { id: 'gazier', phase: 1, icon: '♃', color: '#ffc48c', cost: 8e6, prod: 9000,
-    name: 'Moissonneurs gazeux', unit: 'moissonneur', units: 'moissonneurs',
-    desc: "Des vaisseaux plongent dans l'atmosphère de Colosse. La géante gazeuse fournit l'hydrogène des faisceaux, et sa magnétosphère piège des antiprotons par milliards.",
-    tiers: [
-      ['Sondes de plongée', 'Les moissonneurs descendent plus profond.'],
-      ['Raffinage en orbite', 'L\'hydrogène est traité sur place.'],
-      ['Flotte de moissonneurs', 'Des milliers de vaisseaux en rotation.'],
-      ['Siphon atmosphérique', 'Un flux continu remonte vers l\'orbite.'],
-      ['Pompage du noyau', 'L\'hydrogène métallique du cœur est exploité.'],
-    ] },
   { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 1e8, prod: 60000,
     name: 'Essaim de Dyson', unit: 'essaim', units: 'essaims',
     desc: "Des milliards de collecteurs en orbite de l'étoile captent sa lumière. L'énergie, renvoyée par faisceaux, alimente des usines de paires.",
@@ -124,7 +114,74 @@ export const BUILDINGS = [
       ['Catalyse résonante', 'L\'étoile entière entre en résonance.'],
       ['Étoile domestiquée', 'L\'étoile travaille pour vous.'],
     ] },
+  { id: 'observ', phase: 1, res: 'rp', icon: '⌕', color: '#7fffd4', cost: 2e6, prod: 12,
+    name: 'Observatoires interplanétaires', unit: 'observatoire', units: 'observatoires',
+    desc: "Des télescopes répartis sur les orbites du système forment un seul instrument géant. Ils produisent les points de recherche de la phase II.",
+    tiers: [
+      ['Interférométrie', 'Les télescopes combinent leurs images.'],
+      ['Base de plusieurs UA', 'L\'instrument a la taille du système.'],
+      ['Analyse automatique', 'Les découvertes se trient seules.'],
+      ['Lentille gravitationnelle', 'L\'étoile sert de loupe.'],
+      ['Regard sur le vide', 'On observe le vide lui-même.'],
+    ] },
 ];
+
+// ---------- Phase II : planètes du système, par type ----------
+// Chaque type a trois méthodes ; chaque planète colonisée a ses propres exemplaires (prix et production × m).
+export const PTYPES = {
+  ardente: { name: 'Planète ardente', short: 'Ardentes', color: '#ff8a5a',
+    desc: "Une surface à plusieurs centaines de degrés, sous une lumière écrasante : l'énergie est partout, il suffit de la capter.",
+    kinds: [
+      { k: 'four', icon: '☀', name: 'Fours solaires', unit: 'four', units: 'fours', desc: "Des miroirs concentrent la lumière de l'étoile sur des cibles : chaque impact crée des paires." },
+      { k: 'thermo', icon: '♨', name: 'Thermocouples géants', unit: 'puits', units: 'puits', desc: "Des puits plongent dans la roche en fusion et transforment l'écart de température en courant." },
+      { k: 'plasma', icon: '✹', name: 'Forges à plasma', unit: 'forge', units: 'forges', desc: "Un plasma chauffé au cœur d'une étoile artificielle produit directement des antiprotons." },
+    ] },
+  rocheuse: { name: 'Planète rocheuse', short: 'Rocheuses', color: '#d08a62',
+    desc: "Un monde de fer et de roche, sans air : idéal pour construire grand et creuser profond.",
+    kinds: [
+      { k: 'foreuse', icon: '⛏', name: 'Foreuses automatiques', unit: 'foreuse', units: 'foreuses', desc: "Elles extraient le fer et les métaux lourds qui servent de cibles aux faisceaux." },
+      { k: 'equat', icon: '◍', name: 'Accélérateur équatorial', unit: 'section', units: 'sections', desc: "Un anneau d'accélérateur qui fait le tour de la planète, posé à même le sol." },
+      { k: 'noyau', icon: '◉', name: 'Dynamo du noyau', unit: 'dynamo', units: 'dynamos', desc: "On relance le noyau métallique de la planète : son champ magnétique devient un piège géant." },
+    ] },
+  gazeuse: { name: 'Géante gazeuse', short: 'Gazeuses', color: '#ffc48c',
+    desc: "Une atmosphère sans fond d'hydrogène et une magnétosphère immense : un réservoir de carburant et de particules.",
+    kinds: [
+      { k: 'moisson', icon: '♃', name: 'Moissonneurs gazeux', unit: 'moissonneur', units: 'moissonneurs', desc: "Des vaisseaux plongent dans l'atmosphère et remontent l'hydrogène des faisceaux." },
+      { k: 'ceinture', icon: '◎', name: 'Pièges de radiation', unit: 'piège', units: 'pièges', desc: "La magnétosphère géante retient des antiprotons par milliards ; on les cueille dans les ceintures." },
+      { k: 'siphon', icon: '⇣', name: 'Siphon métallique', unit: 'siphon', units: 'siphons', desc: "On pompe l'hydrogène métallique des profondeurs, sous une pression de millions de bars." },
+    ] },
+  glacee: { name: 'Géante de glace', short: 'Glacées', color: '#a8d8ff',
+    desc: "Loin de l'étoile, tout est froid : l'antimatière s'y conserve sans perte, et les glaces cachent du deutérium.",
+    kinds: [
+      { k: 'cryo', icon: '❄', name: 'Cryopièges', unit: 'cryopiège', units: 'cryopièges', desc: "Des pièges refroidis presque au zéro absolu stockent l'antimatière sans aucune fuite." },
+      { k: 'deut', icon: '◇', name: 'Puits de deutérium', unit: 'puits', units: 'puits', desc: "Les glaces profondes sont riches en deutérium, le carburant des collisionneurs." },
+      { k: 'super', icon: '❅', name: 'Supraconducteurs naturels', unit: 'réseau', units: 'réseaux', desc: "Le froid ambiant rend tout supraconducteur : des aimants à l'échelle de la planète." },
+    ] },
+};
+// Planètes colonisables. m : multiplicateur de prix et de production ; col : prix de la colonisation.
+export const PLANETS = [
+  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5 },
+  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6 },
+  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7 },
+  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8 },
+  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9 },
+];
+const KIND_BASE = [{ cost: 4e5, prod: 600 }, { cost: 5e6, prod: 5000 }, { cost: 6e7, prod: 45000 }];
+const KIND_TIERS = [
+  ['Automatisation', 'Les installations tournent sans équipage.'],
+  ['Production en série', 'Les usines locales fabriquent les pièces.'],
+  ['Réseau planétaire', 'Toutes les installations partagent leur énergie.'],
+  ['Optimisation locale', 'Chaque installation est adaptée à son terrain.'],
+  ['Planète-usine', 'La planète entière travaille.'],
+];
+for (const P of PLANETS) {
+  const T = PTYPES[P.type];
+  T.kinds.forEach((K, i) => BUILDINGS.push({
+    id: `${P.id}-${K.k}`, phase: 1, planet: P.id, ptype: P.type, kind: K.k, ki: i,
+    icon: K.icon, color: T.color, cost: KIND_BASE[i].cost * P.m, prod: KIND_BASE[i].prod * P.m,
+    name: K.name, unit: K.unit, units: K.units, desc: K.desc, tiers: KIND_TIERS,
+  }));
+}
 
 // Couleur du faisceau laser selon le nombre d'améliorations des lasers (0 à 5).
 export const LASER_COLORS = ['#ff3b2e', '#4dff7a', '#3fe6ff', '#8b5cff', '#d86bff', '#f2f6ff'];
@@ -163,11 +220,11 @@ for (const u of UPGRADES) u.cost = rpCost(u.cost);
 // les anneaux (col) s'éloignent du centre ; off décale un nœud dans sa branche (-1 à 1).
 // unlock : débloque une méthode ; effect : { mult: id, x } | { global: x } | { click: x } | { clickpct }
 //          | { syn: id, per: id, pct } | nom d'effet ('radar', 'traj', 'mine').
+// Arbre I (Berceau). L'arbre II (système) est plus bas : SYS_LANES / SYS_TECHS.
 export const LANES = [
   { name: 'Optique', color: '#ff6a5a' },
   { name: 'Magnétisme', color: '#9fb4ff' },
   { name: 'Particules', color: '#b48cff' },
-  { name: 'Système solaire', color: '#ffe08c' },
   { name: 'Astéroïdes', color: '#ffb86b' },
   { name: 'Lune', color: '#7fffd4' },
 ];
@@ -183,8 +240,6 @@ export const TECHS = [
     name: 'Visée prédictive', desc: "Le tir manuel anticipe la rotation : chaque tir rapporte en plus 1 % de la production par seconde." },
   { id: 'o-fel', lane: 0, col: 3, off: 0.45, cost: 2500, req: ['o-adapt', 't-qed'], effect: { mult: 'laser', x: 2 }, icon: '✧', color: '#f2f6ff',
     name: 'Laser à électrons libres', desc: "Un faisceau accordable jusqu'aux rayons X. Lasers orbitaux ×2." },
-  { id: 'o-erupt', lane: 0, col: 4, off: -0.2, cost: 40000, req: ['o-visee'], phase: 1, effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
-    name: 'Éruption dirigée', desc: "Le tir manuel déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque tir." },
   // Magnétisme
   { id: 't-mag', lane: 1, col: 0, cost: 10, req: [], unlock: 'magneto', icon: '◎', color: '#9fb4ff',
     name: 'Magnétosphère', desc: "Cartographier le champ magnétique de la planète et repérer où il piège les antiprotons." },
@@ -192,8 +247,6 @@ export const TECHS = [
     name: 'Supraconducteurs chauds', desc: "Des bobines qui restent supraconductrices sans hélium liquide. Pièges magnétiques +50 %." },
   { id: 'm-penning', lane: 1, col: 2, off: 0.4, cost: 700, req: ['m-supra'], effect: { global: 1.1 }, icon: '⌬', color: '#9fb4ff',
     name: 'Bouteilles de Penning', desc: "L'antimatière se stocke sans pertes pendant des années. Toute la production +10 %." },
-  { id: 'm-joviens', lane: 1, col: 4, off: 0.3, cost: 30000, req: ['m-penning', 't-gaz'], phase: 1, effect: { syn: 'magneto', per: 'gazier', pct: 0.03 },
-    icon: '⇄', color: '#9fb4ff', name: 'Pièges joviens', desc: "Les champs des géantes gazeuses renforcent les pièges : +3 % par moissonneur gazeux." },
   // Particules
   { id: 't-part', lane: 2, col: 1, off: -0.3, cost: 40, req: ['t-mag'], unlock: 'accel', icon: '➶', color: '#b48cff',
     name: 'Physique des particules', desc: "Accélérer des protons et les écraser sur des cibles pour en tirer des antiprotons." },
@@ -205,37 +258,109 @@ export const TECHS = [
     name: 'Collisionneur lunaire', desc: "Un anneau autour de la Lune, sans atmosphère et sans séismes : des collisions bien plus propres." },
   { id: 'p-cpt', lane: 2, col: 4, off: 0.2, cost: 15000, req: ['t-col', 'th-dirac'], effect: { global: 1.25 }, icon: 'Σ', color: '#ffffff',
     name: 'Violation de CPT', desc: "Une asymétrie infime entre matière et antimatière, enfin exploitable. Toute la production +25 %." },
-  // Système solaire
-  { id: 't-gaz', lane: 3, col: 2, off: 0, cost: 20000, req: ['t-orb', 'th-dirac'], phase: 1, unlock: 'gazier', icon: '♃', color: '#ffc48c',
-    name: 'Ingénierie gazière', desc: "Plonger des sondes dans les géantes gazeuses. Nécessite le système solaire." },
-  { id: 't-dys', lane: 3, col: 3, off: 0, cost: 120000, req: ['t-gaz'], phase: 1, unlock: 'dyson', icon: '✺', color: '#ffe08c',
-    name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile. Nécessite le système solaire." },
-  { id: 's-essaim', lane: 3, col: 4, off: -0.45, cost: 200000, req: ['t-dys'], phase: 1, effect: { syn: 'laser', per: 'dyson', pct: 0.05 },
-    icon: '⇄', color: '#ff6a5a', name: "Lasers alimentés par l'essaim", desc: "L'essaim de Dyson alimente les lasers : +5 % par essaim." },
-  { id: 't-cat', lane: 3, col: 4, off: 0.45, cost: 600000, req: ['t-dys'], phase: 1, unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
-    name: 'Catalyse stellaire', desc: "Plonger des catalyseurs dans l'étoile elle-même. Nécessite le système solaire." },
   // Astéroïdes
-  { id: 't-radar', lane: 4, col: 1, off: 0, cost: 60, req: ['l-geo'], effect: 'radar', icon: '⌕', color: '#ffb86b',
+  { id: 't-radar', lane: 3, col: 1, off: 0, cost: 60, req: ['l-geo'], effect: 'radar', icon: '⌕', color: '#ffb86b',
     name: 'Radar orbital', desc: "Un réseau de radars surveille les abords de la planète : deux fois plus d'astéroïdes repérés." },
-  { id: 't-traj', lane: 4, col: 2, off: -0.3, cost: 400, req: ['t-radar'], effect: 'traj', icon: '⌖', color: '#ffb86b',
+  { id: 't-traj', lane: 3, col: 2, off: -0.3, cost: 400, req: ['t-radar'], effect: 'traj', icon: '⌖', color: '#ffb86b',
     name: 'Trajectographie', desc: "Les astéroïdes capturés à la main rapportent deux fois plus." },
-  { id: 't-capt', lane: 4, col: 3, off: 0, cost: 6000, req: ['t-traj', 't-orb'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
+  { id: 't-capt', lane: 3, col: 3, off: 0, cost: 6000, req: ['t-traj', 't-orb'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
     name: "Interception d'astéroïdes", desc: "Des remorqueurs à filet capturent seuls les astéroïdes : plus besoin de cliquer." },
-  { id: 'a-mine', lane: 4, col: 4, off: 0, cost: 25000, req: ['t-capt'], effect: 'mine', icon: '⛏', color: '#ffb86b',
+  { id: 'a-mine', lane: 3, col: 4, off: 0, cost: 25000, req: ['t-capt'], effect: 'mine', icon: '⛏', color: '#ffb86b',
     name: 'Minage spatial', desc: "Chaque astéroïde capturé, à la main ou par les capteurs, rapporte trois fois plus." },
   // Lune
-  { id: 'l-geo', lane: 5, col: 0, cost: 20, req: [], effect: { mult: 'labo', x: 1.5 }, icon: '⟁', color: '#7fffd4',
+  { id: 'l-geo', lane: 4, col: 0, cost: 20, req: [], effect: { mult: 'labo', x: 1.5 }, icon: '⟁', color: '#7fffd4',
     name: 'Géologie lunaire', desc: "Des carottages profonds sous la base. Recherche des laboratoires +50 %." },
-  { id: 'l-calc', lane: 5, col: 1, off: 0.4, cost: 150, req: ['l-geo'], effect: { mult: 'labo', x: 2 }, icon: '⟁', color: '#7fffd4',
+  { id: 'l-calc', lane: 4, col: 1, off: 0.4, cost: 150, req: ['l-geo'], effect: { mult: 'labo', x: 2 }, icon: '⟁', color: '#7fffd4',
     name: 'Calcul distribué', desc: "Les laboratoires partagent leurs données avec la planète. Recherche ×2." },
-  { id: 't-orb', lane: 5, col: 2, off: -0.3, cost: 900, req: ['l-geo', 't-part'], unlock: 'catapulte', icon: '⇡', color: '#cfd6e6',
+  { id: 't-orb', lane: 4, col: 2, off: -0.3, cost: 900, req: ['l-geo', 't-part'], unlock: 'catapulte', icon: '⇡', color: '#cfd6e6',
     name: 'Mécanique orbitale', desc: "Calculer des trajectoires Lune → planète assez précises pour y lancer des cargos." },
-  { id: 'l-rego', lane: 5, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
+  { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
     name: 'Régolithe enrichi', desc: "Le sol lunaire, bombardé de vent solaire depuis des milliards d'années, sert de cible. Catapulte +50 %." },
 ];
+
+// ---------- Arbre II : le système ----------
+// Une branche par type de planète : colonisation, deuxième et troisième méthode, bonus, puis une doctrine.
+// Doctrine : une seule à la fois ; en rechercher une autre remplace la précédente.
+export const SYS_LANES = [
+  { name: 'Ardentes', color: '#ff8a5a' },
+  { name: 'Rocheuses', color: '#d08a62' },
+  { name: 'Gazeuses', color: '#ffc48c' },
+  { name: 'Glacées', color: '#a8d8ff' },
+  { name: 'Étoile', color: '#ffe08c' },
+  { name: 'Logistique', color: '#7fffd4' },
+];
+const typeLane = (lane, type, ic, c, names) => [
+  { id: `x-${type}`, lane, col: 0, cost: c[0], req: lane === 0 ? [] : [], effect: { colonize: type }, icon: ic[0],
+    name: names[0][0], desc: `${names[0][1]} Permet de coloniser les planètes de ce type.` },
+  { id: `x-${type}-2`, lane, col: 1, off: 0, cost: c[1], req: [`x-${type}`], effect: { kind: 1, type }, icon: ic[1],
+    name: names[1][0], desc: `${names[1][1]} Débloque la deuxième méthode de ces planètes.` },
+  { id: `x-${type}-m`, lane, col: 2, off: -0.32, cost: c[2], req: [`x-${type}-2`], effect: { ptype: type, x: 2 }, icon: '▲',
+    name: names[2][0], desc: `${names[2][1]} Production de ces planètes ×2.` },
+  { id: `x-${type}-3`, lane, col: 2, off: 0.32, cost: c[3], req: [`x-${type}-2`], effect: { kind: 2, type }, icon: ic[2],
+    name: names[3][0], desc: `${names[3][1]} Débloque la troisième méthode de ces planètes.` },
+  { id: `d-${type}`, lane, col: 3, off: 0, cost: c[4], req: [`x-${type}-m`, `x-${type}-3`], effect: { doctrine: type, ptype: type, x: 4 }, icon: '✪',
+    name: names[4][0], desc: `${names[4][1]} Production de ces planètes ×4. Une seule doctrine à la fois : en choisir une autre remplace celle-ci.` },
+];
+export const SYS_TECHS = [
+  ...typeLane(0, 'ardente', ['☀', '♨', '✹'], [100, 1500, 6000, 15000, 120000], [
+    ['Boucliers thermiques', "Des habitats qui résistent à 500 °C."],
+    ['Géothermie extrême', "Exploiter la roche en fusion sous la croûte."],
+    ['Miroirs sans fin', "Des concentrateurs qui couvrent des continents entiers."],
+    ['Fusion de surface', "Allumer des étoiles artificielles sur le sol."],
+    ['Doctrine du feu', "Tout le système se tourne vers les mondes brûlants."],
+  ]),
+  ...typeLane(1, 'rocheuse', ['⛏', '◍', '◉'], [2000, 6000, 15000, 40000, 120000], [
+    ['Exploitation minière', "Des colonies-mines sans atmosphère."],
+    ['Génie planétaire', "Des chantiers à l'échelle d'un continent."],
+    ['Cibles de tungstène', "Des cibles plus denses pour les faisceaux."],
+    ['Relance du noyau', "Rallumer la dynamo d'une planète morte."],
+    ['Doctrine de la forge', "Tout le système se tourne vers les mondes de fer."],
+  ]),
+  ...typeLane(2, 'gazeuse', ['♃', '◎', '⇣'], [10000, 25000, 60000, 150000, 120000], [
+    ['Ingénierie gazière', "Plonger dans une atmosphère sans fond et en revenir."],
+    ['Magnétosphères géantes', "Cartographier les ceintures de radiation."],
+    ['Flottes de plongée', "Des milliers de moissonneurs en rotation."],
+    ['Hydrogène métallique', "Atteindre le cœur sous des millions de bars."],
+    ['Doctrine des géantes', "Tout le système se tourne vers les géantes gazeuses."],
+  ]),
+  ...typeLane(3, 'glacee', ['❄', '◇', '❅'], [40000, 80000, 150000, 300000, 120000], [
+    ['Cryogénie', "Vivre et bâtir à -200 °C."],
+    ['Chimie des glaces', "Extraire le deutérium des glaces profondes."],
+    ['Stockage sans perte', "Plus un antiproton ne s'échappe."],
+    ['Supraconduction ambiante', "Le froid fait tout le travail."],
+    ['Doctrine du froid', "Tout le système se tourne vers les mondes gelés."],
+  ]),
+  // Étoile
+  { id: 'e-helio', lane: 4, col: 0, cost: 300, req: [], effect: { global: 1.1 }, icon: '☼', color: '#ffe08c',
+    name: 'Héliophysique', desc: "Comprendre les cycles de l'étoile. Toute la production +10 %." },
+  { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio'], unlock: 'dyson', icon: '✺', color: '#ffe08c',
+    name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile." },
+  { id: 'e-relais', lane: 4, col: 2, off: -0.32, cost: 20000, req: ['t-dys'], effect: { mult: 'dyson', x: 2 }, icon: '⇄', color: '#ffe08c',
+    name: 'Relais à micro-ondes', desc: "L'énergie de l'essaim est renvoyée sans perte. Essaim de Dyson ×2." },
+  { id: 't-cat', lane: 4, col: 2, off: 0.32, cost: 60000, req: ['t-dys'], unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
+    name: 'Catalyse stellaire', desc: "Plonger des catalyseurs dans l'étoile elle-même." },
+  { id: 'o-erupt', lane: 4, col: 3, off: 0, cost: 150000, req: ['e-relais', 't-cat'], effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
+    name: 'Éruption dirigée', desc: "Chaque clic déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque clic." },
+  // Logistique
+  { id: 'g-obs', lane: 5, col: 0, cost: 150, req: [], unlock: 'observ', icon: '⌕', color: '#7fffd4',
+    name: 'Astronomie interplanétaire', desc: "Des télescopes sur toutes les orbites : la recherche de la phase II." },
+  { id: 'g-reseau', lane: 5, col: 1, off: -0.32, cost: 2500, req: ['g-obs'], effect: { colony: 0.1 }, icon: '⬡', color: '#7fffd4',
+    name: 'Réseau interplanétaire', desc: "Les colonies s'échangent énergie et matériaux : toute la production +10 % par planète colonisée." },
+  { id: 'g-calc', lane: 5, col: 1, off: 0.32, cost: 10000, req: ['g-obs'], effect: { mult: 'observ', x: 2 }, icon: '⌕', color: '#7fffd4',
+    name: 'Calcul à la vitesse de la lumière', desc: "Les observatoires calculent ensemble. Recherche des observatoires ×2." },
+  { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',
+    name: 'Flotte de transport', desc: "Des cargos relient toutes les planètes en continu. Toute la production +25 %." },
+  { id: 'g-berceau', lane: 5, col: 3, off: 0, cost: 100000, req: ['g-flotte', 'g-calc'], effect: { home: 10 }, icon: '◈', color: '#8fd8e8',
+    name: 'Retour aux sources', desc: "Les techniques du système reviennent sur Berceau : sa production ×10." },
+];
+for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; }
+
 // Anciennes améliorations (grille retirée) → technologies équivalentes, pour les parties en cours.
 export const OLD_UPS = { 'clic-1': 'o-point', 'clic-2': 'o-femto', 'clic-3': 'o-femto', 'clic-4': 'o-visee', 'clic-5': 'o-visee',
-  'g-1': 'th-dirac', 'syn-1': 's-essaim', 'syn-2': 'm-joviens' };
-for (const t of TECHS) {
+  'g-1': 'th-dirac' };
+export const ALL_TECHS = [...TECHS, ...SYS_TECHS];
+for (const t of ALL_TECHS) {
   if (t.unlock) BUILDINGS.find((b) => b.id === t.unlock).tech = t.id;
 }
+// Méthodes des planètes : la première vient avec la colonisation, les deux autres avec l'arbre.
+for (const b of BUILDINGS) if (b.planet && b.ki > 0) b.tech = `x-${b.ptype}-${b.ki + 1}`;

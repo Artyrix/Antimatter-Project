@@ -25,7 +25,7 @@ const BODY_SCALE = 0.3; // réduction des autres planètes
 
 // Corps du système. Distances et tailles compressées pour que tout reste lisible.
 const DEFS = [
-  { id: 'hephaistos', name: 'Héphaïstos', type: 1, r: 0.4, orbit: 0.39 * AU, period: 260, a0: 1.2, seed: 3.1,
+  { id: 'hephaistos', name: 'Héphaïstos', type: 1, hot: 1, r: 0.4, orbit: 0.39 * AU, period: 260, a0: 1.2, seed: 3.1,
     c: ['#3d3631', '#8a7a6c', '#000000', '#000000'] },
   { id: 'cendre', name: 'Cendre', type: 2, r: 0.95, orbit: 0.72 * AU, period: 480, a0: 4.0, seed: 7.7,
     c: ['#b39a6e', '#d9c9a3', '#a08660', '#d9c9a3'], rim: '#ffe2b0' },
@@ -43,11 +43,18 @@ const VIEWS = {
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
 };
+// Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
+for (const d of DEFS) {
+  if (d.home) continue;
+  const rw = d.r * BODY_SCALE * (d.ring ? 1.6 : 1);
+  VIEWS[d.id] = { dist: rw * 5.2, min: rw * 1.6, max: 100 };
+}
+const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
 let renderer, scene, camera, controls, composer, el, labelLayer;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
-let dyson, harvest, grid, geo, curtains;
+let dyson, grid, geo, curtains;
 const orbitLines = [];
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
@@ -141,7 +148,7 @@ function makeBody(def) {
   const mat = shaderMat(PLANET_FS, {
     uSun: { value: sunPos }, uSeed: { value: def.seed }, uType: { value: def.type },
     uC1: { value: color(def.c[0]) }, uC2: { value: color(def.c[1]) }, uC3: { value: color(def.c[2]) }, uC4: { value: color(def.c[3]) },
-    uDev: { value: 0 }, uLight: { value: LIGHT },
+    uDev: { value: 0 }, uLight: { value: LIGHT }, uHot: { value: def.hot || 0 },
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(def.r, seg, seg * 0.75), mat);
   tilt.add(mesh);
@@ -241,16 +248,21 @@ function buildFx() {
     for (let i = 0; i < 5000; i++) { randomDir(tmp).multiplyScalar(rand(SUN_R * 1.5, SUN_R * 1.9)); a.set([tmp.x, tmp.y, tmp.z], i * 3); }
   }
   scene.add(dyson);
-  harvest = pointsCloud(500, 0.3, new THREE.Color(1.4, 1.1, 0.8));
-  {
-    const a = harvest.geometry.attributes.position.array, r0 = bodies.colosse.def.r;
-    for (let i = 0; i < 500; i++) {
-      const t = rand(0, TAU), r = rand(r0 * 1.08, r0 * 1.3), y = rand(-0.5, 0.5) * r0;
+  // Colonies : installations en orbite (points) et lumières de surface, à la couleur du type de planète.
+  for (const b of Object.values(bodies)) {
+    if (b.def.home) continue;
+    const r0 = b.def.r, col = new THREE.Color(COLONY_COL[b.def.id] || '#ffffff');
+    const orb = pointsCloud(400, r0 * 0.022 * BODY_SCALE, col.clone().multiplyScalar(1.6));
+    const a = orb.geometry.attributes.position.array;
+    for (let i = 0; i < 400; i++) {
+      const t = rand(0, TAU), r = rand(r0 * 1.12, r0 * (b.def.ring ? 1.3 : 1.45)), y = rand(-0.12, 0.12) * r0;
       a.set([Math.cos(t) * r, y, Math.sin(t) * r], i * 3);
     }
+    b.tilt.add(orb);
+    b.colony = { orb };
   }
-  bodies.colosse.tilt.add(harvest);
 }
+const COLONY_COL = { hephaistos: '#ff8a5a', cendre: '#ff8a5a', ferrum: '#ffb27a', colosse: '#ffd59c', glacis: '#bfe6ff' };
 
 export function init(container, { onClick, asteroid, onView }) {
   astroCb = asteroid;
@@ -361,16 +373,19 @@ function bindPointer() {
 // Que vise le pointeur ? { hit } : l'astre suivi (production) ; { go } : un autre astre (déplacement).
 function target(x, y) {
   if (view === 'system') {
-    // Le repère de Berceau mène à la planète.
+    // Le repère d'une planète y emmène (Berceau : la planète d'origine).
     const r = renderer.domElement.getBoundingClientRect();
-    const p = home.group.position.clone().project(camera);
-    const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
-    if (p.z < 1 && Math.hypot(x - sx, y - sy) < 26) return { go: 'planet' };
+    for (const b of Object.values(bodies)) {
+      const p = b.group.position.clone().project(camera);
+      const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
+      if (p.z < 1 && Math.hypot(x - sx, y - sy) < 24) return { go: b.def.home ? 'planet' : b.def.id };
+    }
     const hit = pick(x, y);
     return hit ? { hit } : null;
   }
   const hit = pick(x, y);
   if (!hit) return null;
+  if (isBody(view)) return hit.object === bodies[view].mesh ? { hit } : null;
   const mine = view === 'moon' ? moon.mesh : home.mesh;
   if (hit.object !== mine) return { go: hit.object === moon.mesh ? 'moon' : 'planet' };
   return { hit };
@@ -380,7 +395,7 @@ function pick(x, y) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const targets = view === 'system' ? [sun, sunHit] : [home.mesh, moon.mesh];
+  const targets = view === 'system' ? [sun, sunHit] : isBody(view) ? [bodies[view].mesh] : [home.mesh, moon.mesh];
   return raycaster.intersectObjects(targets, false)[0] || null;
 }
 
@@ -395,6 +410,7 @@ let follow = null; // mode dev : la caméra suit un objet
 function focusPos(v, out = new THREE.Vector3()) {
   if (follow && v === 'planet') return follow.getWorldPosition(out);
   if (v === 'moon') return moon.group.getWorldPosition(out);
+  if (isBody(v)) return out.copy(bodies[v].group.position);
   return v === 'planet' ? out.copy(home.group.position) : out.set(0, 0, 0);
 }
 
@@ -403,6 +419,12 @@ function dirFor(v) {
   const toSun = h.clone().negate();
   const tangent = new THREE.Vector3().crossVectors(UP, toSun).normalize();
   if (v === 'planet') return toSun.multiplyScalar(0.45).addScaledVector(tangent, 0.9).addScaledVector(UP, 0.22).normalize();
+  if (isBody(v)) {
+    // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.
+    const pb = bodies[v].group.position.clone().normalize().negate();
+    const tb = new THREE.Vector3().crossVectors(UP, pb).normalize();
+    return pb.multiplyScalar(0.55).addScaledVector(tb, 0.85).addScaledVector(UP, 0.25).normalize();
+  }
   if (v === 'moon') {
     // Face visible de la Lune (tournée vers la planète), éclairée de biais par l'étoile.
     const m = moon.group.getWorldPosition(new THREE.Vector3());
@@ -434,7 +456,7 @@ export function setView(v, instant = false) {
     return;
   }
   const off = camera.position.clone().sub(controls.target);
-  trans = { from: view, t: 0, dur: v === 'system' ? 3.4 : 2.6, fromDist: off.length(), toDist, fromDir: off.normalize(), toDir };
+  trans = { from: view, t: 0, dur: v === 'system' || view === 'system' ? 3.0 : 3.4, fromDist: off.length(), toDist, fromDir: off.normalize(), toDir };
   view = v;
   controls.enabled = false;
   controls.minDistance = 0;
@@ -515,11 +537,12 @@ export function update(dt, vis, extra = {}) {
   curtains.update(time, aurora.material.uniforms.uAur.value);
   // Lumières de la base de recherche lunaire.
   moon.mat.uniforms.uDev.value = o.labo > 0 ? 0.12 + 0.4 * (1 - Math.exp(-o.labo / 40)) : 0;
-  asteroids.update(dt, o, view !== 'system' && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
+  asteroids.update(dt, o, (view === 'planet' || view === 'moon') && !trans, moon.group.getWorldPosition(vA).sub(home.group.position));
   // Taille d'un pixel à la distance de chaque astre : les tracés gardent une épaisseur minimale à l'écran,
   // mesurée là où ils sont (sinon, vus depuis la carte du système, ils deviennent énormes).
   const pixAt = (dist) => (dist * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / el.clientHeight;
-  const local = viewBlend < 0.98;
+  // Installations de Berceau : seulement quand on est près de Berceau (pas depuis une autre planète).
+  const local = viewBlend < 0.98 && camera.position.distanceTo(home.group.position) < 150;
   const pix = pixAt(camera.position.distanceTo(home.group.position));
   inst.update(dt, o, { ...extra, pix }, home.group.position);
   lunar.update(dt, o, extra.tiers || {}, pixAt(camera.position.distanceTo(moon.group.getWorldPosition(vB))), camera.position);
@@ -527,8 +550,15 @@ export function update(dt, vis, extra = {}) {
   geo.visible = moon.group.visible = local;
   dyson.geometry.setDrawRange(0, Math.min(5000, o.dyson * 40));
   dyson.rotation.y += dt * 0.03;
-  harvest.geometry.setDrawRange(0, Math.min(500, o.gazier * 8));
-  harvest.rotation.y += dt * 0.12;
+  const pc = extra.planets || {};
+  for (const b of Object.values(bodies)) {
+    if (!b.colony) continue;
+    const n = pc[b.def.id] || 0;
+    b.colony.orb.geometry.setDrawRange(0, n ? Math.min(400, 6 + n * 3) : 0);
+    // Lumières de la colonie côté nuit (même rendu que la base lunaire).
+    b.mat.uniforms.uDev.value = n ? 0.15 + 0.6 * (1 - Math.exp(-n / 60)) : 0;
+    b.colony.orb.rotation.y += dt * 0.15;
+  }
   const cat = 1 - Math.exp(-o.catalyseur / 30);
   sun.material.uniforms.uTime.value = time;
   sun.material.uniforms.uCat.value = o.catalyseur > 0 ? 0.1 + 0.9 * cat : 0;
@@ -538,7 +568,10 @@ export function update(dt, vis, extra = {}) {
   const W = el.clientWidth, H = el.clientHeight;
   for (const b of Object.values(bodies)) {
     // Depuis la planète ou la Lune, les autres planètes sont invisibles.
-    if (!b.def.home) b.tilt.visible = viewBlend > 0.02;
+    if (!b.def.home) b.tilt.visible = viewBlend > 0.02 || view === b.def.id || (trans && trans.from === b.def.id);
+    const colon = (extra.colonies || []).includes(b.def.id);
+    b.marker.material.color.set(b.def.home || colon ? '#8fd8e8' : '#8d889c');
+    b.label.classList.toggle('col', colon);
     b.marker.material.opacity = 0.85 * viewBlend;
     tmp.copy(b.group.position).project(camera);
     const show = viewBlend > 0.05 && tmp.z < 1;

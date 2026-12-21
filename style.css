@@ -427,7 +427,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 #res .rp .ri { color: #7fffd4; }
 #res .rv { display: flex; align-items: baseline; gap: 6px; line-height: 1; }
 #res #am { font-size: 26px; font-weight: 600; letter-spacing: .01em; }
-#res .am > div { min-width: 190px; }
+#res .am > div { min-width: 150px; }
 #res #rp-v { font-size: 20px; font-weight: 600; color: #7fffd4; }
 #res .ru { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--accent); }
 #res .rp .ru { color: #4fa58c; }
@@ -450,3 +450,45 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .tn .tx { width: 104px; }
 .tn .nm { font-size: 9.5px; }
 .tn .st { font-size: 10.5px; }
+
+/* ---------- v0.8 : système, planètes, colonies ---------- */
+#crumb { align-self: center; font-size: 13px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--text); padding: 0 10px; }
+#crumb::before { content: '›'; color: var(--mute); margin-right: 10px; }
+#tabs { display: block; margin-bottom: 10px; }
+#tabs[hidden] { display: none; }
+#tabs .back { background: none; border: 0; color: var(--accent); font: inherit; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; padding: 0; cursor: pointer; margin-bottom: 4px; }
+#tabs .back:hover { color: var(--text); }
+#tabs .ctx-t { font-size: 20px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
+#tabs .ctx-t b { color: var(--accent); margin-right: 10px; font-size: 14px; }
+#tabs .ctx-s { font-size: 12.5px; color: var(--dim); margin-top: 2px; }
+#blist .sec { font-size: 11px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: var(--mute); margin: 10px 0 2px; flex: none; }
+.pl { --c: #fff; display: flex; align-items: center; gap: 12px; padding: 7px 12px; cursor: pointer; flex: none; clip-path: var(--cut-s);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 9%, #0b0c18), #0b0c18 70%); }
+.pl:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 20%, #0e1020), #0e1020 70%); }
+.pl-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--c); opacity: .6; flex: none; }
+.pl.on .pl-dot { background: var(--c); opacity: 1; box-shadow: 0 0 8px var(--c); }
+.pl-i { flex: 1; min-width: 0; }
+.pl-n { font-weight: 700; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; }
+.pl-t { font-size: 12px; color: var(--dim); }
+.pl-s { font-size: 13px; text-align: right; color: var(--accent); }
+.pl-s b { color: var(--text); font-weight: 600; }
+.pl-s em { font-style: normal; color: var(--mute); }
+.pl-s .red { color: var(--red); }
+.colo { --c: #fff; padding: 14px; flex: none; border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 10%, #0b0c18), #0b0c18); }
+.colo-k { font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--c); }
+.colo p { font-size: 13.5px; line-height: 1.45; color: var(--dim); margin: 8px 0 10px; }
+.colo-m { display: flex; flex-direction: column; gap: 3px; font-size: 13px; margin-bottom: 12px; }
+.colo-m span { color: var(--text); }
+.colo-r { font-size: 13.5px; color: var(--dim); margin-bottom: 12px; }
+.colo-b { width: 100%; padding: 9px 12px; font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .08em; cursor: pointer;
+  color: #041018; background: var(--c); border: 0; }
+.colo-b.poor { opacity: .55; cursor: default; }
+.colo-b.off { background: none; color: var(--dim); border: 1px solid var(--line-2); font-weight: 400; }
+.label.col { color: #ffd2a8; }
+#tr-pages { display: flex; gap: 4px; margin-left: 24px; }
+#tr-pages button { background: none; border: 1px solid var(--line-2); color: var(--dim); font: inherit; font-size: 12px; letter-spacing: .14em;
+  text-transform: uppercase; padding: 5px 12px; cursor: pointer; }
+#tr-pages button.on { color: var(--accent); border-color: var(--accent); background: rgba(111,232,255,.08); }
+#res .rv { white-space: nowrap; }
+#res #am { font-size: 22px; }

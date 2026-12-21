@@ -1,4 +1,5 @@
 import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate } from './game.js';
+import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
 import * as UI from './ui.js';
 import * as Sfx from './audio.js';
@@ -13,7 +14,14 @@ function changeView(v) {
   if (v === state.view) return;
   state.view = v;
   Scene.setView(v);
-  UI.setTab(v === 'system' ? 1 : 0);
+  UI.setTab();
+}
+// Nombre d'installations par planète, pour la scène.
+function planetCounts() {
+  const out = {};
+  for (const b of BUILDINGS) if (b.planet) out[b.planet] = (out[b.planet] || 0) + state.owned[b.id];
+  for (const id of state.colonies) out[id] = Math.max(1, out[id] || 0);
+  return out;
 }
 
 Scene.init(document.getElementById('scene'), {
@@ -34,14 +42,13 @@ Scene.setView(state.view, true);
 UI.init({
   onView: (v) => changeView(v),
   onExpand: () => {
-    UI.phasePopup(1, 'Votre production déborde de la planète. L\'étoile, les autres planètes et la géante gazeuse Colosse sont désormais à portée.');
+    UI.phasePopup(1, 'Berceau est achevé : sa production continue, mais tout se joue maintenant dans le système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
     state.view = 'system';
     Scene.setView('system');
-    UI.setTab(1);
+    UI.setTab();
     save();
   },
 });
-if (state.phase >= 1 && state.view === 'system') UI.setTab(1);
 UI.offlineReport(offline);
 
 let last = performance.now();
@@ -49,7 +56,7 @@ let lastUi = 0, lastSave = Date.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
-  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') } });
+  Scene.update(dt, state.owned, { laserTier: tierOf('laser'), accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies });
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); Sfx.update(state.owned.laser, rate()); }
   requestAnimationFrame(frame);
 }

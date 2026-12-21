@@ -1,5 +1,5 @@
 // État de la partie, économie et sauvegarde.
-import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, TECHS, OLD_UPS } from './data.js';
+import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS } from './data.js';
 
 export const DEV = location.hash.startsWith('#dev');
 const KEY = DEV ? 'antimatiere.dev3' : 'antimatiere.save.v3';
@@ -8,13 +8,14 @@ const OFFLINE_CAP = 12 * 3600; // secondes
 
 export const B = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
 export const U = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
-export const T = Object.fromEntries(TECHS.map((t) => [t.id, t]));
+export const T = Object.fromEntries(ALL_TECHS.map((t) => [t.id, t]));
+export const PL = Object.fromEntries(PLANETS.map((p) => [p.id, p]));
 
 function fresh() {
   return {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
-    ups: [], techs: [], seen: [], phase: 0, view: 'planet', buffs: [],
+    ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     last: Date.now(), started: Date.now(),
   };
 }
@@ -43,6 +44,9 @@ function compute() {
     if (e.clickpct) clickPct += e.clickpct;
     if (e.click) clickMult *= e.click;
     if (e.syn) bm[e.syn] *= 1 + e.pct * state.owned[e.per];
+    if (e.ptype) for (const b of BUILDINGS) if (b.ptype === e.ptype) bm[b.id] *= e.x;
+    if (e.colony) global *= 1 + e.colony * state.colonies.length;
+    if (e.home) for (const b of BUILDINGS) if (b.phase === 0 && !b.res) bm[b.id] *= e.home;
   }
   const each = {};
   let base = 0, rp = 0;
@@ -87,7 +91,11 @@ export function costOf(b, q = 1) {
   return b.cost * Math.pow(r, state.owned[b.id]) * (Math.pow(r, q) - 1) / (r - 1);
 }
 
+// En phase II, Berceau est achevé : ses méthodes tournent toujours mais ne s'achètent plus.
+export const frozen = (b) => b.phase < state.phase;
+
 export function buy(id, q = 1) {
+  if (frozen(B[id])) return false;
   const c = costOf(B[id], q);
   if (state.am < c) return false;
   state.am -= c; state.owned[id] += q; invalidate();
@@ -116,14 +124,39 @@ export const hasEffect = (e) => TECHS.some((t) => t.effect === e && hasTech(t.id
 // 'done' | 'open' (recherchable) | 'locked'
 export function techStatus(t) {
   if (hasTech(t.id)) return 'done';
-  if ((t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
+  if ((t.sys ? 1 : t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
   return 'open';
 }
+// Doctrine en place (une seule), ou null.
+export const doctrine = () => state.techs.map((id) => T[id]).find((t) => t.effect && t.effect.doctrine) || null;
 export function research(id) {
   const t = T[id];
   if (!t || techStatus(t) !== 'open' || state.rp < t.cost) return false;
-  state.rp -= t.cost; state.techs.push(id); invalidate();
+  state.rp -= t.cost;
+  if (t.effect && t.effect.doctrine) state.techs = state.techs.filter((x) => !(T[x].effect && T[x].effect.doctrine));
+  state.techs.push(id); invalidate();
   return true;
+}
+
+// ---------- Colonies (phase II) ----------
+export const colonized = (pid) => state.colonies.includes(pid);
+export const canColonizeType = (type) => hasTech(`x-${type}`);
+export function colonize(pid) {
+  const p = PL[pid];
+  if (!p || colonized(pid) || state.phase < 1 || !canColonizeType(p.type) || state.am < p.col) return false;
+  state.am -= p.col; state.colonies.push(pid); invalidate();
+  return true;
+}
+// Production d'une planète (AM/s), pour les cartes et les repères.
+export function planetRate(pid) {
+  let r = 0;
+  for (const b of BUILDINGS) if (b.planet === pid) r += C().each[b.id] * state.owned[b.id];
+  return r * buffMult('prod');
+}
+export function homeRate() {
+  let r = 0;
+  for (const b of BUILDINGS) if (b.phase === 0 && !b.res) r += C().each[b.id] * state.owned[b.id];
+  return r * buffMult('prod');
 }
 
 export function addBuff(kind, x, secs, name) {
@@ -175,6 +208,15 @@ export function load() {
   Object.assign(state, f, raw, { owned: { ...f.owned, ...raw.owned } });
   // Anciennes améliorations remplacées par des technologies.
   for (const [old, t] of Object.entries(OLD_UPS)) if (state.ups.includes(old) && !state.techs.includes(t)) state.techs.push(t);
+  // v0.8 : les moissonneurs gazeux deviennent ceux de la colonie de Colosse.
+  if (raw.owned && raw.owned.gazier) {
+    state.owned['colosse-moisson'] += raw.owned.gazier;
+    if (!state.colonies.includes('colosse')) state.colonies.push('colosse');
+    if (!state.techs.includes('x-gazeuse')) state.techs.push('x-gazeuse');
+    state.ups = state.ups.map((u) => u.replace(/^gazier-/, 'colosse-moisson-'));
+  }
+  delete state.owned.gazier;
+  if (state.techs.includes('t-dys') && !state.techs.includes('e-helio')) state.techs.push('e-helio');
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
   const addReq = (id) => T[id].req.forEach((r) => { if (!state.techs.includes(r)) { state.techs.push(r); addReq(r); } });

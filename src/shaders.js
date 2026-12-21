@@ -292,7 +292,7 @@ void main(){
 export const PLANET_FS = /* glsl */`
 uniform vec3 uSun; uniform float uSeed; uniform int uType;
 uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform vec3 uC4;
-uniform float uDev; uniform vec3 uLight;
+uniform float uDev; uniform vec3 uLight; uniform float uHot;
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
 ${NOISE}
 vec3 hash33(vec3 p){ p=fract(p*vec3(0.1031,0.1030,0.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
@@ -354,6 +354,14 @@ void main(){
   }
   float diff=max(ndl,0.0)*smoothstep(-0.05,0.08,ndl);
   vec3 col=albedo*uLight*diff+albedo*0.002;
+  // Monde ardent : fissures de lave dans les plaines basses, visibles surtout côté nuit.
+  if(uHot>0.0){
+    float lowl=smoothstep(0.1,0.35,fbm(p*1.25+uSeed+4.0,5)+0.12*fbm(p*5.0+uSeed,3));
+    float cr=1.0-smoothstep(0.0,0.05,abs(fbm(p*7.0+uSeed+9.0,5)));
+    float lava=cr*(0.25+0.75*lowl);
+    float night=1.0-smoothstep(-0.2,0.25,ndl);
+    col+=vec3(1.0,0.32,0.06)*lava*uHot*(0.15+1.1*night);
+  }
   if(uDev>0.0){
     float n=snoise(p*70.0+uSeed)*0.5+0.5, m=fbm(p*6.0+uSeed+11.0,4)*0.5+0.5;
     float th=1.0-uDev*0.55;
