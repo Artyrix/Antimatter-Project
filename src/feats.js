@@ -43,13 +43,13 @@ export const FEATS = [
   { id: 'answer', cat: 'Défis', secret: true, name: 'La réponse', desc: 'Posséder exactement 42 exemplaires d\'une méthode.', test: () => BUILDINGS.some((b) => owned(b.id) === 42) },
   { id: 'hoard', cat: 'Défis', secret: true, name: 'Épargnant', desc: 'Avoir en stock l\'équivalent d\'une heure de production.', test: () => rate() > 10 && state.am >= rate() * 3600 },
   { id: 'all', cat: 'Défis', secret: true, name: 'Tout savoir', desc: 'Acquérir toutes les recherches (sauf les doctrines).', test: () => ALL_TECHS.every((t) => (t.effect && t.effect.doctrine) || hasTech(t.id)) },
-  // Forge
-  { id: 'fo0', cat: 'Forge', name: 'Premier lingot', desc: 'Forger un premier artefact.', test: () => Object.keys(state.arts || {}).length >= 1 },
-  { id: 'fo1', cat: 'Forge', name: 'Apprenti forgeron', desc: 'Découvrir 5 artefacts.', test: () => Object.keys(state.arts || {}).length >= 5 },
-  { id: 'fo2', cat: 'Forge', name: 'Maître de forge', desc: 'Découvrir 10 artefacts.', test: () => Object.keys(state.arts || {}).length >= 10 },
-  { id: 'fo3', cat: 'Forge', name: 'Chef-d\'œuvre', desc: 'Porter un artefact au niveau 5.', test: () => Object.values(state.arts || {}).some((l) => l >= 5) },
-  { id: 'fo4', cat: 'Forge', name: 'Scories', desc: 'Rater un mélange.', secret: true, test: () => (state.tried || []).length > Object.keys(state.arts || {}).length },
-  { id: 'fo5', cat: 'Forge', name: 'Pêcheur d\'étoiles', desc: 'Laisser les capteurs récupérer 10 phénomènes.', test: () => (state.captured || 0) >= 10 },
+  // Ceinture d'astéroïdes
+  { id: 'be0', cat: 'Ceinture', name: 'Premier forage', desc: 'Rapporter un premier conteneur de la ceinture.', test: () => state.belt && (state.belt.cont.length > 0 || state.belt.cseq > 1) },
+  { id: 'be1', cat: 'Ceinture', name: 'Fondeur', desc: 'Raffiner 100 t de métal.', test: () => state.ore && state.ore.metal >= 100 },
+  { id: 'be2', cat: 'Ceinture', name: 'Terres rares', desc: 'Avoir 50 t de terres rares en stock.', test: () => state.ore && state.ore.rare >= 50 },
+  { id: 'be3', cat: 'Ceinture', name: 'Porteur d\'eau', desc: 'Avoir 200 t de glace en stock.', test: () => state.ore && state.ore.glace >= 200 },
+  { id: 'be4', cat: 'Ceinture', name: 'Tête brûlée', desc: 'Bloquer une foreuse en surchauffe.', secret: true, test: () => state.belt && state.belt.probes.some((p) => p.jam > 0) },
+  { id: 'fo5', cat: 'Ciel', name: 'Pêcheur d\'étoiles', desc: 'Laisser les capteurs récupérer 10 phénomènes.', test: () => (state.captured || 0) >= 10 },
 ];
 const F = Object.fromEntries(FEATS.map((f) => [f.id, f]));
 export const featOf = (id) => F[id];

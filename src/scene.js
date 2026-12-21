@@ -75,6 +75,7 @@ const FAR_SUN = 12000;
 let probes, dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon, galaxy;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
+let beltPts = null;
 let orbitTime = 0;
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
@@ -278,6 +279,15 @@ function buildOrbits() {
     orbitLines.push(line);
     scene.add(line);
   }
+  // Ceinture d'astéroïdes entre Ferrum et Colosse : un anneau de grains, visible sur la carte du système.
+  const bp = new Float32Array(3600 * 3);
+  for (let i = 0; i < 3600; i++) {
+    const a = Math.random() * TAU, rr = (2.05 + (Math.random() + Math.random() + Math.random() - 1.5) * 0.28) * AU;
+    bp[i * 3] = Math.cos(a) * rr; bp[i * 3 + 1] = (Math.random() - 0.5) * 18; bp[i * 3 + 2] = Math.sin(a) * rr;
+  }
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(bp, 3));
+  beltPts = new THREE.Points(bg, new THREE.PointsMaterial({ color: '#b8a888', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+  scene.add(beltPts);
   grid = new THREE.PolarGridHelper(1900, 16, 9, 128, 0x24232c, 0x1a1920);
   grid.material.transparent = true;
   grid.material.opacity = 0;
@@ -704,6 +714,7 @@ export function update(dt, vis, extra = {}) {
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
   moonOrbit.material.opacity = 0; // aucune orbite hors de la carte du système
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
+  if (beltPts) { beltPts.material.opacity = 0.55 * viewBlend; beltPts.visible = viewBlend > 0.01; beltPts.rotation.y = -orbitTime * 0.0012; }
   grid.material.opacity = 0.3 * viewBlend;
 
   // Planète d'origine : rotation des textures, nuages.

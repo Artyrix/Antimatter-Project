@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.29.0';
+export const VERSION = '0.30.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -471,6 +471,16 @@ export const SYS_TECHS = [
     name: 'Capteurs de sol', desc: "Les sondes d'exploration emportent de meilleurs capteurs : quatre balayages de plus pour explorer un monde." },
   { id: 'g-carto', lane: 5, cost: 1500, req: ['g-capteurs'], effect: 'autosurvey', icon: '▦', color: '#7fffd4',
     name: 'Cartographie automatique', desc: "Les sondes explorent seules les mondes où elles arrivent. Le résultat est moyen : explorer à la main fait mieux." },
+  { id: 'g-minage', lane: 5, cost: 3000, req: ['g-obs', 'l-nav'], effect: 'belt', icon: '⛏', color: '#d8c39a',
+    name: 'Prospection de la ceinture', desc: "Ouvre la ceinture d'astéroïdes : sondes de minage au chantier, forage, aire de conteneurs et raffinerie. Métal, terres rares et glace." },
+  { id: 'g-foreuse', lane: 5, cost: 6000, req: ['g-minage'], effect: 'autodrill', icon: '⛏', color: '#d8c39a',
+    name: 'Foreuses autonomes', desc: "Les sondes forent seules en restant au bas de la zone verte. Minerai un peu moins pur qu'à la main." },
+  { id: 'g-grue', lane: 5, cost: 5000, req: ['g-minage'], effect: 'autocrane', icon: '⊞', color: '#d8c39a',
+    name: 'Grue automatique', desc: "Les conteneurs qui arrivent partent seuls vers l'entrée de la raffinerie qui traite leur minerai." },
+  { id: 'g-separ', lane: 5, cost: 9000, req: ['g-grue'], effect: 'autosep', icon: '⫼', color: '#d8c39a',
+    name: 'Séparateur asservi', desc: "La raffinerie règle seule sa coupure et sa sortie, un peu à côté du meilleur réglage." },
+  { id: 'g-flotte-m', lane: 5, cost: 12000, req: ['g-minage'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
+    name: 'Flotte minière', desc: "Six sondes de minage au lieu de trois." },
   { id: 'g-mission', lane: 5, cost: 400, req: ['g-obs'], effect: 'autolaunch', icon: '➹', color: '#7fffd4',
     name: 'Contrôle de mission', desc: "Les sondes prêtes partent seules : celles de l'essaim vers l'étoile, celles d'exploration vers le monde inconnu le plus proche." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',

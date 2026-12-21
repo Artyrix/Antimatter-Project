@@ -1,4 +1,4 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, netRate, T } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, netRate, T, refunded } from './game.js';
 import { PHASES } from './data.js';
 import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
@@ -71,6 +71,7 @@ UI.init({
   },
 });
 UI.offlineReport(offline);
+if (refunded) setTimeout(() => UI.toast(`<b>La forge est retirée</b><br>Vos matières et artefacts sont remboursés en minerais raffinés : ${refunded.metal} t de métal, ${refunded.rare} t de terres rares, ${refunded.glace} t de glace.`, 12), 2500);
 
 let last = performance.now();
 let lastUi = 0, lastSave = Date.now();

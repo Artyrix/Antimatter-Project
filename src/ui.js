@@ -5,7 +5,7 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, events as gameEvents, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
@@ -13,13 +13,13 @@ import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
-  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
+  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
 import { FEATS, checkFeats } from './feats.js';
 import { currentObjectives } from './objectives.js';
-import { MATS, MAT_IDS, ARTS, A as ART, recipeFor, comboKey, forgeQty, forgeTime, socketMax, startForge, stoke, collectForge, toggleSocket, artFx, artFxText, MAX_LV } from './forge.js';
+import { ORE, ORE_IDS, BAY, CONT, YARD_SLOTS, REF_Q, REF_T, BELT_FLIGHT, GANGUE, W_GANGUE, RARE_USE, ICE_USE, greenOf, launchMine, recallMine, sepYield, bestCut, feedRefinery, yardMetal } from './belt.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
@@ -57,7 +57,7 @@ export function init(callbacks) {
   // Pages entières : un bouton du menu de gauche ouvre sa page ; « Scène » (ou Échap) revient à la 3D.
   $('#scene-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(null); });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'feats' ? null : 'feats'); });
-  $('#forge-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'forge' ? null : 'forge'); });
+  $('#belt-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'belt' ? null : 'belt'); });
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
   $('#inst').addEventListener('click', onInstClick);
@@ -76,8 +76,9 @@ export function init(callbacks) {
   $('#sys-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'sys' ? null : 'sys'); });
   $('#syst').addEventListener('click', onSysClick);
   $('#syst').addEventListener('pointerdown', sysMapClick);
-  $('#toppart').addEventListener('click', (e) => { if (e.target.closest('[data-page]')) { e.stopPropagation(); openPage('inst'); } });
-  $('#forge').addEventListener('click', onForgeClick);
+  $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage(beltOpen() ? 'belt' : 'inst'); });
+  $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
+  initBelt();
   $('#skyhit').addEventListener('click', clickEvent);
   $('#ob-list').addEventListener('click', (e) => { const b = e.target.closest('[data-ob]'); if (b) goObjective(objShown[+b.dataset.ob]); });
   $('#skyedge').addEventListener('click', clickEvent);
@@ -382,9 +383,9 @@ const TIERS_N = [1, 5, 25, 50, 100];
 
 let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
-// Page ouverte : null (la scène 3D), 'tree', 'feats', 'forge'.
+// Page ouverte : null (la scène 3D), 'tree', 'feats', 'inst', 'sys', 'yard', 'belt'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], forge: ['#forge', '#forge-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -394,7 +395,7 @@ function openPage(p) {
   if (cb.onTree) cb.onTree(!!p); // la scène 3D n'est plus dessinée sous une page
   Sfx.tick();
   hideTip();
-  treeSig = ''; cardSig = ''; featSig = null; forgeSig = ''; instSig = ''; yardSig = '';
+  treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; instSig = ''; yardSig = '';
   if (p === 'tree') { treeView = null; renderTree(); }
   refresh(true);
 }
@@ -797,9 +798,16 @@ export function techInfo(t) {
       auto0: ['Automatisation', 'Achat automatique sur Berceau et la Lune, méthode par méthode (jamais plus de 10 % du stock par achat)'],
       auto1: ['Automatisation', 'L\'achat automatique s\'étend aux colonies, à l\'étoile et au trou de ver'],
       autotier: ['Automatisation', 'Les paliers des méthodes en achat automatique s\'achètent seuls (jamais plus du quart de vos points de recherche)'],
-      cap0: ['Capteurs', 'Capte seuls les comètes et les rayons cosmiques manqués : glace cométaire et poussière d\'étoile pour la forge'],
-      cap1: ['Capteurs', 'Capte seuls les éruptions solaires et les sursauts gamma manqués : plasma coronal et photons gamma pour la forge'],
-      cap2: ['Capteurs', 'Capte seuls les fluctuations du vide et les échos manqués : écume du vide et échos pour la forge'],
+      cap0: ['Capteurs', 'Capte seuls les comètes et les rayons cosmiques manqués : un peu de glace et de métal'],
+      cap1: ['Capteurs', 'Capte seuls les éruptions solaires et les sursauts gamma manqués : un peu de terres rares'],
+      cap2: ['Capteurs', 'Capte seuls les fluctuations du vide et les échos manqués : un peu de terres rares'],
+      surveyplus: ['Exploration', 'Quatre balayages de plus sur la grille d\'exploration de chaque monde'],
+      autosurvey: ['Automatisation', 'Les mondes s\'explorent seuls à l\'arrivée de la sonde : richesse ×1,05 environ, site remarquable trouvé une fois sur trois'],
+      belt: ['Ceinture', 'Ouvre la page Ceinture : gisements, forage à la main, aire de conteneurs et raffinerie ; sonde de minage au chantier'],
+      autodrill: ['Automatisation', 'Les sondes de minage forent seules (minerai 15 % moins pur qu\'à la main)'],
+      autocrane: ['Automatisation', 'Les conteneurs vont seuls vers la bonne entrée de la raffinerie'],
+      autosep: ['Automatisation', 'Le séparateur de la raffinerie se règle seul, un peu à côté du meilleur réglage'],
+      minefleet: ['Ceinture', 'Six sondes de minage au lieu de trois'],
       nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
       autoaim: ['Automatisation', 'La fréquence des lasers suit seule le pic d\'absorption (page Industrie, onglet Lasers) : environ ×1,2 au lieu de ×1,3 réglé à la main'],
       autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Industrie, onglet Pièges)'],
@@ -814,7 +822,7 @@ export function techInfo(t) {
     if (S) { tag = S[0]; gains.push(S[1]); }
     if (e === 'nav') gains.push('Ouvre le chantier stellaire de Berceau : on y fabrique les sondes d\'exploration (et plus tard celles de l\'essaim de Dyson)');
     if (e.startsWith('auto') && e !== 'auto0' && e !== 'auto1' && e !== 'autotier') notes.push('Le réglage fait à la main reste un peu meilleur : l\'automatisation sert à ne plus avoir à y penser.');
-        if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure ne donne qu\'une matière et aucun bonus : l\'attraper au clic en donne deux, plus un bonus.');
+        if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure donne peu de minerai et aucun bonus : l\'attraper au clic en donne le double, plus un bonus.');
   } else if (e) {
     if (e.mult) gains.push(`${bName(e.mult)} : ${B[e.mult].res === 'rp' ? 'recherche' : 'production'} ×${String(e.x).replace('.', ',')}`);
     if (e.global) { tag = 'Théorie'; gains.push(`Toute la production ×${String(e.global).replace('.', ',')}`); }
@@ -1041,7 +1049,7 @@ export function refresh() {
   tickEvents();
   tickFeats();
   renderFeats();
-  renderForge();
+  renderBelt();
   renderObjectives();
   renderTopParts();
   renderInst();
@@ -1212,18 +1220,18 @@ export function counter(shown, net) {
 
 // ---------- Anomalies du ciel (à attraper) ----------
 // Toutes les deux à quatre minutes, un phénomène traverse la scène : comète, éruption solaire, lueur.
-// Un clic dessus donne un bonus et des matières pour la forge ; sinon, une structure de capture peut le récupérer.
+// Un clic dessus donne un bonus et un peu de minerai ; sinon, une structure de capture peut le récupérer.
 const EVK = {
-  rayon: { name: 'Rayon cosmique', c: '#9fd8ff', kind: 'glint', style: 'ray', mat: 'poussiere', cap: 'cap0', ph: 0 },
-  comete: { name: 'Comète', c: '#bff4ff', kind: 'comet', mat: 'glace', cap: 'cap0', ph: 0 },
-  eruption: { name: 'Éruption solaire', c: '#ffb070', kind: 'flare', mat: 'plasma', cap: 'cap1', ph: 0 },
-  gamma: { name: 'Sursaut gamma', c: '#e8dcff', kind: 'glint', style: 'gamma', mat: 'gamma', cap: 'cap1', ph: 1 },
-  vide: { name: 'Fluctuation du vide', c: '#c6a8ff', kind: 'glint', style: 'void', mat: 'vide', cap: 'cap2', ph: 2 },
-  echo: { name: 'Écho du germe', c: '#8fe3d0', kind: 'glint', style: 'echo', mat: 'echo', cap: 'cap2', ph: 2 },
+  rayon: { name: 'Rayon cosmique', c: '#9fd8ff', kind: 'glint', style: 'ray', ore: 'metal', cap: 'cap0', ph: 0 },
+  comete: { name: 'Comète', c: '#bff4ff', kind: 'comet', ore: 'glace', cap: 'cap0', ph: 0 },
+  eruption: { name: 'Éruption solaire', c: '#ffb070', kind: 'flare', ore: 'rare', cap: 'cap1', ph: 0 },
+  gamma: { name: 'Sursaut gamma', c: '#e8dcff', kind: 'glint', style: 'gamma', ore: 'rare', cap: 'cap1', ph: 1 },
+  vide: { name: 'Fluctuation du vide', c: '#c6a8ff', kind: 'glint', style: 'void', ore: 'rare', cap: 'cap2', ph: 2 },
+  echo: { name: 'Écho du germe', c: '#8fe3d0', kind: 'glint', style: 'echo', ore: 'rare', cap: 'cap2', ph: 2 },
 };
 const CAP_NAME = { cap0: 'Les filets de Lagrange', cap1: 'Les écopes coronales', cap2: 'Les nasses de vide' };
 let evNext = Date.now() + 90e3, evCur = null;
-function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1) / (1 + artFx(state, 'evfreq')) / obsMult(state); }
+function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1) / obsMult(state); }
 export function devSky(id) { if (evCur) { evCur.done = true; evCur = null; } spawnEvent(id); evNext = Date.now() + 9e5; }
 function spawnEvent(force) {
   const pool = Object.entries(EVK).filter(([, k]) => k.ph <= state.phase);
@@ -1247,19 +1255,14 @@ function endEvent(mode) {
   $('#skyhit').hidden = true; $('#skyedge').hidden = true;
   const k = evCur.k;
   if (mode === 'auto') {
-    const n = gainMats(k.mat, 1 * (1 + artFx(state, 'capt')));
+    const n = gainOre(k.ore, 2);
     state.captured = (state.captured || 0) + 1;
-    toast(`<b>${k.name} captée</b><br>${CAP_NAME[k.cap]} ont récupéré ${n} ${MATS[k.mat].name.toLowerCase()}.`, 4);
+    toast(`<b>${k.name} captée</b><br>${CAP_NAME[k.cap]} ont récupéré ${n} ${ORE[k.ore].name.toLowerCase()}.`, 4);
     save();
   }
   setTimeout(() => { evCur = null; }, 1800);
 }
-function gainMats(m, q) {
-  const n = Math.floor(q) + (Math.random() < q % 1 ? 1 : 0);
-  state.mats[m] = (state.mats[m] || 0) + n;
-  forgeSig = '';
-  return n;
-}
+function gainOre(m, n) { state.ore[m] = (state.ore[m] || 0) + n; return n; }
 // Chaque image : place la cible du clic sur le phénomène, ou une flèche au bord de l'écran s'il est hors champ.
 // Dessins animés de la page Industrie (courbe des lasers, anneau des accélérateurs, campagne).
 function drawInst() {
@@ -1305,6 +1308,7 @@ export function skyFrame(info) {
   drawInst();
   drawSys();
   drawYard();
+  drawBelt();
   const hit = $('#skyhit'), edge = $('#skyedge');
   if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
   if (info.inView) {
@@ -1326,13 +1330,13 @@ function clickEvent(e) {
   const k = evCur.k;
   endEvent('click');
   state.events = (state.events || 0) + 1;
-  const n = gainMats(k.mat, 2);
+  const n = gainOre(k.ore, 4);
   eventReward(k, e.clientX, e.clientY, n);
 }
 function eventReward(k, x, y, n) {
   Sfx.capture();
-  const r = Math.random(), rr = rate(), dm = 1 + artFx(state, 'evbuff');
-  const mat = `<br><span class="tmat">+${n} ${MATS[k.mat].icon} ${MATS[k.mat].name}</span>`;
+  const r = Math.random(), rr = rate(), dm = 1;
+  const mat = `<br><span class="tmat">+${n} ${ORE[k.ore].icon} ${ORE[k.ore].name}</span>`;
   if (r < 0.35 && rr > 0) { addBuff('prod', 5, 60 * dm, `${k.name} · production ×5`); toast(`<b>${k.name}</b><br>Production ×5 pendant ${Math.round(60 * dm)} s.${mat}`); }
   else if (r < 0.55) { addBuff('click', 25, 20 * dm, `${k.name} · tirs ×25`); toast(`<b>${k.name}</b><br>Chaque tir manuel rapporte ×25 pendant ${Math.round(20 * dm)} s : cliquez la planète !${mat}`); }
   else if (r < 0.75 && state.res) {
@@ -1464,7 +1468,8 @@ function renderInst() {
     else if (k === 'coil') { const d = Math.abs(state.coils[v] - 0.5); el.textContent = d <= COIL_OK ? 'stable' : state.coils[v] > 0.5 ? 'trop fort' : 'trop faible'; el.className = d <= COIL_OK ? 'ok' : 'red'; }
     else if (k === 'coils') el.innerHTML = `Écart maximal <b>${Math.round(coilImb(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
     else if (k === 'acc') el.innerHTML = state.accBoost > 0 ? `<b class="ok">Collision réussie : ×2</b> encore ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `<span class="red">Faisceau bloqué ${state.accLock.toFixed(1)} s</span>` : state.autoSync ? 'Synchroniseur : ×1,5 en continu' : `Prochain croisement dans ${(((Math.PI / PACK_W) - ((state.playTime || 0) % (Math.PI / PACK_W)))).toFixed(1)} s`;
-    else if (k === 'camp') el.innerHTML = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`;
+    else if (k === 'camp') el.innerHTML = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`
+      + (beltOpen() || state.ore.rare > 0 ? `<br>Cible exotique (terres rares) : ${state.oreOn && state.oreOn.rare ? '<b class="ok">×1,5 active</b>' : '<b class="red">plus de terres rares</b>'}` : '');
     else if (k === 'sup') { const r = recipeOf(state, v); el.innerHTML = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
     else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) el.textContent = `${fmt(pr0[v])}/s produits`; }
   }
@@ -1474,10 +1479,20 @@ function renderTopParts() {
   const box = $('#toppart');
   const pr0 = partRates(state, hasTech), use = partUse(state);
   const ids = PART_IDS.filter((k) => (!PARTS[k].tech || hasTech(PARTS[k].tech)) && (pr0[k] > 0 || state.part[k] > 0));
-  const sig = ids.join(',');
+  const oids = ORE_IDS.filter((k) => beltOpen() || state.ore[k] >= 1);
+  const sig = ids.join(',') + '|' + oids.join(',');
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
-    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-tp="${k}"></b><s class="tpg"><s data-tg="${k}"></s></s><em data-tr="${k}"></em></div></button>`).join('');
+    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-tp="${k}"></b><s class="tpg"><s data-tg="${k}"></s></s><em data-tr="${k}"></em></div></button>`).join('')
+      ;
+    $('#topore').innerHTML = oids.map((k) => `<div class="to" style="--pc:${ORE[k].c}" title="${ORE[k].name} : ${ORE[k].use}"><i>${ORE[k].icon}</i><b data-to="${k}"></b><em data-tor="${k}"></em></div>`).join('');
+    $('#topore').hidden = !oids.length;
+  }
+  const on = state.oreOn || {};
+  for (const k of oids) {
+    $(`#topore [data-to="${k}"]`).textContent = fmt(Math.floor(state.ore[k]));
+    const e = $(`#topore [data-tor="${k}"]`);
+    e.textContent = on[k] ? `−${String(+(k === 'rare' ? RARE_USE : ICE_USE * state.colonies.length).toFixed(3)).replace('.', ',')}/s` : ORE[k].name.toLowerCase();
   }
   for (const k of ids) {
     const net = pr0[k] - use[k], el = box.querySelector(`[data-tp="${k}"]`);
@@ -1501,6 +1516,7 @@ function onInstClick(e) {
   else if ((b = g('[data-hit]'))) { const r0 = hitPackets(state); if (r0 === 'hit') { Sfx.capture(); toast('<b>Collision !</b> Accélérateurs ×2 pendant 10 s', 2); } else if (r0 === 'miss') Sfx.tick(); invalidate(); save(); return; }
   else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
   else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }
+  else if ((b = g('[data-page]'))) { openPage(b.dataset.page); return; }
   else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
   else return;
   Sfx.tick(); invalidate(); instSig = ''; save(); renderInst();
@@ -1690,18 +1706,19 @@ function renderYard() {
   const w = $('#yard');
   if (w.hidden) return;
   const y = state.yard, built = Object.values(y.lv).some((v) => v > 0);
-  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, exploPick, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
+  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, exploPick, minesOwned(state), y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
   if (sig !== yardSig) {
     yardSig = sig;
     const sites = yardSites().map((loc) => {
       const lv = yardLv(loc);
       return `<div class="ys"><div><b>${siteName(loc)}</b><span class="pips">${Array.from({ length: YARD_MAX }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</span></div>
         ${lv >= YARD_MAX ? '<em>niveau maximal</em>' : `<button class="yb" data-yup="${loc}"><span>${lv ? `Agrandir au niveau ${lv + 1}` : 'Bâtir le chantier'}</span><b data-live="yc:${loc}"></b></button>`}</div>`;
+      /* le métal est affiché dans la valeur vivante yc */
     }).join('');
     const plans = Object.entries(PROBES).map(([k, P]) => {
       if (!probeOpen(k)) return `<div class="yp lock"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b></div><p>À débloquer : recherche « ${T[P.tech].name} ».</p></div>`;
       const autoB = hasEffect('autobuild') ? `<label class="yauto"><input type="radio" name="yauto" data-autob="${k}" ${y.autoBuild === k ? 'checked' : ''}><span></span>Fabriquer en continu</label>` : '';
-      return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${y.hangar[k] || 0} au hangar</em></div><p>${P.desc}</p>
+      return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${k === 'mine' ? `flotte ${minesOwned(state)}/${mineFleet(state, hasEffect)}` : `${y.hangar[k] || 0} au hangar`}</em></div><p>${P.desc}</p>
         <div class="yp-c" data-live="pc:${k}"></div><div class="yp-a"><button class="yb go" data-build="${k}">Fabriquer</button>${autoB}</div></div>`;
     }).join('');
     const q = y.queue.length ? `<div class="yw">${y.queue.map((it) => `<span title="${PROBES[it.k].name}">${PROBES[it.k].icon}</span>`).join('')}</div>` : '<div class="yq none">Aucune commande en attente.</div>';
@@ -1715,19 +1732,20 @@ function renderYard() {
       <div class="sh-s"><label>Angle<input type="range" class="ic-rg" data-shot="a" min="0" max="1" step="0.001" value="${shotA}"></label><label>Poussée<input type="range" class="ic-rg" data-shot="p" min="0" max="1" step="0.001" value="${shotP}"></label><label>Courbure<input type="range" class="ic-rg" data-shot="c" min="-1" max="1" step="0.01" value="${shotC}"></label></div>
       <div class="ic-st" id="shot-st"></div><button class="yb go" data-launch="explo">Lancer vers ${PL[exploPick].name}</button></div>` : '<div class="yl"><span>Tous les mondes sont explorés ou visés.</span></div>') : '';
     const launchD = (y.hangar.dyson || 0) > 0 ? `<div class="yl"><span>${y.hangar.dyson} sonde${y.hangar.dyson > 1 ? 's' : ''} de l'essaim prête${y.hangar.dyson > 1 ? 's' : ''}</span><button class="yb go" data-launch="dyson">Lancer vers l'étoile</button>${y.hangar.dyson > 1 ? '<button class="yb" data-launch="dyson-all">Tout lancer</button>' : ''}</div>` : '';
+    const launchM = (y.hangar.mine || 0) > 0 ? `<div class="yl"><span>${y.hangar.mine} sonde${y.hangar.mine > 1 ? 's' : ''} de minage prête${y.hangar.mine > 1 ? 's' : ''}</span><button class="yb go" data-page="belt">Choisir un gisement (page Ceinture)</button></div>` : '';
     $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Recherchez « Navigation interplanétaire » pour ouvrir le chantier stellaire.</div>' : `
       <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div><p class="yd-p">Un chantier par monde ; leurs niveaux s'additionnent pour la vitesse de la chaîne.</p>${sites}
         <div class="yk">Commandes <em>${y.queue.length}/${YARD_QMAX}</em></div>${built ? '' : '<p class="yd-p red">Bâtissez d\'abord un chantier.</p>'}${plans}</div>
       <div class="yc"><div class="yk">Chaîne d'assemblage</div><p class="yd-p">Quatre postes travaillent en même temps. Cliquez <b>Poser</b> quand le curseur est dans la <b>zone verte</b> : l'étape se termine d'un coup. À côté, le poste perd ${STAGE_MISS} s.</p>
         <div class="lns">${line}</div><div class="yk">En attente</div>${q}</div>
-      <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${!launchE && !launchD ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
+      <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${launchM}${!launchE && !launchD && !launchM ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
         ${hasEffect('autolaunch') ? '<div class="ic-auto on">⚙ Lancements automatiques · Contrôle de mission</div>' : autoLine('autolaunch', 'g-mission')}
         <div class="yk">En vol</div><div id="yd-fl"></div></div>`;
   }
   // Valeurs vivantes.
   for (const el of $('#yd-body').querySelectorAll('[data-live]')) {
     const [k, v] = el.dataset.live.split(':');
-    if (k === 'yc') { const c = yardUpCost(v); el.textContent = am(c); el.parentElement.classList.toggle('no', state.am < c); }
+    if (k === 'yc') { const c = yardUpCost(v), m = yardMetal(yardLv(v)); el.innerHTML = am(c) + (m ? ` + <span class="${state.ore.metal < m ? 'red' : ''}">${m} ${ORE.metal.icon}</span>` : ''); el.parentElement.classList.toggle('no', state.am < c || state.ore.metal < m); }
     else if (k === 'speed') el.textContent = `vitesse ×${yardSpeed(state)}`;
     else if (k === 'pc') { const c = probeCostOf(v); const ok = state.am >= c.am && Object.entries(c.parts).every(([p, n]) => state.part[p] >= n);
       el.innerHTML = `${am(c.am)} ${Object.entries(c.parts).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}`;
@@ -1810,101 +1828,168 @@ function goObjective(o) {
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
 }
 
-// ---------- Forge ----------
-let forgeSig = '', cru = [];
-function renderForge() {
-  const have = MAT_IDS.some((m) => state.mats[m]) || Object.keys(state.arts).length || state.forge;
-  $('#forge-btn').hidden = !have;
-  const ready = state.forge && state.forge.left <= 0;
-  $('#forge-n').textContent = ready ? '!' : state.forge ? '…' : '';
-  const w = $('#forge');
+// ---------- Ceinture d'astéroïdes ----------
+let beltSig = '', beltDep = null, beltProbe = null, dragIds = null;
+const contSel = new Set();
+const pctF = (x) => `${Math.round(x * 100)} %`;
+const tons = (x) => `${fmt(Math.round(x))} t`;
+function beltDrilling() { return state.belt.probes.filter((p) => p.phase === 'drill'); }
+function renderBelt() {
+  const open = beltOpen();
+  $('#belt-btn').hidden = !open;
+  if (!open) return;
+  const b = state.belt, dr = beltDrilling();
+  $('#belt-n').textContent = dr.length && !hasEffect('autodrill') ? '!' : b.cont.length && !hasEffect('autocrane') ? String(b.cont.length) : '';
+  const w = $('#belt');
   if (w.hidden) return;
-  const f = state.forge;
-  const sig = JSON.stringify([state.mats, state.arts, state.sock, state.tried, cru, f && f.art, f && f.left > 0, state.phase]);
-  if (sig !== forgeSig) {
-    forgeSig = sig;
-    // Matières : les inconnues restent masquées tant qu'on n'en a jamais eu.
-    $('#fo-mats').innerHTML = MAT_IDS.map((m) => {
-      const M = MATS[m], n = state.mats[m] || 0, known = n > 0 || ARTS.some((a) => state.arts[a.id] && a.in.includes(m)) || state.tried.some((k) => k.split('+').includes(m));
-      return known ? `<button class="fo-m${n ? '' : ' zero'}" data-m="${m}" style="--c:${M.c}" title="${M.name} · vient des ${M.from.toLowerCase()}s"><i>${M.icon}</i><b>${n}</b><span>${M.name}</span></button>`
-        : `<div class="fo-m unk"><i>?</i><b>–</b><span>Inconnue</span></div>`;
+  if (!b.deps.some((d) => d.id === beltDep)) beltDep = b.deps[0].id;
+  if (!dr.some((p) => p.id === beltProbe)) beltProbe = dr.length ? dr[0].id : null;
+  for (const id of [...contSel]) if (!b.cont.some((c) => c.id === id)) contSel.delete(id);
+  const sig = JSON.stringify([b.deps.map((d) => [d.id, d.ore]), b.probes.map((p) => [p.id, p.phase]), b.cont.map((c) => c.id), [...contSel], b.ref.map((r) => [r.ore, r.q.length, !!r.cur, r.keep]),
+    state.yard.hangar.mine, beltDep, beltProbe, state.techs.length]);
+  if (sig !== beltSig) {
+    beltSig = sig;
+    const deps = b.deps.map((d) => `<button class="bd${d.id === beltDep ? ' on' : ''}" data-dep="${d.id}" style="--c:${ORE[d.ore].c}"><i>${ORE[d.ore].icon}</i><div><b>${d.name}</b><span>${ORE[d.ore].name}</span></div>
+      <em>pureté <b>${pctF(d.q)}</b><br><span data-bl="dep:${d.id}"></span></em></button>`).join('');
+    const nm = state.yard.hangar.mine || 0, D = b.deps.find((d) => d.id === beltDep);
+    const fleet = `<div class="yl"><span>${nm ? `${nm} sonde${nm > 1 ? 's' : ''} de minage au hangar` : 'Aucune sonde de minage au hangar.'}</span>
+      ${nm ? `<button class="yb go" data-mlaunch>Envoyer vers ${D.name}</button>` : '<button class="yb" data-page="yard">Fabriquer au chantier stellaire</button>'}</div>`;
+    const tabs = dr.map((p) => { const d = b.deps.find((x) => x.id === p.dep); return `<button class="${p.id === beltProbe ? 'on' : ''}" data-bp="${p.id}">⛏ ${d ? d.name : '?'}</button>`; }).join('');
+    const drill = beltProbe == null ? '<p class="yd-p">Aucune sonde sur un gisement. Envoyez-en une : à son arrivée, maintenez <b>Forer</b> pour remplir sa soute.</p>' : `
+      <div class="dr-tabs">${tabs}</div>
+      <div class="dr-k">Puissance <em>restez dans la zone verte</em></div><div class="dr-g"><i data-dg></i><s data-dp></s></div>
+      <div class="dr-k">Chaleur <em data-dj></em></div><div class="dr-g hot"><s data-dh></s></div>
+      <div class="dr-k">Soute <em data-ds></em></div><div class="dr-g bay"><s data-db></s></div>
+      <div class="dr-a"><button class="yb go dr-btn" data-drill>Forer · maintenir (ou Espace)</button><button class="yb" data-recall>Remonter</button></div>
+      <p class="yd-p">Au-dessus de la zone verte : minerai sale et la tête chauffe ; en dessous : propre mais lent.${hasEffect('autodrill') ? ' Lâché, la foreuse autonome reprend.' : ''}</p>`;
+    const slots = Array.from({ length: YARD_SLOTS }, (_, i) => {
+      const c = b.cont[i];
+      if (!c) return '<div class="ct none"></div>';
+      return `<div class="ct${contSel.has(c.id) ? ' sel' : ''}" draggable="true" data-cid="${c.id}" style="--c:${ORE[c.ore].c}" title="${ORE[c.ore].name} brut · ${c.n} t · pureté ${pctF(c.q)}"><i>${ORE[c.ore].icon}</i><b>${c.n} t</b><span>${pctF(c.q)}</span></div>`;
     }).join('');
-    // Creuset.
-    let mid = '';
-    if (f) {
-      const art = f.art && ART[f.art];
-      mid = `<div class="fo-run"><div class="fo-in">${f.mats.map((m) => `<i style="--c:${MATS[m].c}">${MATS[m].icon}</i>`).join('<em>+</em>')}</div>
-        <div class="fo-bar"><i id="fo-fill"></i></div><div id="fo-left"></div>
-        ${f.left > 0 ? '<button class="fo-btn" data-f="stoke">Attiser le feu</button>' : '<button class="fo-btn go" data-f="collect">Ouvrir le creuset</button>'}</div>`;
-      void art;
-    } else {
-      const slots = [0, 1, 2].map((i) => cru[i] ? `<button class="fo-s on" data-rm="${i}" style="--c:${MATS[cru[i]].c}"><i>${MATS[cru[i]].icon}</i></button>` : `<div class="fo-s${i === 2 ? ' opt' : ''}">${i === 2 ? 'option' : ''}</div>`).join('');
-      let info = 'Choisissez deux ou trois matières.', can = false;
-      if (cru.length >= 2) {
-        const a = recipeFor(cru), key = comboKey(cru);
-        const q = forgeQty(state, a), need = {};
-        for (const m of cru) need[m] = (need[m] || 0) + q;
-        const enough = Object.entries(need).every(([m, n]) => (state.mats[m] || 0) >= n);
-        const cost = Object.entries(need).map(([m, n]) => `${n} ${MATS[m].icon}`).join(' + ');
-        if (a && state.arts[a.id]) {
-          const lv = state.arts[a.id];
-          info = lv >= MAX_LV ? `<b>${a.icon} ${a.name}</b> · niveau maximal atteint` : `<b>${a.icon} ${a.name}</b> · niveau ${lv} → ${lv + 1} · ${cost} · ${dur(forgeTime(state, a))}`;
-          can = enough && lv < MAX_LV;
-        } else if (state.tried.includes(key)) { info = 'Déjà essayé : ce mélange ne donne rien.'; can = enough; }
-        else { info = `Mélange inconnu · ${cost} · ${dur(forgeTime(state, a))}`; can = enough; }
-        if (!enough) info += ' · <span class="red">matières insuffisantes</span>';
-      }
-      mid = `<div class="fo-slots">${slots}</div><div class="fo-info">${info}</div><button class="fo-btn go${can ? '' : ' no'}" data-f="forge">Forger</button>`;
-    }
-    $('#fo-cru').innerHTML = mid;
-    // Socles.
-    const sm = socketMax(state);
-    $('#fo-sk').textContent = `${state.sock.length}/${sm} · seuls les artefacts posés agissent${sm < 3 ? ' · 3e socle en phase II' : ''}`;
-    $('#fo-sock').innerHTML = Array.from({ length: 3 }, (_, i) => {
-      const a = ART[state.sock[i]];
-      if (i >= sm) return '<div class="fo-sock lock">verrouillé</div>';
-      return a ? `<button class="fo-sock on" data-sock="${a.id}" title="Retirer du socle"><i>${a.icon}</i><b>${a.name}</b><span>${artFxText(a, state.arts[a.id])}</span></button>` : '<div class="fo-sock">socle libre</div>';
-    }).join('');
-    // Artefacts connus.
-    const known = ARTS.filter((a) => state.arts[a.id]);
-    $('#fo-ak').textContent = `${known.length}/${ARTS.length} découverts`;
-    $('#fo-arts').innerHTML = known.length ? known.map((a) => {
-      const lv = state.arts[a.id], on = state.sock.includes(a.id);
-      return `<button class="fo-a${on ? ' on' : ''}" data-sock="${a.id}" title="${a.desc}\nRecette : ${a.in.map((m) => MATS[m].name).join(' + ')}"><i>${a.icon}</i><div><b>${a.name}</b><span>${artFxText(a, lv)}</span></div><em>${'▮'.repeat(lv)}${'▯'.repeat(MAX_LV - lv)}</em></button>`;
-    }).join('') : '<div class="fo-empty">Aucun artefact : essayez des mélanges. Chaque recette réussie se note ici.</div>';
-    const fails = state.tried.filter((k) => !recipeFor(k.split('+')));
-    $('#fo-note').innerHTML = fails.length ? `<span>Carnet · sans effet :</span> ${fails.map((k) => k.split('+').map((m) => MATS[m].icon).join('')).join(' · ')}` : '';
+    const ins = b.ref.map((r, i) => `<div class="rf" data-in="${i}">
+      <div class="rf-h"><b>Entrée ${'AB'[i]}</b><span>${r.ore ? `${ORE[r.ore].icon} ${ORE[r.ore].name}` : 'libre : déposez des conteneurs'}</span><em>${r.q.length}/${REF_Q} en attente</em></div>
+      <div class="ic-bar"><s data-rp="${i}"></s></div>
+      <canvas class="rf-cv" data-rc="${i}"></canvas>
+      <div class="rf-s"><label>Coupure<input type="range" class="ic-rg" data-cut="${i}" min="0.05" max="0.95" step="0.005" value="${r.cut}"></label>
+        <div class="rf-k"><button class="${r.keep === 'heavy' ? 'on' : ''}" data-keep="${i}:heavy">Garder le lourd</button><button class="${r.keep === 'light' ? 'on' : ''}" data-keep="${i}:light">Garder le léger</button></div></div>
+      <div class="ic-st" data-ry="${i}"></div></div>`).join('');
+    $('#bt-body').innerHTML = `
+      <div class="yc"><div class="yk">Gisements</div><div class="bds">${deps}</div>${fleet}<div class="yk">En vol</div><div id="bt-fl"></div></div>
+      <div class="yc"><div class="yk">Forage</div>${drill}
+        <div class="yk">Aire de conteneurs <em>${b.cont.length}/${YARD_SLOTS}</em></div><div class="cts">${slots}</div>
+        <p class="yd-p">Glissez un conteneur vers une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.${hasEffect('autocrane') ? ' La grue automatique s\'en charge.' : ''}</p></div>
+      <div class="yc"><div class="yk">Raffinerie</div><div class="ores" id="bt-ores"></div>${ins}
+        <p class="yd-p">Le minerai utile et la roche n'ont pas la même densité : placez la coupure entre les deux bosses et gardez le bon côté. Le reste part en scories.</p></div>`;
   }
-  if (f) {
-    const fill = $('#fo-fill');
-    if (fill) fill.style.width = `${((1 - f.left / f.dur) * 100).toFixed(1)}%`;
-    const l = $('#fo-left');
-    if (l) l.textContent = f.left > 0 ? `En fusion · reste ${dur(f.left)}` : 'Le métal a refroidi : ouvrez le creuset.';
-  }
+  drawBelt();
 }
-function onForgeClick(e) {
-  const m = e.target.closest('[data-m]'), rm = e.target.closest('[data-rm]'), so = e.target.closest('[data-sock]'), act = e.target.closest('[data-f]');
-  if (m && !state.forge) { if (cru.length < 3) { cru.push(m.dataset.m); Sfx.tick(); } }
-  else if (rm) { cru.splice(+rm.dataset.rm, 1); Sfx.tick(); }
-  else if (so) { if (toggleSocket(state, so.dataset.sock)) { invalidate(); Sfx.tick(); save(); } else toast('Tous les socles sont occupés : retirez d\'abord un artefact.', 3); }
-  else if (act) {
-    const a = act.dataset.f;
-    if (a === 'forge' && startForge(state, cru)) { cru = []; Sfx.unlock(false); save(); }
-    else if (a === 'stoke') { stoke(state); Sfx.tick(); }
-    else if (a === 'collect') {
-      const r = collectForge(state);
-      if (r && r.fail) toast('<b>Le creuset ne contient que des scories.</b><br>Ce mélange ne donne rien ; il est noté dans le carnet.', 5);
-      else if (r) {
-        state.forged = (state.forged || 0) + 1;
-        Sfx.unlock(true);
-        toast(`<b>${r.art.icon} ${r.art.name}${r.level > 1 ? ` · niveau ${r.level}` : ''}</b><br>${r.level === 1 ? r.art.desc + '<br>' : ''}${artFxText(r.art, r.level)}${state.sock.includes(r.art.id) ? '' : ' (à poser sur un socle)'}.`, 8);
-        invalidate();
-      }
-      save();
+// Valeurs vivantes et dessins (chaque image).
+function drawBelt() {
+  const w = $('#belt');
+  if (w.hidden || !beltOpen()) return;
+  const b = state.belt;
+  for (const el of w.querySelectorAll('[data-bl]')) { const d = b.deps.find((x) => `dep:${x.id}` === el.dataset.bl); if (d) el.textContent = `reste ${tons(d.size)}`; }
+  const p = b.probes.find((x) => x.id === beltProbe && x.phase === 'drill');
+  if (p) {
+    const [g0, g1] = greenOf(state, p), q = (sel) => w.querySelector(sel);
+    q('[data-dg]').style.cssText = `left:${(g0 * 100).toFixed(1)}%;width:${((g1 - g0) * 100).toFixed(1)}%`;
+    q('[data-dp]').style.left = `${(p.pow * 100).toFixed(1)}%`;
+    q('[data-dp]').className = p.pow > g1 ? 'red' : p.pow >= g0 ? 'ok' : '';
+    q('[data-dh]').style.width = `${(p.heat * 100).toFixed(1)}%`;
+    q('[data-dj]').textContent = p.jam > 0 ? `tête bloquée : ${Math.ceil(p.jam)} s` : pctF(p.heat);
+    q('[data-dj]').classList.toggle('red', p.jam > 0);
+    q('[data-db]').style.width = `${(p.bay / BAY * 100).toFixed(1)}%`;
+    q('[data-ds]').textContent = `${tons(p.bay)} sur ${BAY} · pureté ${p.bay ? pctF(p.pur / p.bay) : '—'}`;
+  }
+  const fl = $('#bt-fl');
+  if (fl) {
+    const html = b.probes.filter((x) => x.phase !== 'drill').map((x) => { const d = b.deps.find((y) => y.id === x.dep);
+      return `<div class="yq"><i>⛏</i><b>${x.phase === 'go' ? `Vers ${d ? d.name : '?'}` : `Retour · ${Math.ceil(x.bay / CONT - 1e-6)} conteneur${x.bay > CONT ? 's' : ''}`}</b><div class="ic-bar"><s style="width:${((1 - x.left / x.dur) * 100).toFixed(1)}%"></s></div><em>${x.left > 0 ? dur(x.left) : 'aire pleine'}</em></div>`; }).join('')
+      || '<div class="yq none">Aucune sonde en vol.</div>';
+    if (fl.innerHTML !== html) fl.innerHTML = html;
+  }
+  const ores = $('#bt-ores');
+  if (ores) {
+    const on = state.oreOn || {};
+    const html = ORE_IDS.map((k) => `<div class="or" style="--c:${ORE[k].c}"><i>${ORE[k].icon}</i><div><b>${fmt(Math.floor(state.ore[k]))}</b><span>${ORE[k].name}</span></div><em class="${on[k] ? 'ok' : ''}">${ORE[k].use}${k === 'rare' ? ` · ${String(RARE_USE).replace('.', ',')}/s` : k === 'glace' ? ` · ${String(ICE_USE).replace('.', ',')}/s par colonie` : ''}</em></div>`).join('');
+    if (ores.innerHTML !== html) ores.innerHTML = html;
+  }
+  b.ref.forEach((r, i) => {
+    const bar = w.querySelector(`[data-rp="${i}"]`); if (!bar) return;
+    bar.style.width = r.cur ? `${((1 - r.cur.left / REF_T) * 100).toFixed(1)}%` : '0';
+    const sl = w.querySelector(`[data-cut="${i}"]`);
+    if (sl && document.activeElement !== sl && Math.abs(+sl.value - r.cut) > 0.004) sl.value = r.cut;
+    const c = r.cur ? r.cur.c : r.q[0];
+    const ore = c ? c.ore : r.ore, qq = c ? c.q : 0.6, ww = c ? c.w || 0.07 : 0.07;
+    const st = w.querySelector(`[data-ry="${i}"]`);
+    const y = ore ? sepYield(ore, qq, ww, r.cut, r.keep) : 0;
+    const html = ore ? `Ce lot : pureté ${pctF(qq)} · on récupère <b class="${y / qq > 0.8 ? 'ok' : y / qq < 0.4 ? 'red' : ''}">${pctF(y / qq)}</b> du minerai utile${r.last ? ` · dernier lot +${fmt(Math.round(r.last.out * 10) / 10)} ${ORE[r.last.ore].icon}` : ''}` : (r.last ? `Dernier lot +${fmt(Math.round(r.last.out * 10) / 10)} ${ORE[r.last.ore].icon}` : 'En attente de minerai.');
+    if (st.innerHTML !== html) st.innerHTML = html;
+    const cv = w.querySelector(`[data-rc="${i}"]`);
+    if (!cv.clientWidth) return;
+    const W = cv.clientWidth, H = cv.clientHeight, dp = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== W * dp || cv.height !== H * dp) { cv.width = W * dp; cv.height = H * dp; }
+    const x = cv.getContext('2d'); x.setTransform(dp, 0, 0, dp, 0, 0); x.clearRect(0, 0, W, H);
+    const gauss = (mu, s, d) => Math.exp(-((d - mu) ** 2) / (2 * s * s)) / s;
+    const top = Math.max(gauss(0, W_GANGUE, 0) * (1 - qq), gauss(0, ww, 0) * qq) * 1.1;
+    const cx = r.cut * W;
+    x.fillStyle = 'rgba(127,255,212,.07)';
+    if (r.keep === 'heavy') x.fillRect(cx, 0, W - cx, H); else x.fillRect(0, 0, cx, H);
+    const curve = (mu, s, k, col) => { x.beginPath(); x.moveTo(0, H); for (let px = 0; px <= W; px += 2) { const d = px / W; x.lineTo(px, H - 4 - (H - 10) * gauss(mu, s, d) * k / top); } x.lineTo(W, H); x.closePath(); x.fillStyle = col; x.fill(); };
+    curve(GANGUE, W_GANGUE, 1 - qq, 'rgba(140,150,170,.45)');
+    if (ore) curve(ORE[ore].dens, ww, qq, ORE[ore].c + 'aa');
+    x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(cx, 0); x.lineTo(cx, H); x.stroke();
+    x.fillStyle = '#6d7695'; x.font = '10px sans-serif'; x.fillText('léger', 4, 11); x.fillText('lourd', W - 30, 11);
+  });
+}
+function initBelt() {
+  const w = $('#belt');
+  w.addEventListener('click', (e) => {
+    const g = (sel) => e.target.closest(sel); let el;
+    if ((el = g('[data-dep]'))) { beltDep = +el.dataset.dep; Sfx.tick(); }
+    else if ((el = g('[data-mlaunch]'))) { if (!launchMine(state, beltDep)) return; Sfx.buy(2); save(); }
+    else if ((el = g('[data-bp]'))) { beltProbe = +el.dataset.bp; Sfx.tick(); }
+    else if ((el = g('[data-recall]'))) { recallMine(state, beltProbe); Sfx.tick(); }
+    else if ((el = g('[data-keep]'))) { const [i, k] = el.dataset.keep.split(':'); state.belt.ref[+i].keep = k; Sfx.tick(); }
+    else if ((el = g('[data-cid]'))) {
+      const id = +el.dataset.cid, c = state.belt.cont.find((x) => x.id === id);
+      const first = state.belt.cont.find((x) => contSel.has(x.id));
+      if (e.ctrlKey || e.metaKey) { if (first && first.ore !== c.ore) contSel.clear(); contSel.has(id) ? contSel.delete(id) : contSel.add(id); }
+      else if (contSel.size === 1 && contSel.has(id)) contSel.clear();
+      else { contSel.clear(); contSel.add(id); }
+      Sfx.tick();
     }
-  } else return;
-  forgeSig = '';
-  renderForge();
+    else if ((el = g('[data-in]')) && contSel.size && !g('input,button')) { dropInto(+el.dataset.in, [...contSel]); }
+    else if ((el = g('[data-page]'))) { openPage(el.dataset.page); return; }
+    else return;
+    beltSig = ''; renderBelt();
+  });
+  w.addEventListener('input', (e) => { const i = e.target.dataset.cut; if (i != null) state.belt.ref[+i].cut = +e.target.value; });
+  w.addEventListener('dragstart', (e) => {
+    const el = e.target.closest('[data-cid]'); if (!el) return;
+    const id = +el.dataset.cid;
+    dragIds = contSel.has(id) ? [...contSel] : [id];
+    e.dataTransfer.setData('text/plain', dragIds.join(',')); e.dataTransfer.effectAllowed = 'move';
+  });
+  w.addEventListener('dragover', (e) => { const el = e.target.closest('[data-in]'); if (!el || !dragIds) return; e.preventDefault(); w.querySelectorAll('.rf.drop').forEach((x) => x !== el && x.classList.remove('drop')); el.classList.add('drop'); });
+  w.addEventListener('dragleave', (e) => { const el = e.target.closest('[data-in]'); if (el && !el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+  w.addEventListener('drop', (e) => { const el = e.target.closest('[data-in]'); if (!el || !dragIds) return; e.preventDefault(); el.classList.remove('drop'); dropInto(+el.dataset.in, dragIds); dragIds = null; beltSig = ''; renderBelt(); });
+  w.addEventListener('dragend', () => { dragIds = null; w.querySelectorAll('.rf.drop').forEach((x) => x.classList.remove('drop')); });
+  // Forer : maintenir le bouton (ou la barre d'espace, page ouverte).
+  const stop = () => { drillHold.id = null; w.querySelector('[data-drill]')?.classList.remove('hold'); };
+  w.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-drill]'); if (!el) return; drillHold.id = beltProbe; el.classList.add('hold'); });
+  addEventListener('pointerup', stop); addEventListener('blur', stop);
+  addEventListener('keydown', (e) => { if (e.code === 'Space' && !w.hidden && beltProbe != null && !e.repeat) { e.preventDefault(); drillHold.id = beltProbe; w.querySelector('[data-drill]')?.classList.add('hold'); } });
+  addEventListener('keyup', (e) => { if (e.code === 'Space') stop(); });
+}
+function dropInto(i, ids) {
+  const r = state.belt.ref[i], cs = ids.map((id) => state.belt.cont.find((c) => c.id === id)).filter(Boolean);
+  const n = feedRefinery(state, i, ids);
+  if (!n) { toast(r.q.length >= REF_Q ? 'Cette entrée est pleine.' : `L'entrée ${'AB'[i]} traite déjà ${ORE[r.ore].name.toLowerCase()} : un seul minerai par entrée.`, 3); return; }
+  for (const c of cs) contSel.delete(c.id);
+  if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3);
+  Sfx.buy(1); save();
 }
 
 // ---------- Hauts faits ----------

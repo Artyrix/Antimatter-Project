@@ -72,7 +72,12 @@ export const PROBES = {
     desc: 'Elle part révéler un monde du système : son type, sa ressource. On ne colonise qu\'un monde exploré.' },
   dyson: { name: 'Sonde de l\'essaim de Dyson', icon: '✺', c: '#ffe08c', build: 25, parts: { e: 80 }, tech: 't-dys',
     desc: 'Un collecteur qui va se mettre en orbite autour de l\'étoile : chaque sonde arrivée agrandit l\'essaim de Dyson.' },
+  mine: { name: 'Sonde de minage', icon: '⛏', c: '#d8c39a', build: 40, am: 2e6, parts: { d: 60 }, tech: 'g-minage',
+    desc: 'Elle part forer un gisement de la ceinture d\'astéroïdes et revient avec des conteneurs de minerai brut.' },
 };
+// Flotte minière : nombre maximal de sondes de minage (construites, en vol ou au hangar).
+export const mineFleet = (s, hasEffect) => (hasEffect('minefleet') ? 6 : 3);
+export const minesOwned = (s) => (s.yard.hangar.mine || 0) + s.yard.queue.filter((q) => q.k === 'mine').length + s.yard.line.filter((q) => q && q.k === 'mine').length + (s.belt ? s.belt.probes.length : 0);
 // Chantier : un par monde (Berceau d'abord, puis un par colonie), améliorable.
 export const YARD_BASE = 2e5, YARD_GROW = 6, YARD_MAX = 5;
 export const yardCost = (lv) => YARD_BASE * Math.pow(YARD_GROW, lv);
@@ -102,7 +107,7 @@ export function freshSystems() {
   return {
     part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], accBoost: 0, accLock: 0, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
-    yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0 }, flights: [], autoBuild: null, autoLaunch: false },
+    yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0, mine: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [], survey: {}, worlds: {},
   };
 }
@@ -235,6 +240,7 @@ export function probeAvail(s, k, hasTech) { const P = PROBES[k]; return !P.tech 
 // Exploration : chaque monde exploré (ou visé) rend la suivante dix fois plus chère.
 export function probeCost(s, k, dysonCost) {
   if (k === 'dyson') return { am: dysonCost, parts: PROBES.dyson.parts };
+  if (k === 'mine') return { am: PROBES.mine.am, parts: PROBES.mine.parts };
   const n = s.explored.length + Object.keys(s.survey || {}).length
     + s.yard.queue.filter((q) => q.k === 'explo').length + s.yard.line.filter((q) => q && q.k === 'explo').length + s.yard.hangar.explo + s.yard.flights.filter((f) => f.k === 'explo').length;
   return { am: PROBES.explo.am * Math.pow(10, n), parts: { p: PROBES.explo.parts.p * (1 + n) } };

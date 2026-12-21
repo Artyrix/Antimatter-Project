@@ -1,8 +1,8 @@
 // État de la partie, économie et sauvegarde.
-import { artFx, tickForge, MAT_IDS, A as ARTS_BY_ID } from './forge.js';
+import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
-import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
+import { mineFleet, minesOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -21,8 +21,8 @@ function fresh() {
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
-    mats: {}, arts: {}, sock: [], tried: [], forge: null, captured: 0, forged: 0,
-    ...freshSystems(),
+    captured: 0,
+    ...freshSystems(), belt: freshBelt(), ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -78,15 +78,10 @@ function compute() {
     const tr = w.trait && traitOf(b.ptype, w.trait);
     if (tr) bm[b.id] *= tr.all || (tr.kind === b.kind ? tr.x : 1);
   }
-  // Artefacts posés sur les socles de la forge.
-  global *= 1 + artFx(state, 'global');
-  clickMult *= 1 + artFx(state, 'click');
-  for (const b of BUILDINGS) {
-    if (b.planet) bm[b.id] *= 1 + artFx(state, 'colonies');
-    const l = artFx(state, 'loc', b.loc);
-    if (l) bm[b.id] *= 1 + l;
-    if (b.res === 'rp') bm[b.id] *= 1 + artFx(state, 'rp');
-  }
+  // Minerais de la ceinture : terres rares au collisionneur, glace aux colonies.
+  const on = state.oreOn || {};
+  if (on.rare) bm.collune *= 1.5;
+  if (on.glace) for (const b of BUILDINGS) if (b.planet) bm[b.id] *= 1.3;
   const each = {};
   let base = 0, rp = 0;
   for (const b of BUILDINGS) {
@@ -189,7 +184,6 @@ export function researchSpeed() {
   for (const id of state.techs) { const e = T[id] && T[id].effect; if (e && e.rspeed) s *= e.rspeed; }
   // Les laboratoires et les observatoires accélèrent aussi la recherche (rendements décroissants).
   s *= 1 + 0.05 * Math.log2(1 + state.owned.labo + 3 * state.owned.observ);
-  s *= 1 + artFx(state, 'rspeed');
   s *= labSpeed(state);
   return s;
 }
@@ -304,7 +298,13 @@ function runAuto(dt) {
 
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
 export const AUTO = () => ({ focus: hasEffect('autofocus'), recipe: hasEffect('autorecipe'), coil: hasEffect('autocoil'), aim: hasEffect('autoaim'),
-  sync: hasEffect('autosync'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch') });
+  sync: hasEffect('autosync'), build: hasEffect('autobuild'), launch: hasEffect('autolaunch'),
+  drill: simAll || hasEffect('autodrill'), crane: simAll || hasEffect('autocrane'), sep: simAll || hasEffect('autosep'), prospect: hasEffect('autoprospect') });
+// Le simulateur d'équilibrage joue la ceinture comme un joueur moyen.
+let simAll = false;
+export const setSimAll = (v) => { simAll = v; };
+// Sonde dont le bouton « Forer » est maintenu (posé par l'interface).
+export const drillHold = { id: null };
 export const events = []; // sondes arrivées, etc. (lues par l'interface)
 export function tick(dt) {
   state.playTime = (state.playTime || 0) + dt;
@@ -319,12 +319,13 @@ export function tick(dt) {
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
-  tickForge(state, dt);
+  if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
 }
 // ---------- Chantier stellaire et sondes ----------
+export const beltOpen = () => hasTech('g-minage');
 export const yardOpen = () => hasTech('l-nav');
 export const yardLv = (loc) => state.yard.lv[loc] || 0;
 // Lieux où un chantier peut être bâti : Berceau, puis chaque colonie.
@@ -332,9 +333,9 @@ export const yardSites = () => (yardOpen() ? ['planet', ...state.colonies] : [])
 export function upgradeYard(loc) {
   const lv = yardLv(loc);
   if (!yardSites().includes(loc) || lv >= YARD_MAX) return false;
-  const c = yardCost(lv) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
-  if (state.am < c) return false;
-  state.am -= c; state.yard.lv[loc] = lv + 1;
+  const c = yardCost(lv) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1)), m = yardMetal(lv);
+  if (state.am < c || state.ore.metal < m) return false;
+  state.am -= c; state.ore.metal -= m; state.yard.lv[loc] = lv + 1;
   return true;
 }
 export const yardUpCost = (loc) => yardCost(yardLv(loc)) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
@@ -344,6 +345,7 @@ export const probeCostOf = (k) => probeCost(state, k, costOf(B.dyson, 1 + dysonP
 export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES[k].tech));
 export function buildProbe(k) {
   if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || !Object.values(state.yard.lv).some((x) => x > 0)) return false;
+  if (k === 'mine' && minesOwned(state) >= mineFleet(state, hasEffect)) return false;
   const c = probeCostOf(k);
   if (!canPay(state, c)) return false;
   pay(state, c);
@@ -379,6 +381,7 @@ function runYardAuto(auto) {
     const c = probeCostOf(y.autoBuild);
     if (c.am <= state.am * AUTO_SHARE && canPay(state, { am: 0, parts: c.parts })) buildProbe(y.autoBuild);
   }
+  if (auto.launch || auto.prospect) while (y.hangar.mine > 0 && beltOpen()) launchMine(state, bestDeposit(state).id);
   if (auto.launch) {
     while (y.hangar.dyson > 0) launchProbe('dyson', 'sun');
     while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id);
@@ -466,14 +469,9 @@ export function load() {
   if (!Array.isArray(state.rq)) state.rq = [];
   if (!state.auto || typeof state.auto !== 'object') state.auto = {};
   if (!Array.isArray(state.ach)) state.ach = [];
-  if (!state.mats || typeof state.mats !== 'object') state.mats = {};
-  if (!state.arts || typeof state.arts !== 'object') state.arts = {};
-  for (const k of Object.keys(state.mats)) if (!MAT_IDS.includes(k)) delete state.mats[k];
-  for (const k of Object.keys(state.arts)) if (!ARTS_BY_ID[k]) delete state.arts[k];
-  if (!Array.isArray(state.sock)) state.sock = [];
-  state.sock = state.sock.filter((id) => state.arts[id]);
-  if (!Array.isArray(state.tried)) state.tried = [];
   sanitizeSystems(state);
+  sanitizeBelt(state);
+  refundForge();
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
   const addReq = (id) => T[id].req.forEach((r) => { if (!state.techs.includes(r)) { state.techs.push(r); addReq(r); } });
@@ -488,12 +486,27 @@ export function load() {
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
   // Hors ligne : les pièges se remplissent jusqu'à leur capacité (sauf transfert continu).
-  const gain = rateBase() * secs * (1 + artFx(state, 'offline'));
+  const gain = rateBase() * secs;
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   if (state.res && !T[state.res.id]) state.res = null;
   advanceResearch(secs); // la recherche continue hors ligne
   return { secs, gain };
+}
+
+// v0.30 : la forge est retirée ; matières et artefacts sont remboursés en minerais raffinés.
+const MAT_ORE = { poussiere: 'metal', glace: 'glace', plasma: 'rare', gamma: 'rare', vide: 'rare', echo: 'rare' };
+const ART_IN = { sable: ['poussiere', 'poussiere'], noyau: ['glace', 'poussiere'], lentille: ['glace', 'glace'], braise: ['plasma', 'poussiere'], vapeur: ['glace', 'plasma'],
+  fournaise: ['plasma', 'plasma'], prisme: ['gamma', 'poussiere'], arc: ['gamma', 'plasma'], horloge: ['gamma', 'glace'], miroir: ['gamma', 'gamma'], ecume: ['vide', 'vide'],
+  bulle: ['vide', 'plasma'], graine: ['echo', 'vide'], astrolabe: ['glace', 'plasma', 'gamma'], clef: ['echo', 'vide', 'plasma'] };
+export let refunded = null;
+function refundForge() {
+  const back = { metal: 0, rare: 0, glace: 0 };
+  for (const [m, n] of Object.entries(state.mats || {})) if (MAT_ORE[m]) back[MAT_ORE[m]] += n * 5;
+  for (const [a, lv] of Object.entries(state.arts || {})) for (const m of ART_IN[a] || []) back[MAT_ORE[m]] += (Math.pow(2, lv) - 1) * 5;
+  if (state.forge && state.forge.mats) for (const m of state.forge.mats) back[MAT_ORE[m]] += 5;
+  for (const k of ['mats', 'arts', 'sock', 'tried', 'forge', 'forged']) delete state[k];
+  if (back.metal + back.rare + back.glace > 0) { for (const k in back) state.ore[k] += back[k]; refunded = back; }
 }
 
 function migrateV1(old) {
