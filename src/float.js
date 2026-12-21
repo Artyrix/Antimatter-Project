@@ -1,7 +1,7 @@
 // Fenêtres flottantes : on les déplace par leur barre de titre, on les réduit, et elles gardent leur place.
 const KEY = 'antimatiere.ui.';
 
-// opts.at : position par défaut, 'right' (défaut) ou 'center'.
+// opts.at : position par défaut, 'right' (défaut), 'left' ou 'center'.
 export function makeFloat(el, id, opts = {}) {
   const head = el.querySelector('.fw-head');
   const area = el.parentElement;
@@ -14,7 +14,7 @@ export function makeFloat(el, id, opts = {}) {
     el.style.maxHeight = 'none'; // hauteur naturelle, pour la faire remonter plutôt que l'écraser
     const W = area.clientWidth, H = area.clientHeight, w = el.offsetWidth;
     const def = saved.x === undefined;
-    const x0 = def ? (opts.at === 'center' ? (W - w) / 2 : W - w - 16) : saved.x, y0 = def ? 76 : saved.y;
+    const x0 = def ? (opts.at === 'center' ? (W - w) / 2 : opts.at === 'left' ? 96 : W - w - 16) : saved.x, y0 = def ? 76 : saved.y;
     const x = Math.max(M, Math.min(W - w - M, x0));
     const y = Math.max(TOP, Math.min(H - Math.min(el.offsetHeight, H - TOP - M) - M, y0));
     el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.right = 'auto';

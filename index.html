@@ -4,25 +4,25 @@
 <meta charset="utf-8">
 <title>Antimatière</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="style.css?v=0.18.1">
+<link rel="stylesheet" href="style.css?v=0.19.0">
 <script type="importmap">
 { "imports": {
     "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/",
-    "./src/asteroid.js": "./src/asteroid.js?v=0.18.1",
-    "./src/megastructures.js": "./src/megastructures.js?v=0.18.1",
-    "./src/audio.js": "./src/audio.js?v=0.18.1",
-    "./src/aurora.js": "./src/aurora.js?v=0.18.1",
-    "./src/bake.js": "./src/bake.js?v=0.18.1",
-    "./src/data.js": "./src/data.js?v=0.18.1",
-    "./src/format.js": "./src/format.js?v=0.18.1",
-    "./src/game.js": "./src/game.js?v=0.18.1",
-    "./src/lune.js": "./src/lune.js?v=0.18.1",
-    "./src/main.js": "./src/main.js?v=0.18.1",
-    "./src/music.js": "./src/music.js?v=0.18.1",
-    "./src/scene.js": "./src/scene.js?v=0.18.1",
-    "./src/shaders.js": "./src/shaders.js?v=0.18.1",
-    "./src/stations.js": "./src/stations.js?v=0.18.1",
-    "./src/ui.js": "./src/ui.js?v=0.18.1"
+    "./src/asteroid.js": "./src/asteroid.js?v=0.19.0",
+    "./src/megastructures.js": "./src/megastructures.js?v=0.19.0",
+    "./src/audio.js": "./src/audio.js?v=0.19.0",
+    "./src/aurora.js": "./src/aurora.js?v=0.19.0",
+    "./src/bake.js": "./src/bake.js?v=0.19.0",
+    "./src/data.js": "./src/data.js?v=0.19.0",
+    "./src/format.js": "./src/format.js?v=0.19.0",
+    "./src/game.js": "./src/game.js?v=0.19.0",
+    "./src/lune.js": "./src/lune.js?v=0.19.0",
+    "./src/main.js": "./src/main.js?v=0.19.0",
+    "./src/music.js": "./src/music.js?v=0.19.0",
+    "./src/scene.js": "./src/scene.js?v=0.19.0",
+    "./src/shaders.js": "./src/shaders.js?v=0.19.0",
+    "./src/stations.js": "./src/stations.js?v=0.19.0",
+    "./src/ui.js": "./src/ui.js?v=0.19.0"
 } }
 </script>
 </head>
@@ -82,6 +82,15 @@
           <p class="opt-n">Effets : compteur, achats, captures, interface. Environnement : grondements du Soleil et du trou de ver, sursauts des lasers.</p>
         </div>
       </aside>
+      <aside id="rwid" class="fw" title="Ouvrir l'arbre de recherche (T)">
+        <div class="fw-head"><i class="fw-grip"></i><span class="fw-t">Recherche</span><span id="rw-rp"></span></div>
+        <div class="fw-body"><div id="rw-name"></div><div id="rw-bar"><i></i></div><div id="rw-time"></div></div>
+      </aside>
+      <aside id="rtree" class="fw" hidden>
+        <div class="fw-head" title="Glisser pour déplacer"><i class="fw-grip"></i><span class="fw-t">Arbre de recherche</span>
+          <span id="rt-rp"></span><button id="rt-fit" title="Recentrer">Recentrer</button><button class="fw-x" id="rt-close" title="Fermer (Échap)">✕</button></div>
+        <div class="rt-body"><div id="rt-grid"><div id="rt-world"></div></div><div id="rt-card"></div></div>
+      </aside>
       <aside id="shop" class="fw">
         <div class="fw-head" title="Glisser pour déplacer · double-clic pour remettre en place">
           <i class="fw-grip"></i><span class="fw-t">Production</span>
@@ -96,13 +105,8 @@
       </aside>
 </main>
 
-<div id="tree" hidden>
-  <div class="tr-head"><div class="tr-title"><i></i>Arbre technologique</div><div id="tr-rp"></div><button id="tr-fit">Recentrer</button><button id="tr-close">Fermer · Échap</button></div>
-  <div id="tr-grid"></div>
-  <div id="tr-detail"></div>
-</div>
 <div id="tooltip"></div>
 <div id="modal" hidden><div class="m-box"></div></div>
-<script type="module" src="src/main.js?v=0.18.1"></script>
+<script type="module" src="src/main.js?v=0.19.0"></script>
 </body>
 </html>

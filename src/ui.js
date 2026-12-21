@@ -2,7 +2,7 @@
 import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
-  phaseInfo, expand, netRate, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
+  phaseInfo, expand, netRate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine,
 } from './game.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
@@ -76,43 +76,54 @@ export function init(callbacks) {
     if (up && buyUpgrade(up.dataset.up)) { Sfx.upgrade(); detSig = ''; refresh(true); return; }
     if (e.target.closest('[data-tree]')) toggleTree(true);
   });
-  // Arbre technologique.
-  $('#tree-btn').addEventListener('click', () => toggleTree());
-  $('#tr-close').addEventListener('click', () => toggleTree(false));
+  // Arbre de recherche : fenêtre libre. Échap ou un clic ailleurs la ferme.
+  $('#tree-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTree(); });
+  $('#rt-close').addEventListener('click', () => toggleTree(false));
+  makeFloat($('#rtree'), 'rtree', { at: 'center' });
+  makeFloat($('#rwid'), 'rwid', { at: 'left' });
+  $('#rwid').addEventListener('click', (e) => { if (e.target.closest('.fw-body')) toggleTree(true); });
   window.addEventListener('keydown', (e) => {
     if (!$('#modal').hidden || e.target.tagName === 'INPUT') return;
     if (e.key === 't' || e.key === 'T') toggleTree();
-    else if (e.key === 'Escape' && !$('#tree').hidden) toggleTree(false);
+    else if (e.key === 'Escape' && !$('#rtree').hidden) toggleTree(false);
   });
-  // Arbre : glisser pour se déplacer, molette pour zoomer (autour du pointeur).
+  window.addEventListener('pointerdown', (e) => {
+    if ($('#rtree').hidden || !$('#modal').hidden) return;
+    if (e.target.closest('#rtree, #tree-btn, #rwid, #opts')) return;
+    toggleTree(false);
+  }, true);
+  // Glisser pour se déplacer, molette pour zoomer (autour du pointeur).
   let drag = null;
-  $('#tr-grid').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, vx: treeView.x, vy: treeView.y, moved: false }; });
+  $('#rt-grid').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, vx: treeView.x, vy: treeView.y, moved: false }; });
   window.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
-    if (drag.moved) { treeView.x = drag.vx + dx; treeView.y = drag.vy + dy; applyTreeView(); $('#tr-grid').classList.add('dragging'); }
+    if (drag.moved) { treeView.x = drag.vx + dx; treeView.y = drag.vy + dy; applyTreeView(); $('#rt-grid').classList.add('dragging'); }
   });
-  window.addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); $('#tr-grid').classList.remove('dragging'); });
-  $('#tr-grid').addEventListener('wheel', (e) => {
+  window.addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); $('#rt-grid').classList.remove('dragging'); });
+  $('#rt-grid').addEventListener('wheel', (e) => {
     e.preventDefault();
-    const r = $('#tr-grid').getBoundingClientRect();
+    const r = $('#rt-grid').getBoundingClientRect();
     const mx = e.clientX - r.left, my = e.clientY - r.top;
-    const z0 = treeView.z, z1 = Math.max(0.35, Math.min(1.6, z0 * Math.exp(-e.deltaY * 0.0015)));
+    const z0 = treeView.z, z1 = Math.max(0.3, Math.min(1.6, z0 * Math.exp(-e.deltaY * 0.0015)));
     treeView.x = mx - (mx - treeView.x) * (z1 / z0);
     treeView.y = my - (my - treeView.y) * (z1 / z0);
     treeView.z = z1;
     applyTreeView();
   }, { passive: false });
-  $('#tr-fit').addEventListener('click', () => { fitTree(true); applyTreeView(); });
-  $('#tr-grid').addEventListener('click', (e) => {
+  $('#rt-fit').addEventListener('click', () => { fitTree(true); applyTreeView(); });
+  $('#rt-grid').addEventListener('click', (e) => {
     if (drag && drag.moved) return;
-    const n = e.target.closest('.tn');
-    if (n && research(n.dataset.id)) { Sfx.upgrade(); treeSig = ''; refresh(true); }
+    const n = e.target.closest('.rn[data-id]');
+    if (n) { pickTech = n.dataset.id; Sfx.tick(); cardSig = ''; treeSig = ''; refresh(true); }
   });
-  $('#tr-grid').addEventListener('mouseover', (e) => {
-    const n = e.target.closest('.tn');
-    if (n) treeDetail(T[n.dataset.id]);
+  $('#rt-card').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'go' && research(pickTech)) { Sfx.upgrade(); }
+    else if (b.dataset.act === 'cancel' && cancelResearch()) Sfx.tick();
+    cardSig = ''; treeSig = ''; refresh(true);
   });
   window.addEventListener('resize', () => { treeView = null; });
   $('#views').addEventListener('click', (e) => {
@@ -338,178 +349,275 @@ function renderDetail(sh) {
 const TIERS_N = [1, 5, 25, 50, 100];
 
 
-// ---------- Arbre technologique ----------
+// ---------- Arbre de recherche ----------
+// L'Antimatière au centre ; une branche par domaine. Un brouillard couvre tout ce qui n'est pas encore entrevu :
+// on ne voit que ce qui est acquis et les recherches suivantes ; il recule à mesure que l'on creuse une direction.
 
-let treeSig = '';
+let treeSig = '', cardSig = '', pickTech = null;
+let treeView = null; // { x, y, z } : translation et zoom
 function toggleTree(on) {
-  const t = $('#tree');
-  t.hidden = on === undefined ? !t.hidden : !on;
-  $('#tree-btn').classList.toggle('on', !t.hidden);
-  document.body.classList.toggle('tree-open', !t.hidden);
+  const t = $('#rtree');
+  const open = on === undefined ? t.hidden : on;
+  if (open === !t.hidden) return;
+  t.hidden = !open;
+  $('#tree-btn').classList.toggle('on', open);
+  document.body.classList.toggle('tree-open', open);
   Sfx.tick();
   hideTip();
-  treeSig = '';
-  if (!t.hidden) { renderTree(); treeDetail(null); }
+  treeSig = ''; cardSig = '';
+  if (open) { treeView = null; renderTree(); }
 }
 
-const statusText = (t, st) => st === 'done' ? (t.effect && t.effect.doctrine ? '✓ En place' : '✓')
-  : (t.phase || 0) > state.phase ? `Phase ${PHASES[t.phase].num}` : pr(t.cost);
-
-// Un seul arbre, vu de dessus : Berceau au centre (phase I), le système tout autour (phase II).
-// On le parcourt en glissant et en zoomant (molette), comme une carte.
-const RI = 380; // rayon de l'arbre de Berceau, en pixels du monde
-// Derrière le brouillard : le système avant la phase II, le trou de ver avant la phase III.
-const hiddenTech = (t) => t.sys && state.phase < (t.p3 ? 2 : 1);
-const SYS_R0 = 1.38, SYS_STEP = 0.3, SYS_RING = 1.22; // anneaux du système, en multiples de RI
-let treeView = null; // { x, y, z } : translation et zoom
+// Ordre des domaines choisi pour que ceux qui dépendent l'un de l'autre soient voisins.
+const LANE_ANG = [-125, -62, 0, 132, 66]; // Optique, Magnétisme, Particules, Astéroïdes, Lune (degrés)
+let LAYOUT = null;
 function treeLayout() {
+  if (LAYOUT) return LAYOUT;
   const ALL = [...TECHS, ...SYS_TECHS];
-  const nL = LANES.length, secI = (Math.PI * 2) / nL;
-  const nS = SYS_LANES.length, secS = (Math.PI * 2) / nS;
-  const angI = (i) => -Math.PI / 2 + secI / 2 + i * secI;
-  const angS = (i) => (SYS_LANES[i].ang * Math.PI) / 180;
-  const R1 = 0.27, step = (1 - R1) / 4;
-  const polar = (t) => t.sys ? [SYS_R0 + t.col * SYS_STEP, angS(t.lane)] : [R1 + t.col * step, angI(t.lane)];
-  const xy = ([r, a]) => [r * RI * Math.cos(a), r * RI * Math.sin(a)];
-  const offv = (t) => {
-    const a = polar(t)[1], o = (t.off || 0) * (t.sys ? 130 : 100);
-    return [-Math.sin(a) * o, Math.cos(a) * o];
-  };
-  const P = new Map(ALL.map((t) => { const [x, y] = xy(polar(t)), [ox, oy] = offv(t); return [t.id, [x + ox, y + oy]]; }));
-  const BW = 108, BH = 66;
+  const P = new Map();
+  const R0 = 170, ST = 118, SPREAD = 95;
+  const order = [...ALL].sort((a, b) => (!!a.sys - !!b.sys) || (a.col - b.col));
+  const ang = new Map(), depth = new Map();
+  for (let pass = 0; pass < 3; pass++) for (const t of order) {
+    const ps = t.req.filter((r) => ang.has(r));
+    let a = t.sys ? SYS_LANES[t.lane].ang : LANE_ANG[t.lane];
+    if (ps.length) {
+      const m = ps.reduce((s0, r) => s0 + ang.get(r), 0) / ps.length;
+      a = t.sys ? m : 0.55 * a + 0.45 * m;
+    }
+    ang.set(t.id, a);
+    const d = ps.length ? Math.max(...ps.map((r) => depth.get(r))) + 1 : (t.sys ? 1 : t.col);
+    depth.set(t.id, Math.max(d, t.sys ? 0 : t.col));
+  }
+  for (const t of ALL) {
+    const a = (ang.get(t.id) * Math.PI) / 180, r = R0 + depth.get(t.id) * ST, o = (t.off || 0) * SPREAD;
+    P.set(t.id, [Math.cos(a) * r - Math.sin(a) * o, Math.sin(a) * r + Math.cos(a) * o]);
+  }
+  // Écarter les nœuds trop proches (le centre reste fixe).
   for (let it = 0; it < 80; it++) {
-    let moved = false;
     for (let i = 0; i < ALL.length; i++) for (let j = i + 1; j < ALL.length; j++) {
       const a = P.get(ALL[i].id), b = P.get(ALL[j].id);
-      const dx = b[0] - a[0], dy = b[1] - a[1];
-      const ox = BW - Math.abs(dx), oy = BH - Math.abs(dy);
-      if (ox <= 0 || oy <= 0) continue;
-      moved = true;
-      for (const [p, sgn] of [[a, -1], [b, 1]]) {
-        const l = Math.hypot(p[0], p[1]) || 1;
-        let tx = -p[1] / l, ty = p[0] / l;
-        if ((tx * dx + ty * dy) * sgn < 0) { tx = -tx; ty = -ty; }
-        const k = Math.min(ox, oy) * 0.25 + 0.5;
-        const nx = p[0] + tx * k, ny = p[1] + ty * k, nl = Math.hypot(nx, ny);
-        p[0] = nx * (l / nl); p[1] = ny * (l / nl);
-      }
+      const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, m = 112;
+      if (d < m) { const k = (m - d) / 2 / d; a[0] -= dx * k; a[1] -= dy * k; b[0] += dx * k; b[1] += dy * k; }
     }
-    if (!moved) break;
+    for (const t of ALL) { const p = P.get(t.id), d = Math.hypot(p[0], p[1]); if (d < 150) { p[0] *= 150 / d; p[1] *= 150 / d; } }
   }
-  return { ALL, P, polar, xy, offv, angI, angS, secI, secS, R1, step };
+  LAYOUT = { ALL, P };
+  return LAYOUT;
+}
+const laneOf = (t) => (t.sys ? SYS_LANES : LANES)[t.lane];
+const gatePhase = (t) => (t.p3 ? 2 : t.sys ? 1 : t.phase || 0);
+// 'done' | 'run' (en cours) | 'open' | 'seen' (entrevue) | 'hidden'
+function nodeState(t) {
+  if (hasTech(t.id)) return 'done';
+  if (state.res && state.res.id === t.id) return 'run';
+  if (!t.req.length) return gatePhase(t) > state.phase ? 'hidden' : techStatus(t) === 'open' ? 'open' : 'seen';
+  if (!t.req.some(hasTech)) return 'hidden';
+  return techStatus(t) === 'open' ? 'open' : 'seen';
 }
 
 function fitTree(force) {
-  const g = $('#tr-grid');
-  const W = g.clientWidth, H = g.clientHeight;
   if (treeView && !force) return;
-  // Phase I : l'arbre de Berceau remplit l'écran ; ensuite on recule pour voir le système autour.
-  const want = state.phase >= 1 ? (SYS_R0 + 3 * SYS_STEP + 0.25) * RI : 1.2 * RI;
-  // Jamais trop petit pour être lu : on recule à la molette pour la vue d'ensemble.
-  const z = Math.max(state.phase >= 1 ? 0.82 : 0.6, Math.min(1, Math.min(W, H) / 2 / want));
-  treeView = { x: W / 2, y: H / 2, z };
+  const g = $('#rt-grid'), W = g.clientWidth, H = g.clientHeight;
+  const { ALL, P } = treeLayout();
+  const vis = ALL.filter((t) => nodeState(t) !== 'hidden').map((t) => P.get(t.id)).concat([[0, 0]]);
+  const x0 = Math.min(...vis.map((p) => p[0])) - 100, x1 = Math.max(...vis.map((p) => p[0])) + 100;
+  const y0 = Math.min(...vis.map((p) => p[1])) - 70, y1 = Math.max(...vis.map((p) => p[1])) + 80;
+  const z = Math.max(0.45, Math.min(1.15, W / (x1 - x0), H / (y1 - y0)));
+  treeView = { x: W / 2 - ((x0 + x1) / 2) * z, y: H / 2 - ((y0 + y1) / 2) * z, z };
 }
 function applyTreeView() {
-  const w = $('#tr-world');
-  if (w) w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
+  const w = $('#rt-world');
+  if (w && treeView) w.style.transform = `translate(${treeView.x}px, ${treeView.y}px) scale(${treeView.z})`;
 }
+
+// Brouillard : nébuleuse sombre, percée autour de ce qui est connu (calculée une fois par changement).
+const FOG_EXT = 1500, FOG_STEP = 6; // demi-taille du monde couvert, pixels du monde par pixel de brouillard
+let fogNoise = null;
+function drawFog(canvas, holes) {
+  const N = Math.round((FOG_EXT * 2) / FOG_STEP);
+  canvas.width = canvas.height = N;
+  if (!fogNoise) {
+    const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+    const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      return (hash(xi, yi) * (1 - u) + hash(xi + 1, yi) * u) * (1 - v) + (hash(xi, yi + 1) * (1 - u) + hash(xi + 1, yi + 1) * u) * v; };
+    fogNoise = new Float32Array(N * N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let s0 = 0, a = 0.5, fx = (x * FOG_STEP) / 150, fy = (y * FOG_STEP) / 150;
+      for (let o = 0; o < 5; o++) { s0 += a * vn(fx, fy); fx *= 2.03; fy *= 2.03; a *= 0.5; }
+      fogNoise[y * N + x] = s0;
+    }
+  }
+  const clear = new Float32Array(N * N);
+  for (const h of holes) {
+    const cx = (h.x + FOG_EXT) / FOG_STEP, cy = (h.y + FOG_EXT) / FOG_STEP, R = (h.r * 1.6) / FOG_STEP;
+    for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(N, Math.ceil(cy + R)); y++) {
+      for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(N, Math.ceil(cx + R)); x++) {
+        const d = (Math.hypot(x - cx, y - cy) * FOG_STEP) / h.r;
+        const c = 1 - Math.max(0, (d - 0.55) / 1.05);
+        if (c > clear[y * N + x]) clear[y * N + x] = c;
+      }
+    }
+  }
+  const g = canvas.getContext('2d'), img = g.createImageData(N, N), D = img.data;
+  for (let i = 0; i < N * N; i++) {
+    const n = fogNoise[i], edge = Math.max(0, Math.min(1, clear[i] * 1.25 - (n - 0.5) * 0.7));
+    D[i * 4] = 10 + 22 * n; D[i * 4 + 1] = 9 + 14 * n; D[i * 4 + 2] = 22 + 30 * n; D[i * 4 + 3] = (1 - edge) * (0.92 + 0.08 * n) * 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+
+const dur = (s) => s < 60 ? `${Math.ceil(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min${s % 60 >= 1 && s < 600 ? ` ${String(Math.floor(s % 60)).padStart(2, '0')} s` : ''}` : `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 
 function renderTree() {
-  // Indication sur le bouton : une technologie est recherchable.
-  const can = [...TECHS, ...SYS_TECHS].filter((t) => techStatus(t) === 'open' && state.rp >= t.cost).length;
-  $('#tree-btn').classList.toggle('ready', can > 0);
-  $('#tree-hint').textContent = can ? String(can) : '';
-  if ($('#tree').hidden) return;
-  $('#tr-rp').innerHTML = `⟁ ${fmt(state.rp)}<span class="per">PR · +${fmt(rpRate())}/s</span>`;
+  // Indication sur le bouton : une recherche peut être lancée.
+  const can = !state.res && [...TECHS, ...SYS_TECHS].some((t) => techStatus(t) === 'open' && state.rp >= t.cost);
+  $('#tree-btn').classList.toggle('ready', can);
+  $('#tree-hint').textContent = can ? '!' : '';
+  renderResearchWidget();
+  if ($('#rtree').hidden) return;
+  $('#rt-rp').innerHTML = `${fmt(state.rp)} <small>PR · +${fmt(rpRate())}/s</small>`;
+  const { ALL, P } = treeLayout();
   fitTree(false);
-  const g = $('#tr-grid');
-  const sig = `${state.techs.join(',')}|${state.phase}`;
+  const st = new Map(ALL.map((t) => [t.id, nodeState(t)]));
+  if (!pickTech || st.get(pickTech) === 'hidden') {
+    const first = ALL.find((t) => st.get(t.id) === 'run') || ALL.find((t) => st.get(t.id) === 'open');
+    pickTech = first ? first.id : null;
+  }
+  const sig = `${state.techs.join(',')}|${state.phase}|${state.res ? state.res.id : ''}|${pickTech}`;
   if (sig !== treeSig) {
+    const fogSig = `${state.techs.join(',')}|${state.phase}`;
+    const refog = !treeSig || treeSig.split('|').slice(0, 2).join('|') !== fogSig;
     treeSig = sig;
-    const L = treeLayout();
-    const { ALL, P, polar, xy, angI, angS, secI, secS, R1, step } = L;
     const pos = (t) => P.get(t.id);
     const svg = [];
-    const circ = (r, cls) => svg.push(`<circle class="${cls}" cx="0" cy="0" r="${r * RI}"/>`);
-    for (let k = 0; k < 5; k++) circ(R1 + k * step, 'ring');
-    for (let k = 0; k < (state.phase >= 2 ? 6 : 4); k++) circ(SYS_R0 + k * SYS_STEP, 'ring');
-    circ(SYS_RING, 'ring frontier');
-    const sep = (a, r1, r2) => {
-      const [x1, y1] = xy([r1, a]), [x2, y2] = xy([r2, a]);
-      svg.push(`<line class="sep" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
-    };
-    for (let i = 0; i < LANES.length; i++) sep(angI(i) + secI / 2, R1 * 0.6, 1.06);
-    const link = (ta, tb, cls) => {
-      const [x2, y2] = pos(tb);
-      let x1, y1, pa;
-      if (ta) { [x1, y1] = pos(ta); pa = polar(ta); }
-      else if (tb.sys) { pa = [SYS_RING, polar(tb)[1]]; [x1, y1] = xy(pa); }
-      else { x1 = 0; y1 = 0; pa = [0, polar(tb)[1]]; }
-      const pb = polar(tb);
-      let a1 = pa[1], a2 = pb[1];
-      if (a2 - a1 > Math.PI) a1 += Math.PI * 2; else if (a1 - a2 > Math.PI) a2 += Math.PI * 2;
-      const [mx, my] = xy([(pa[0] + pb[0]) / 2, (a1 + a2) / 2]);
-      svg.push(`<path class="${cls}" d="M${x1},${y1} Q${mx},${my} ${x2},${y2}"/>`);
-    };
     for (const t of ALL) {
-      const st = techStatus(t);
-      const cls = hiddenTech(t) ? 'ghost' : st === 'done' ? 'done' : st === 'open' ? 'open' : '';
-      if (!t.req.length) link(null, t, cls);
-      for (const r of t.req) link(T[r], t, cls);
+      const s0 = st.get(t.id), c = laneOf(t).color;
+      const reqs = t.req.length ? t.req.map((r) => T[r]) : [null];
+      for (const p of reqs) {
+        const ps = p ? st.get(p.id) : 'done';
+        const [x1, y1] = p ? pos(p) : [0, 0], [x2, y2] = pos(t);
+        if (s0 === 'hidden') {
+          if (ps !== 'done') continue; // amorce : un lien qui part dans le brouillard
+          svg.push(`<line class="rl stub" x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * 0.42}" y2="${y1 + (y2 - y1) * 0.42}" style="--c:${c}"/>`);
+          continue;
+        }
+        if (ps === 'hidden') continue;
+        svg.push(`<line class="rl ${ps === 'done' ? 'on' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="--c:${c}"/>`);
+      }
     }
-    const lname = (l, r, a, sys) => {
-      const [x, y] = xy([r, a]);
-      return `<div class="lane-name${sys ? ' sys' : ''}" style="left:${x}px;top:${y}px;--c:${l.color}">${l.name}</div>`;
-    };
-    const names = LANES.map((l, i) => lname(l, 1.12, angI(i), false)).join('')
-      + (state.phase >= 1 ? SYS_LANES.map((l, i) => lname(l, SYS_R0 + 3 * SYS_STEP + 0.22, angS(i), true)).join('') : '');
-    const locked = state.phase < 1;
-    // Brouillard de guerre : au-delà de ce qui est accessible, on devine qu'il y a une suite, sans la voir.
-    const fogR = (locked ? SYS_RING - 0.05 : SYS_R0 + (state.phase >= 2 ? 5 : 3) * SYS_STEP + 0.32) * RI;
-    const fogOut = fogR + 1.4 * RI;
-    const fog = `<svg class="fog" style="left:${-fogOut}px;top:${-fogOut}px" width="${fogOut * 2}" height="${fogOut * 2}">
-      <defs><filter id="fogf" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.0045" numOctaves="4" seed="7"/>
-        <feColorMatrix values="0 0 0 0 0.16  0 0 0 0 0.22  0 0 0 0 0.30  0 0 0 0.9 -0.28"/></filter>
-      <radialGradient id="fogm" cx="50%" cy="50%" r="50%" gradientUnits="objectBoundingBox">
-        <stop offset="${(fogR - 60) / fogOut}" stop-color="#fff" stop-opacity="0"/><stop offset="${(fogR + 70) / fogOut}" stop-color="#fff" stop-opacity=".9"/>
-        <stop offset="${(fogR + 0.5 * RI) / fogOut}" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-      <mask id="fogk"><rect width="100%" height="100%" fill="url(#fogm)"/></mask></defs>
-      <g mask="url(#fogk)"><circle cx="50%" cy="50%" r="50%" fill="rgb(7,12,20)" opacity=".7"/><circle cx="50%" cy="50%" r="50%" filter="url(#fogf)"/></g></svg>`;
-    g.innerHTML = `<div id="tr-world">
-      <svg id="tr-links" style="overflow:visible">${svg.join('')}</svg>${names}
-      ${ALL.map((t) => {
-        const [x, y] = pos(t);
-        const hide = hiddenTech(t); // derrière le brouillard : une silhouette, rien de plus
-        return hide ? `<div class="tn ghost" style="left:${x}px;top:${y}px"><div class="hx">?</div></div>` : '';
-      }).join('')}
-      ${fog}
-      <div class="tr-frontier" style="top:${-(locked ? SYS_RING : SYS_R0 + (state.phase >= 2 ? 5 : 3) * SYS_STEP + 0.32) * RI}px">${locked ? 'Au-delà de Berceau : inconnu' : state.phase >= 2 ? 'Au-delà du trou de ver : inconnu' : 'Au-delà du système : inconnu'}</div>
-      <div class="tr-core"><b>◈</b><span>Antimatière</span></div>
-      ${ALL.filter((t) => !hiddenTech(t)).map((t) => {
-        const [x, y] = pos(t);
-        return `<div class="tn ${techStatus(t)}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${t.color}">
-          <div class="hx">${t.icon}</div><div class="tx"><div class="nm">${t.name}</div><div class="st"></div></div></div>`;
-      }).join('')}</div>`;
+    // Noms des domaines : seulement là où l'on voit déjà quelque chose.
+    const names = [...LANES.map((L, i) => [L, ALL.filter((t) => !t.sys && t.lane === i)]), ...SYS_LANES.map((L, i) => [L, ALL.filter((t) => t.sys && t.lane === i)])]
+      .map(([L, ts]) => {
+        const v = ts.filter((t) => st.get(t.id) !== 'hidden');
+        if (!v.length) return '';
+        const n = v.reduce((a, b) => (Math.hypot(...pos(a)) < Math.hypot(...pos(b)) ? a : b));
+        const [x, y] = pos(n), d = Math.hypot(x, y) || 1;
+        return `<div class="rt-lane" style="left:${x + (x / d) * 30}px;top:${y + (y / d) * 30 - (y < 0 ? 46 : -58)}px;--c:${L.color}">${L.name}</div>`;
+      }).join('');
+    const nodes = ALL.filter((t) => st.get(t.id) !== 'hidden').map((t) => {
+      const [x, y] = pos(t), s0 = st.get(t.id), seen = s0 === 'seen';
+      return `<div class="rn ${s0}${t.id === pickTech ? ' pick' : ''}" data-id="${t.id}" style="left:${x}px;top:${y}px;--c:${laneOf(t).color}">
+        <div class="ri">${seen ? '?' : t.icon}</div><div class="rx"><div class="rnm">${seen ? 'Inconnue' : t.name}</div><div class="rst"></div></div></div>`;
+    }).join('');
+    const world = $('#rt-world');
+    let fog = world.querySelector('canvas');
+    world.innerHTML = `<svg class="rt-links" style="overflow:visible">${svg.join('')}</svg>${names}
+      <div class="rt-core"><b>✺</b><span>Antimatière</span></div>${nodes}`;
+    if (!fog || refog) {
+      fog = document.createElement('canvas');
+      const holes = [{ x: 0, y: 0, r: 170 }];
+      for (const t of ALL) {
+        const s0 = st.get(t.id), [x, y] = pos(t);
+        if (s0 === 'done') holes.push({ x, y, r: 135 });
+        else if (s0 === 'open' || s0 === 'run') holes.push({ x, y, r: 85 });
+        else if (s0 === 'seen') holes.push({ x, y, r: 62 });
+      }
+      drawFog(fog, holes);
+    }
+    fog.className = 'rt-fog';
+    fog.style.cssText = `left:${-FOG_EXT}px;top:${-FOG_EXT}px;width:${FOG_EXT * 2}px;height:${FOG_EXT * 2}px`;
+    world.insertBefore(fog, world.querySelector('.rt-lane') || world.querySelector('.rt-core'));
   }
   applyTreeView();
-  for (const n of g.querySelectorAll('.tn')) {
-    const t = T[n.dataset.id], st = techStatus(t);
-    n.classList.toggle('poor', st === 'open' && state.rp < t.cost);
-    const txt = statusText(t, st);
-    const el = n.querySelector('.st');
+  for (const n of $('#rt-world').querySelectorAll('.rn')) {
+    const t = T[n.dataset.id], s0 = st.get(t.id);
+    const txt = s0 === 'done' ? '✓' : s0 === 'run' ? `${Math.floor(researchProgress() * 100)} %` : s0 === 'seen' ? '' : pr(t.cost);
+    const el = n.querySelector('.rst');
     if (el.textContent !== txt) el.textContent = txt;
+    n.classList.toggle('poor', s0 === 'open' && state.rp < t.cost);
+  }
+  renderCard(st);
+}
+
+// Carte de la recherche choisie : nom, coût, durée, prérequis, lancement.
+function renderCard(st) {
+  const el = $('#rt-card');
+  const t = pickTech && T[pickTech];
+  if (!t) { if (cardSig !== 'none') { el.innerHTML = '<div class="rc-empty">Cliquez une recherche pour voir sa carte.</div>'; cardSig = 'none'; } return; }
+  const s0 = st.get(t.id), L = laneOf(t), seen = s0 === 'seen';
+  const runOther = state.res && state.res.id !== t.id;
+  const phaseLock = gatePhase(t) > state.phase;
+  const sig = `${t.id}|${s0}|${runOther}|${phaseLock}|${state.techs.length}`;
+  if (sig !== cardSig) {
+    cardSig = sig;
+    const what = t.unlock ? `<div class="rc-un">Débloque : <b>${BUILDINGS.find((b) => b.id === t.unlock).name}</b></div>` : '';
+    const d = doctrine();
+    const doc = t.effect && t.effect.doctrine && d && d.id !== t.id ? `<div class="rc-warn">Remplacerait la doctrine en place : ${d.name}.</div>` : '';
+    const reqs = t.req.map((r) => `<span class="${hasTech(r) ? 'ok' : 'no'}">${hasTech(r) ? '✓' : '✕'} ${nodeState(T[r]) === 'hidden' ? 'Recherche inconnue' : T[r].name}</span>`).join('');
+    let act = '';
+    if (s0 === 'done') act = '<div class="rc-done">✓ Recherche acquise</div>';
+    else if (s0 === 'run') act = `<div class="rc-run"><div class="rc-bar"><i></i></div><div class="rc-left"></div><button data-act="cancel">Annuler (points rendus)</button></div>`;
+    else if (phaseLock) act = `<div class="rc-lock">Disponible en phase ${PHASES[gatePhase(t)].num}</div>`;
+    else if (seen) act = '<div class="rc-lock">Prérequis manquant</div>';
+    else if (runOther) act = `<div class="rc-lock">Une recherche est déjà en cours : ${T[state.res.id].name}</div>`;
+    else act = '<button class="rc-go" data-act="go"><span>Lancer la recherche</span><b></b></button>';
+    el.innerHTML = `<div class="rc-k" style="color:${L.color}">${L.name} · ${{ done: 'acquise', run: 'en cours', open: 'disponible', seen: 'entrevue' }[s0]}</div>
+      <div class="rc-h" style="--c:${L.color}"><div class="ri">${seen ? '?' : t.icon}</div><div class="rc-n">${seen ? 'Recherche inconnue' : t.name}</div></div>
+      ${seen ? '<div class="rc-d">Ses prérequis ne sont pas encore tous acquis : on ne sait pas encore ce qu\'elle apporte.</div>' : `<div class="rc-d">${t.desc}</div>${what}${doc}`}
+      <div class="rc-g"><div><span>Coût</span><b>${pr(t.cost)}</b></div><div><span>Durée</span><b>${dur(researchTime(t) / researchSpeed())}</b></div></div>
+      ${reqs ? `<div class="rc-r"><span class="rc-rk">Prérequis</span>${reqs}</div>` : ''}
+      ${act}`;
+  }
+  const go = el.querySelector('.rc-go');
+  if (go) { go.classList.toggle('no', state.rp < t.cost); go.querySelector('b').textContent = pr(t.cost); }
+  if (s0 === 'run') {
+    el.querySelector('.rc-bar i').style.width = `${(researchProgress() * 100).toFixed(1)}%`;
+    el.querySelector('.rc-left').textContent = `Reste ${dur(state.res.left / researchSpeed())}`;
   }
 }
 
-function treeDetail(t) {
-  const what = (x) => x.unlock ? `Débloque : ${BUILDINGS.find((b) => b.id === x.unlock).name}.` : '';
-  const L = t && (t.sys ? SYS_LANES : LANES)[t.lane];
-  const d = doctrine();
-  const doc = t && t.effect && t.effect.doctrine && d && d.id !== t.id ? ` <span style="color:#ff9c7a">Remplacerait : ${d.name}.</span>` : '';
-  $('#tr-detail').innerHTML = t
-    ? `<b>${t.name}</b><span class="lane-tag" style="color:${L.color}">${L.name}</span> ${t.desc} ${what(t)}${doc}
-       <span style="color:var(--mute)">${pr(t.cost)}${t.req.length ? ` · Prérequis : ${t.req.map((r) => T[r].name).join(', ')}` : ''}</span>`
-    : 'Au centre, Berceau ; tout autour, le système solaire (phase II) : une branche par type de planète, terminée par une doctrine (une seule à la fois). Glissez pour vous déplacer, molette pour zoomer.';
+// Jauge de la recherche en cours, sur la vue principale (fenêtre déplaçable).
+function renderResearchWidget() {
+  const w = $('#rwid');
+  w.hidden = state.phase === 0 && !state.techs.length && !state.res && state.rp < 5;
+  if (w.hidden) return;
+  $('#rw-rp').textContent = `${fmt(state.rp)} PR`;
+  const r = state.res;
+  w.classList.toggle('idle', !r);
+  if (r) {
+    const t = T[r.id];
+    const n = `<span style="color:${laneOf(t).color}">${t.icon}</span> ${t.name}`;
+    if ($('#rw-name').dataset.sig !== n) { $('#rw-name').innerHTML = n; $('#rw-name').dataset.sig = n; }
+    $('#rw-bar i').style.width = `${(researchProgress() * 100).toFixed(1)}%`;
+    $('#rw-time').textContent = `${Math.floor(researchProgress() * 100)} % · reste ${dur(r.left / researchSpeed())}`;
+  } else {
+    const n = 'Aucune recherche en cours';
+    if ($('#rw-name').dataset.sig !== n) { $('#rw-name').textContent = n; $('#rw-name').dataset.sig = n; }
+    $('#rw-bar i').style.width = '0';
+    $('#rw-time').textContent = 'Ouvrir l\'arbre : clic ici ou touche T';
+  }
+}
+
+// Fin d'une recherche : annonce.
+function announceResearch() {
+  while (state.resDone && state.resDone.length) {
+    const t = T[state.resDone.shift()];
+    if (!t) continue;
+    Sfx.unlock(true);
+    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}`, 7);
+    treeSig = ''; cardSig = ''; listSig = '';
+  }
 }
 
 // ---------- Infobulle ----------
@@ -619,6 +727,7 @@ function short(n) {
 }
 
 export function refresh() {
+  announceResearch();
   renderHud();
   renderTree();
   renderList();

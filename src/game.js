@@ -16,7 +16,7 @@ function fresh() {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
-    wormPeak: 0, wormOpen: false, inject: 0, crit: 0,
+    wormPeak: 0, wormOpen: false, inject: 0, crit: 0, res: null, resDone: [],
     last: Date.now(), started: Date.now(),
   };
 }
@@ -130,13 +130,40 @@ export function techStatus(t) {
 }
 // Doctrine en place (une seule), ou null.
 export const doctrine = () => state.techs.map((id) => T[id]).find((t) => t.effect && t.effect.doctrine) || null;
+// Durée d'une recherche (secondes) : quelques secondes au début, plusieurs minutes ensuite (plafond 30 min).
+export const researchTime = (t) => Math.round(Math.min(1800, 3 * Math.pow(t.cost, 0.4)));
+// Vitesse de recherche (plus tard : laboratoires, accélérateurs…).
+export const researchSpeed = () => 1;
+// Une seule recherche à la fois : les points sont dépensés au lancement, la technologie arrive à la fin.
 export function research(id) {
   const t = T[id];
-  if (!t || techStatus(t) !== 'open' || state.rp < t.cost) return false;
+  if (!t || state.res || techStatus(t) !== 'open' || state.rp < t.cost) return false;
   state.rp -= t.cost;
+  const dur = researchTime(t);
+  state.res = { id, dur, left: dur };
+  return true;
+}
+// Annuler : les points sont rendus.
+export function cancelResearch() {
+  if (!state.res) return false;
+  state.rp += T[state.res.id].cost;
+  state.res = null;
+  return true;
+}
+function finishResearch() {
+  const id = state.res.id, t = T[id];
+  state.res = null;
+  if (hasTech(id)) return;
   if (t.effect && t.effect.doctrine) state.techs = state.techs.filter((x) => !(T[x].effect && T[x].effect.doctrine));
   state.techs.push(id); invalidate();
-  return true;
+  (state.resDone = state.resDone || []).push(id); // l'interface l'annonce puis vide la liste
+}
+// Avancement de la recherche en cours (0..1), ou null.
+export const researchProgress = () => state.res ? 1 - state.res.left / state.res.dur : null;
+function advanceResearch(dt) {
+  if (!state.res) return;
+  state.res.left -= dt * researchSpeed();
+  if (state.res.left <= 0) finishResearch();
 }
 
 // ---------- Colonies (phase II) ----------
@@ -187,6 +214,7 @@ export function tick(dt) {
   if (canInject()) state.crit = Math.max(0, Math.min(1, (state.crit || 0) + critSpeed() * dt));
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
+  advanceResearch(dt);
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
@@ -266,6 +294,8 @@ export function load() {
   const gain = Math.max(0, rateBase() - upkeep()) * secs; // hors ligne : pas d'injection, l'entretien court
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
+  if (state.res && !T[state.res.id]) state.res = null;
+  advanceResearch(secs); // la recherche continue hors ligne
   return { secs, gain };
 }
 
