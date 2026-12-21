@@ -1,12 +1,13 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.15.1';
+export const VERSION = '0.16.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
   { id: 'planete', num: 'I', name: 'Planète', goal: 4000, next: 'le système solaire', cta: 'Étendre au système solaire' },
   { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'le trou de ver', cta: 'Viser au-delà du système' },
   { id: 'porte', num: 'III', name: 'Trou de ver', goal: 1e10, next: 'la galaxie', cta: 'Faire imploser le germe' },
+  { id: 'galaxie', num: 'IV', name: 'Galaxie', goal: 1e14, next: 'l\'amas de galaxies', cta: '' },
 ];
 // Dernière phase jouable dans cette version.
 export const MAX_PHASE = 2;

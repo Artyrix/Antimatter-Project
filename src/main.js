@@ -53,6 +53,11 @@ UI.init({
     changeView('porte');
   },
   onExpand: () => {
+    if (state.phase === 3) {
+      changeView('galaxie'); save();
+      setTimeout(() => UI.phasePopup(3, 'Vous avez traversé. Derrière vous, votre système n\'est plus qu\'un point dans un bras de la galaxie : deux cents milliards d\'étoiles, autant de sources. La suite arrive dans la prochaine version.'), 3600);
+      return;
+    }
     if (state.wormOpen) {
       // Le germe implose : on regarde, puis on annonce.
       state.view = 'porte'; Scene.setView('porte'); UI.setTab(); save();

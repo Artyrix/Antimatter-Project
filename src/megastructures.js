@@ -454,10 +454,10 @@ export class Wormhole {
         void main(){
           float n = fbm(vD * 2.2 + 3.), m = fbm(vD * 4.5 - 2.), d = fbm(vD * 9. + 7.);
           float band = exp(-pow(dot(vD, normalize(vec3(.2, 1., .3))) / .35, 2.));
-          vec3 gas = vec3(.10, .32, .36) * smoothstep(.45, .8, n) + vec3(.42, .22, .10) * smoothstep(.5, .85, m) * band;
+          vec3 gas = vec3(.06, .16, .42) * smoothstep(.45, .8, n) + vec3(.10, .30, .55) * smoothstep(.5, .85, m) * band;
           gas *= .55 + .9 * band;
           gas *= 1. - .7 * smoothstep(.55, .75, d) * band; // filaments sombres de poussière
-          gl_FragColor = vec4(gas * .55 + vec3(.012, .014, .03), 1.);
+          gl_FragColor = vec4(gas * .5 + vec3(.01, .016, .045), 1.);
         }`,
     })));
     const n = 3000, P = new Float32Array(n * 3), Cc = new Float32Array(n * 3);
@@ -465,30 +465,10 @@ export class Wormhole {
       const v = new THREE.Vector3().randomDirection().multiplyScalar(5000);
       P.set([v.x, v.y, v.z], i * 3);
       const w = 0.3 + Math.pow(Math.random(), 3) * 1.1, t = Math.random();
-      Cc.set([w * (0.95 + 0.15 * t), w * 0.93, w * (1.1 - 0.25 * t)], i * 3);
+      Cc.set([w * (0.75 + 0.1 * t), w * 0.88, w * 1.2], i * 3);
     }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(P, 3)); sg.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
     other.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.4, sizeAttenuation: false, vertexColors: true })));
-    // l'étoile de l'autre côté, blanc-bleu, un peu de côté
-    const starPos = at(0.15, -1, 0.3).normalize().multiplyScalar(3000); // sur le côté : la géante est vue en croissant
-    const sp = (c, s) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); o.position.copy(starPos); o.scale.setScalar(s); other.add(o); };
-    sp(new THREE.Color(0.7, 0.85, 1.4), 1400); sp(new THREE.Color(2.5, 2.7, 3.2), 220);
-    const sun = new THREE.DirectionalLight(0xe8f0ff, 2.2); sun.position.copy(starPos); other.add(sun);
-    other.add(new THREE.AmbientLight(0x40506a, 0.8));
-    // une géante annelée au premier plan, éclairée de côté (croissant)
-    const tex = document.createElement('canvas'); tex.width = 4; tex.height = 256;
-    const cx = tex.getContext('2d');
-    for (let y = 0; y < 256; y++) {
-      const v = 0.62 + 0.25 * Math.sin(y * 0.19) + 0.13 * Math.sin(y * 0.061 + 1.3);
-      cx.fillStyle = `rgb(${(150 * v) | 0},${(120 * v) | 0},${(85 * v) | 0})`; cx.fillRect(0, y, 4, 1);
-    }
-    const pm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: new THREE.CanvasTexture(tex) }); pm.map.colorSpace = THREE.SRGBColorSpace;
-    const pl = new THREE.Mesh(new THREE.SphereGeometry(95, 64, 32), pm);
-    pl.position.copy(at(330, 150, -70)); pl.rotation.z = 0.35; other.add(pl);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(125, 200, 128), new THREE.MeshStandardMaterial({ color: '#cfd8e6', side: THREE.DoubleSide, transparent: true, opacity: 0.55, roughness: 1 }));
-    ring.position.copy(pl.position); ring.lookAt(pl.position.clone().addScaledVector(U2, 0.55).addScaledVector(F, -1).addScaledVector(Sd, 0.2)); other.add(ring);
-    const moon = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 16), new THREE.MeshStandardMaterial({ color: '#b8b2a8', roughness: 1 }));
-    moon.position.copy(at(300, -60, 90)); other.add(moon);
     const rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType });
     const cam = new THREE.CubeCamera(1, 20000, rt);
     cam.update(renderer, other);

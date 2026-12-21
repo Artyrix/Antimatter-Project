@@ -138,7 +138,7 @@ export function init(callbacks) {
 // Où l'on est : Berceau en phase I, puis le système, une planète, ou Berceau achevé.
 function ctx() {
   if (state.phase < 1) return { kind: 'home' };
-  if (state.view === 'system' || state.view === 'porte' || state.view === 'sun') return { kind: 'system' };
+  if (state.view === 'system' || state.view === 'porte' || state.view === 'sun' || state.view === 'galaxie') return { kind: 'system' };
   if (PL[state.view]) return { kind: 'planet', p: PL[state.view] };
   return { kind: 'origin' };
 }
@@ -498,11 +498,14 @@ function renderHud() {
   $('#goal-pct').textContent = `${(p.progress * 100).toFixed(1).replace('.', ',')} %`;
   if (p.lastPlayable && state.wormOpen) {
     goal.className = 'frame done';
-    $('#goal-title').textContent = 'Trou de ver ouvert';
-    $('#goal-label').textContent = `L'autre côté est là. ${p.next[0].toUpperCase() + p.next.slice(1)} arrive dans la prochaine version.`;
+    const inGal = state.phase > 2;
+    $('#goal-title').textContent = inGal ? `Phase ${p.num} · ${p.name}` : 'Trou de ver ouvert';
+    $('#goal-label').textContent = inGal ? 'Votre système n\'est plus qu\'un point parmi des centaines de milliards d\'étoiles. Les méthodes galactiques arrivent dans la prochaine version.' : 'L\'autre côté est là : traversez pour découvrir la galaxie.';
     $('#goal-fill').style.width = '100%';
     $('#goal-num').textContent = '';
-    $('#expand').hidden = true;
+    $('#inject').hidden = true;
+    $('#expand').hidden = inGal;
+    $('#expand').textContent = 'Traverser le trou de ver';
   } else {
     goal.className = `frame${p.ready ? ' ready' : ''}`;
     $('#goal-title').textContent = `Phase ${p.num} · ${p.name}`;
@@ -534,10 +537,10 @@ function renderHud() {
   // Phase I : Planète et Lune ; phase II : le système seul, la planète visitée en fil d'Ariane.
   document.querySelectorAll('#views button').forEach((b) => {
     const v = b.dataset.v;
-    b.hidden = v === 'porte' ? state.phase < 2 : v === 'system' || v === 'sun' ? state.phase < 1 : false;
+    b.hidden = v === 'galaxie' ? state.phase < 3 : v === 'porte' ? state.phase < 2 : v === 'system' || v === 'sun' ? state.phase < 1 : false;
     b.classList.toggle('on', v === state.view || (v === 'system' && (PL[state.view] || false) !== false));
   });
-  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Trou de ver' : state.view === 'sun' ? 'Soleil' : 'Berceau') : '';
+  const crumb = state.phase >= 1 && state.view !== 'system' ? (PL[state.view] ? PL[state.view].name : state.view === 'moon' ? 'Lune' : state.view === 'porte' ? 'Trou de ver' : state.view === 'sun' ? 'Soleil' : state.view === 'galaxie' ? 'Galaxie' : 'Berceau') : '';
   if ($('#crumb').textContent !== crumb) $('#crumb').textContent = crumb;
   $('#crumb').hidden = !crumb;
 }

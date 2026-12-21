@@ -13,6 +13,7 @@ import { bakePlanet, bakeSky } from './bake.js';
 import { Installations } from './stations.js';
 import { Aurora } from './aurora.js';
 import { LunarWorks } from './lune.js';
+import { Galaxy, GAL_POS, GAL_R } from './galaxy.js';
 import { Asteroids } from './asteroid.js';
 import { DysonSwarm, GasHarvest, Wormhole } from './megastructures.js';
 
@@ -55,6 +56,7 @@ const VIEWS = {
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
   sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
+  galaxie: { dist: GAL_R * 2.2, min: GAL_R * 0.35, max: GAL_R * 3.6 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
@@ -68,7 +70,7 @@ let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overl
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora, farSun, farGlow, corona;
 const FAR_SUN = 12000;
-let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon;
+let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker, gateBeacon, galaxy;
 const GATE_POS = new THREE.Vector3(-560, 60, -760);
 const orbitLines = [];
 let orbitTime = 0;
@@ -300,6 +302,7 @@ function buildFx() {
   scene.add(gateMarker.group);
   makeMarker(gateMarker, false);
   gateMarker.label.innerHTML = 'Trou de ver<span>Phase III</span>';
+  galaxy = new Galaxy(scene, GLOW, RING);
   gateBeacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.6, 1.9, 2.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, sizeAttenuation: false }));
   gateBeacon.position.copy(GATE_POS); scene.add(gateBeacon);
   // Colonies : installations en orbite (points) et lumières de surface, à la couleur du type de planète.
@@ -486,6 +489,7 @@ function target(x, y) {
   if (isBody(view)) return hit.object === bodies[view].mesh ? { hit } : null;
   if (view === 'porte') return null;
   if (view === 'sun') return { hit };
+  if (view === 'galaxie') return null;
   const mine = view === 'moon' ? moon.mesh : home.mesh;
   if (hit.object !== mine) return { go: hit.object === moon.mesh ? 'moon' : 'planet' };
   return { hit };
@@ -513,6 +517,7 @@ function focusPos(v, out = new THREE.Vector3()) {
   if (isBody(v)) return out.copy(bodies[v].group.position);
   if (v === 'porte') return out.copy(GATE_POS);
   if (v === 'sun') return out.set(0, 0, 0);
+  if (v === 'galaxie') return out.copy(GAL_POS);
   return v === 'planet' ? out.copy(home.group.position) : out.set(0, 0, 0);
 }
 
@@ -695,11 +700,11 @@ export function update(dt, vis, extra = {}) {
   sun.material.uniforms.uTime.value = time;
   sun.material.uniforms.uCat.value = o.catalyseur > 0 ? 0.1 + 0.9 * cat : 0;
   sunGlow.material.color.setRGB(1.0 - cat * 0.2, 0.85 - cat * 0.05, 0.65 + cat * 0.35);
-  sunGlow.material.opacity = (view === 'sun' && !trans ? 0.22 : 0.55) * (1 - 0.8 * cov);
+  sunGlow.material.opacity = 0.55 * (1 - 0.8 * cov);
   // De près, l'étoile est rendue moins éblouissante pour qu'on en voie la surface.
   const nearSun = view === 'sun' && !trans ? 1 : 0;
-  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (nearSun ? 0.42 : 1);
-  sun.material.uniforms.uNear.value = nearSun;
+  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (nearSun ? 1 : 1);
+  sun.material.uniforms.uNear.value = nearSun * 0.6;
 
   // Deux échelles. Carte du système : le Soleil et l'essaim à leur place.
   // Sur un astre (ou au trou de ver) : échelle quasi réelle — le Soleil est un petit disque à l'infini,
@@ -757,11 +762,19 @@ export function update(dt, vis, extra = {}) {
   lu.uAsp.value = camera.aspect;
   // Implosion : éblouissement, halo renforcé, secousse.
   flashEl.style.opacity = gate.screenFlash.toFixed(3);
-  bloomPass.strength = (view === 'sun' && !trans ? 0.5 : 0.55) + 2.5 * gate.screenFlash;
+  bloomPass.strength = (view === 'sun' && !trans ? 0.8 : 0.55) + 2.5 * gate.screenFlash;
   const sh = gate.shake * 0.35;
   const shakeV = new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
   camera.position.add(shakeV);
   overlayCam.copy(camera); overlayCam.layers.set(2);
+  // Galaxie (phase IV) : seule visible dans sa vue ; tout le reste disparaît.
+  const atGal = view === 'galaxie' || (trans && trans.from === 'galaxie');
+  galaxy.update(dt, time, atGal);
+  if (atGal) {
+    sky.visible = false; sun.visible = sunGlow.visible = farSun.visible = corona.visible = false; dyson.mesh.visible = false;
+    gate.group.visible = false; home.group.visible = false; moon.group.visible = false;
+    camera.far = 200000; camera.updateProjectionMatrix();
+  } else { sky.visible = true; camera.far = 20000; }
   composer.render(dt);
   camera.position.sub(shakeV);
 }

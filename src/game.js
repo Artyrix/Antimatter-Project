@@ -203,6 +203,9 @@ export function phaseInfo() {
 
 export function expand() {
   const p = PHASES[state.phase];
+  // Trou de ver ouvert : on le traverse, la galaxie s'ouvre (phase IV, première version : la vue seule).
+  if (state.wormOpen && state.phase === MAX_PHASE) { state.phase = MAX_PHASE + 1; return true; }
+  if (state.phase > MAX_PHASE) return false;
   if ((state.crit || 0) < 1) return false;
   state.crit = 0; state.inject = 0;
   if (state.phase >= MAX_PHASE) {
