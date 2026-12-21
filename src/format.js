@@ -61,14 +61,17 @@ export function fmtLive(n, d) {
   const cut = d >= 2 ? 2 : d === 1 ? 1 : 0;
   return { head: cut ? s.slice(0, -cut) : s, tail: cut ? s.slice(-cut) : '', name, unit, step: k };
 }
-// Nombre de décimales visé pour une valeur n et un débit r (par seconde).
+// Vitesse visée pour le dernier chiffre (changements par seconde) : elle grandit avec la production,
+// pour que l'on sente le compteur accélérer quand on produit plus.
+export const liveSpeed = (r) => Math.max(2, Math.min(30, 1.5 + 3.4 * Math.log10(1 + r)));
+// Nombre de décimales pour une valeur n et un débit r (par seconde).
 export function liveDecimals(n, r, cur) {
   const e = n >= 1e6 ? Math.floor(Math.log10(n) / 3 + 1e-9) * 3 : 0;
   const max = e ? 6 : 2;
   if (!(r > 0)) return Math.min(max, e ? 3 : 2);
-  const ideal = Math.max(0, Math.min(max, Math.floor(e - Math.log10(r / 25))));
+  const f = liveSpeed(r);
+  const ideal = Math.max(0, Math.min(max, Math.round(e - Math.log10(r / f))));
   if (cur == null || cur > max) return ideal;
-  // Hystérésis : on ne change que si le dernier chiffre bouge trop vite (>80/s) ou trop lentement (<1,5/s).
   const speed = r / Math.pow(10, e - cur);
-  return speed > 80 || speed < 1.5 ? ideal : cur;
+  return speed > f * 4 || speed < f / 4 ? ideal : cur; // hystérésis : pas de va-et-vient
 }

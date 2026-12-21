@@ -1,5 +1,5 @@
 // Interface : compteur, panneau de production, objectif de phase, pop-up, anomalies, messages.
-import { BUILDINGS, PHASES, VERSION, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES } from './data.js';
+import { BUILDINGS, PHASES, VERSION, ROMAN, TECHS, LANES, SYS_TECHS, SYS_LANES, PLANETS, PTYPES } from './data.js';
 import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
   phaseInfo, expand, netRate, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
@@ -12,6 +12,7 @@ import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, listSig = '';
+let sel = null; // méthode affichée dans le détail de la fenêtre de production
 let shopTab = 'm'; // onglet de la fenêtre de production en vue système : méthodes ou planètes
 let cb = {};
 
@@ -20,27 +21,28 @@ export function init(callbacks) {
   $('#version').textContent = `v${VERSION}`;
   // Réglage du son (bas par défaut, mémorisé).
   const pr = Sfx.getPrefs();
-  $('#vol').value = Math.round(pr.vol * 100);
-  $('#mute').classList.toggle('off', pr.muted);
-  $('#vol').addEventListener('input', (e) => {
-    const v = e.target.value / 100;
-    Sfx.setVolume(v); Sfx.setMuted(false); Music.setVolume(v); Music.setMuted(false);
-    $('#mute').classList.remove('off');
-  });
+  // Fenêtre Paramètres : volume général, effets, environnement, musique.
+  const opts = $('#opts');
+  makeFloat(opts, 'opts', { at: 'center' });
+  for (const inp of opts.querySelectorAll('input[data-k]')) {
+    const k = inp.dataset.k, out = inp.nextElementSibling;
+    inp.value = Math.round(pr[k] * 100); out.textContent = `${inp.value} %`;
+    inp.addEventListener('input', () => {
+      const v = inp.value / 100; out.textContent = `${inp.value} %`;
+      Sfx.setLevel(k, v);
+      if (k === 'vol') Music.setVolume(v);
+      if (k === 'music') Music.setLevel(v);
+      Sfx.setMuted(false); Music.setMuted(false); $('#mute').classList.remove('off');
+    });
+  }
+  $('#opt-btn').addEventListener('click', () => { opts.hidden = !opts.hidden; Sfx.tick(); });
+  opts.querySelector('.fw-x').addEventListener('click', () => { opts.hidden = true; Sfx.tick(); });
   $('#mute').addEventListener('click', () => {
     const m = !$('#mute').classList.contains('off');
     Sfx.setMuted(m); Music.setMuted(m);
     $('#mute').classList.toggle('off', m);
   });
 
-  $('#qty').addEventListener('click', (e) => {
-    const q = e.target.dataset.q;
-    if (!q) return;
-    qty = Number(q);
-    Sfx.tick();
-    document.querySelectorAll('#qty button').forEach((b) => b.classList.toggle('on', b === e.target));
-    refresh(true);
-  });
   makeFloat($('#shop'), 'shop');
   $('#ptabs').addEventListener('click', (e) => {
     const t = e.target.closest('[data-pt]');
@@ -60,17 +62,19 @@ export function init(callbacks) {
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
-    const tb = e.target.closest('.tier');
-    if (tb) {
-      if (tb.dataset.up && buyUpgrade(tb.dataset.up)) { Sfx.upgrade(); refresh(true); showTip(tb); }
-      return;
-    }
-    const row = e.target.closest('.pm');
+    const row = e.target.closest('.prow');
     if (row && row.dataset.tree) { toggleTree(true); return; }
-    if (row && !row.classList.contains('unknown') && buy(row.dataset.id, qty)) {
-      Sfx.buy(BUILDINGS.findIndex((b) => b.id === row.dataset.id));
-      refresh(true); showTip(row);
+    if (row && row.dataset.id && sel !== row.dataset.id) { sel = row.dataset.id; Sfx.tick(); detSig = ''; refresh(true); }
+  });
+  // Détail : construire (×1, ×10, ×100) et palier suivant.
+  $('#pdet').addEventListener('click', (e) => {
+    const q = e.target.closest('[data-q]');
+    if (q && sel && buy(sel, +q.dataset.q)) {
+      Sfx.buy(BUILDINGS.findIndex((b) => b.id === sel)); refresh(true); return;
     }
+    const up = e.target.closest('[data-up]');
+    if (up && buyUpgrade(up.dataset.up)) { Sfx.upgrade(); detSig = ''; refresh(true); return; }
+    if (e.target.closest('[data-tree]')) toggleTree(true);
   });
   // Arbre technologique.
   $('#tree-btn').addEventListener('click', () => toggleTree());
@@ -128,14 +132,6 @@ export function init(callbacks) {
   $('#modal').addEventListener('click', (e) => { if (e.target.closest('.cta')) closeModal(); });
   window.addEventListener('keydown', (e) => { if (!$('#modal').hidden && (e.key === 'Enter' || e.key === 'Escape')) closeModal(); });
 
-  // Infobulles sur le panneau.
-  for (const zone of ['#blist']) {
-    $(zone).addEventListener('mouseover', (e) => {
-      const t = e.target.closest('.tier[data-up]') || e.target.closest('[data-id]');
-      if (t) showTip(t);
-    });
-    $(zone).addEventListener('mouseleave', hideTip);
-  }
   // Une partie reprise ne rejoue pas les pop-up des méthodes déjà en service.
   for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !state.seen.includes(b.id)) state.seen.push(b.id);
   refresh(true);
@@ -217,38 +213,77 @@ function renderCtx(c) {
   if (el.dataset.sig !== html) { el.innerHTML = html; el.dataset.sig = html; el.hidden = !html; }
 }
 
+let detSig = '';
+// Part de chaque méthode dans la production d'antimatière (toutes méthodes confondues).
+function shares() {
+  const out = [];
+  let sum = 0;
+  for (const b of BUILDINGS) {
+    const n = state.owned[b.id];
+    if (!n || b.res === 'rp') continue;
+    const v = prodEach(b.id) * n;
+    if (v > 0) { out.push({ b, v }); sum += v; }
+  }
+  return { out: out.sort((a, b) => b.v - a.v), sum };
+}
+// Quelque chose à faire sur cette méthode : achat possible ou palier disponible.
+function actionable(b) {
+  if (state.am >= costOf(b, 1)) return true;
+  const nt = nextTier(b.id);
+  return !!(nt && nt.ready && state.rp >= nt.u.cost);
+}
+
 function renderList() {
   const c = ctx();
   renderCtx(c);
   const vis = visibleBuildings(c);
-  const extra = c.kind === 'system' ? 'sys' : c.kind === 'planet' && !colonized(c.p.id) ? `colo-${c.p.id}-${canColonizeType(c.p.type)}` : c.kind;
-  const sig = `${extra}|${state.view}|${qty}|${shopTab}|${vis.map((v) => v.b.id + v.known).join(',')}`;
+  const known = vis.filter((v) => v.known).map((v) => v.b);
+  if (!known.some((b) => b.id === sel)) { sel = known.length ? known[0].id : null; detSig = ''; }
+  const sys = c.kind === 'system';
+  const planetsTab = sys && shopTab === 'p';
+  const tail = c.kind === 'planet' && !colonized(c.p.id) ? colonyCard(c.p) : c.kind === 'origin' ? originCard() : '';
+  const extra = sys ? 'sys' : c.kind === 'planet' && !colonized(c.p.id) ? `colo-${c.p.id}-${canColonizeType(c.p.type)}` : c.kind;
+  const sig = `${extra}|${state.view}|${shopTab}|${vis.map((v) => v.b.id + v.known).join(',')}`;
   if (sig !== listSig) {
-    listSig = sig;
-    // Vue système : deux onglets dans la fenêtre (méthodes / planètes), pour que tout tienne sans défiler.
-    const sys = c.kind === 'system';
+    listSig = sig; detSig = '';
     $('#ptabs').hidden = !sys;
     document.querySelectorAll('#ptabs button').forEach((b) => b.classList.toggle('on', b.dataset.pt === shopTab));
-    const planets = `${PLANETS.map(planetCard).join('')}
+    const full = planetsTab || (!known.length && tail);
+    $('#pwrap').classList.toggle('full', !!full);
+    $('#pdet').hidden = !!full;
+    if (planetsTab) {
+      $('#blist').innerHTML = `${PLANETS.map(planetCard).join('')}
         <div class="pl on" data-go="planet" style="--c:#8fd8e8"><div class="pl-dot"></div><div class="pl-i"><div class="pl-n">Berceau</div>
         <div class="pl-t">Monde d'origine</div></div><div class="pl-s" id="pl-home"></div></div>`;
-    const tail = c.kind === 'planet' && !colonized(c.p.id) ? colonyCard(c.p) : c.kind === 'origin' ? originCard() : '';
-    const methods = vis.map(({ b, known }) => known
-      ? `<div class="pm" data-id="${b.id}" style="--c:${b.color}">
-           <div class="pm-ic"><span>${b.icon}</span></div>
-           <div class="pm-main">
-             <div class="pm-top"><span class="pm-name">${b.name}</span><span class="pm-n"></span></div>
-             <div class="pm-sub"></div>
-           </div>
-           <button class="pm-buy"><i class="pm-fill"></i><span class="pm-q"></span><b class="pm-cost"></b></button>
-           <button class="tier"></button>
-         </div>`
-      : `<div class="pm unknown" ${b.tech ? 'data-tree="1"' : ''}>
-           <div class="pm-ic"><span>${b.tech ? '⟁' : '?'}</span></div>
-           <div class="pm-main"><div class="pm-top"><span class="pm-name">Méthode inconnue</span></div>
-             <div class="pm-sub">${b.tech ? `À rechercher : ${T[b.tech].name} · <b>${pr(T[b.tech].cost)}</b>` : `Se révèle à l'approche de ${am(b.cost)}`}</div></div>
-         </div>`).join('');
-    $('#blist').innerHTML = sys && shopTab === 'p' ? planets : methods + tail;
+    } else {
+      $('#blist').innerHTML = vis.map(({ b, known: k }) => k
+        ? `<div class="prow" data-id="${b.id}" style="--c:${b.color}"><div class="ic">${b.icon}</div>
+             <div class="pr-i"><div class="n">${b.name}</div><div class="s"></div></div><div class="k"></div><i class="dot"></i></div>`
+        : `<div class="prow unk" ${b.tech ? 'data-tree="1"' : ''}><div class="ic">?</div>
+             <div class="pr-i"><div class="n">Méthode inconnue</div><div class="s">${b.tech ? `Recherche : ${T[b.tech].name}` : `Vers ${am(b.cost)}`}</div></div></div>`).join('') + (known.length ? '' : tail);
+    }
+  }
+  // Résumé : production totale et part de chaque méthode.
+  const sh = shares();
+  $('#psum-v').innerHTML = `+${fmt(netRate())}<i>AM/s</i>`;
+  const barSig = sh.out.map((x) => `${x.b.id}:${Math.round((x.v / sh.sum) * 200)}`).join(',');
+  const bar = $('#psum-bar');
+  if (bar.dataset.sig !== barSig) {
+    bar.dataset.sig = barSig;
+    const top = sh.out.slice(0, 6), rest = sh.out.slice(6).reduce((a, x) => a + x.v, 0);
+    bar.innerHTML = top.map((x) => `<i style="flex:${x.v / sh.sum};background:${x.b.color}" title="${x.b.name} · ${Math.round((x.v / sh.sum) * 100)} %"></i>`).join('')
+      + (rest > 0 ? `<i style="flex:${rest / sh.sum};background:#4a4660" title="Autres méthodes · ${Math.round((rest / sh.sum) * 100)} %"></i>` : '');
+  }
+  // Lignes : part de production, nombre possédé, signal d'action.
+  for (const row of document.querySelectorAll('#blist .prow[data-id]')) {
+    const b = B[row.dataset.id], n = state.owned[b.id] || 0;
+    row.classList.toggle('on', b.id === sel);
+    row.querySelector('.k').textContent = n || '';
+    const share = sh.out.find((x) => x.b === b);
+    const txt = b.res === 'rp' ? (n ? `+${fmt(prodEach(b.id) * n)} PR/s · recherche` : 'Recherche')
+      : share ? `${Math.max(1, Math.round((share.v / sh.sum) * 100))} % de la production` : 'Pas encore construite';
+    const s = row.querySelector('.s'); if (s.textContent !== txt) s.textContent = txt;
+    row.classList.toggle('act', actionable(b));
   }
   for (const el of document.querySelectorAll('#blist [data-pl]')) {
     const h = planetStatus(PL[el.dataset.pl]);
@@ -256,31 +291,51 @@ function renderList() {
   }
   const ph = $('#pl-home') || $('#home-rate');
   if (ph) ph.innerHTML = `<b>${fmt(homeRate())} AM/s</b>`;
-  const cc = $('#blist .colo-c');
+  const cc = $('#shop .colo-c');
   if (cc) { const p = PL[state.view]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
-  for (const row of document.querySelectorAll('#blist .pm[data-id]')) {
-    const b = B[row.dataset.id];
-    const c = costOf(b, qty);
-    const n = state.owned[b.id];
-    row.querySelector('.pm-cost').textContent = am(c);
-    row.querySelector('.pm-q').textContent = qty > 1 ? `×${qty}` : 'Acheter';
-    row.querySelector('.pm-n').textContent = n ? `×${n}` : '';
-    const sub = `${pips(tierOf(b.id))}<span>${n ? `<b>${fmt(prodEach(b.id) * n)}</b> ${unitOf(b)}/s` : `${fmt(prodEach(b.id))} ${unitOf(b)}/s par ${b.unit}`}</span>`;
-    const s = row.querySelector('.pm-sub');
-    if (s.dataset.sig !== sub) { s.innerHTML = sub; s.dataset.sig = sub; }
-    row.classList.toggle('poor', state.am < c);
-    row.querySelector('.pm-fill').style.width = `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
-    // Palier suivant, acheté en points de recherche directement depuis la carte.
-    const nt = nextTier(b.id), tb = row.querySelector('.tier');
-    let html = '', cls = 'tier', up = '';
-    if (nt && nt.ready) {
-      up = nt.u.id;
-      html = `▲ Palier ${nt.u.badge} — ${nt.u.name} · ${pr(nt.u.cost)}`;
-      cls += state.rp < nt.u.cost ? ' poor' : ' ok';
-    } else cls += ' none';
-    if (tb.dataset.sig !== html + cls) { tb.innerHTML = html; tb.className = cls; tb.dataset.up = up; tb.dataset.sig = html + cls; }
-  }
+  renderDetail(sh);
 }
+
+// Détail de la méthode choisie : ce qu'elle fait, ce qu'elle rapporte, construire, paliers.
+function renderDetail(sh) {
+  const det = $('#pdet');
+  if (det.hidden) return;
+  if (!sel) { if (detSig !== 'none') { det.innerHTML = '<div class="pd-empty">Aucune méthode disponible ici pour l\'instant.</div>'; detSig = 'none'; } return; }
+  const b = B[sel], n = state.owned[b.id] || 0, tier = tierOf(b.id), nt = nextTier(b.id);
+  const sig = `${sel}|${tier}|${nt ? nt.u.id + nt.ready : ''}`;
+  if (sig !== detSig) {
+    detSig = sig;
+    const tierName = tier ? `Palier ${ROMAN[tier - 1]} · ${b.tiers[tier - 1][0]}` : 'Palier de base';
+    const tl = ['I', 'II', 'III', 'IV', 'V'].map((_, i) => `<i class="${i < tier ? 'd' : nt && i === tier ? 'nx' : ''}"></i>`).join('');
+    let tierBox;
+    if (!nt) tierBox = '<div class="tup done"><div><div class="a">Tous les paliers sont acquis</div></div></div>';
+    else if (nt.ready) tierBox = `<div class="tup"><div><div class="a">${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
+    else {
+      const need = TIERS_N[tier];
+      tierBox = `<div class="tup off"><div><div class="a">${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit} (vous en avez ${'<span class="pd-n"></span>'}).</div></div></div>`;
+    }
+    det.innerHTML = `
+      <div class="pd-h" style="--c:${b.color}"><div class="ic">${b.icon}</div><div><div class="n">${b.name}</div><div class="t">${tierName}</div></div></div>
+      <div class="pd-desc">${b.desc}</div>
+      <div class="pd-stats"><div><span>${cap(b.units)}</span><b class="pd-n"></b></div><div><span>Par ${b.unit}</span><b class="pd-each"></b></div><div><span>Total</span><b class="pd-tot"></b></div></div>
+      <div><div class="pd-k">Construire</div><div class="pd-buy">${[1, 10, 100].map((q) => `<button data-q="${q}"><span>×${q}</span><b></b><i></i></button>`).join('')}</div></div>
+      <div><div class="pd-k">Paliers <em>chacun double la ${b.res === 'rp' ? 'recherche' : 'production'}</em></div><div class="pd-tiers">${tl}</div>${tierBox}</div>
+`;
+  }
+  const u = unitOf(b), each = prodEach(b.id);
+  for (const el of det.querySelectorAll('.pd-n')) el.textContent = n;
+  det.querySelector('.pd-each').textContent = `${fmt(each)} ${u}/s`;
+  det.querySelector('.pd-tot').textContent = `${fmt(each * n)} ${u}/s`;
+  for (const bt of det.querySelectorAll('[data-q]')) {
+    const c = costOf(b, +bt.dataset.q), ok = state.am >= c;
+    bt.querySelector('b').textContent = am(c).replace(' AM', '');
+    bt.className = ok ? 'ok' : 'no';
+    bt.querySelector('i').style.width = ok ? '0' : `${Math.min(100, (state.am / c) * 100).toFixed(1)}%`;
+  }
+  const ub = det.querySelector('[data-up]');
+  if (ub) { const uu = U[ub.dataset.up]; ub.textContent = pr(uu.cost); ub.classList.toggle('no', state.rp < uu.cost); }
+}
+const TIERS_N = [1, 5, 25, 50, 100];
 
 
 // ---------- Arbre technologique ----------
@@ -568,7 +623,7 @@ export function refresh() {
   renderTree();
   renderList();
   checkUnlocks();
-  if (tipFor && document.body.contains(tipFor)) showTip(tipFor);
+  if (tipFor && document.body.contains(tipFor) && tipFor.dataset.id) showTip(tipFor);
   else if (tipFor) hideTip();
 }
 
@@ -720,6 +775,7 @@ export function counter(shown, net) {
   if (u !== tickUnit) { tickUnit = u; liveStep = null; }
   const k = Math.floor(shown / u + 1e-7);
   const now = performance.now();
-  if (liveStep != null && k !== liveStep && now - lastTickAt > 55) { Sfx.counterStep(Math.min(1, 0.55 + 0.1 * Math.log10(1 + net))); lastTickAt = now; }
+  const sp = Math.min(1, Math.log10(1 + net) / 12);
+  if (liveStep != null && k !== liveStep && now - lastTickAt > 55) { Sfx.counterStep(0.6 + 0.4 * sp, sp); lastTickAt = now; }
   liveStep = k;
 }

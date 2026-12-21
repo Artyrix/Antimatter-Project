@@ -2,7 +2,9 @@
 // Ton : SF irréelle, inquiétante, avec des éclaircies d'espoir. Volume bas par défaut, réglable.
 const KEY = 'antimatiere.audio';
 const prefs = (() => {
-  try { return { vol: 0.35, muted: false, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return { vol: 0.35, muted: false }; }
+  // vol : volume général ; sfx : effets sonores ; amb : environnement ; music : musique (chacun 0..1).
+  const d = { vol: 0.35, sfx: 0.8, amb: 0.7, music: 0.6, muted: false };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return d; }
 })();
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignoré */ } };
 
@@ -13,7 +15,15 @@ const rand = (a, b) => a + Math.random() * (b - a);
 export const getPrefs = () => ({ ...prefs });
 export function setVolume(v) { prefs.vol = v; savePrefs(); applyGain(); }
 export function setMuted(m) { prefs.muted = m; savePrefs(); applyGain(); }
-function applyGain() { if (ctx) master.gain.setTargetAtTime(prefs.muted ? 0 : prefs.vol, ctx.currentTime, 0.1); }
+// Réglage d'une catégorie : 'vol' | 'sfx' | 'amb' | 'music'.
+export function setLevel(k, v) { prefs[k] = v; savePrefs(); applyGain(); }
+function applyGain() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  master.gain.setTargetAtTime(prefs.muted ? 0 : prefs.vol, t, 0.1);
+  sfx.gain.setTargetAtTime(prefs.sfx, t, 0.1);
+  amb.gain.setTargetAtTime(prefs.amb, t, 0.1);
+}
 
 // Le navigateur n'autorise le son qu'après un geste de l'utilisateur.
 export function init() {
@@ -127,16 +137,22 @@ function surge(level) {
 
 // Appelé régulièrement avec le nombre de stations laser.
 // Compteur : cliquetis discret de roues chiffrées, d'autant plus serré que la production est forte.
-function counterTick(t, level) {
-  const o = osc('square', rand(2600, 3400));
-  const bp = ctx.createBiquadFilter();
-  bp.type = 'bandpass'; bp.frequency.value = rand(3500, 4500); bp.Q.value = 6;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(0.012 * level, t + 0.002);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
-  o.connect(bp).connect(g).connect(sfx);
-  o.start(t); o.stop(t + 0.04);
+// Cliquetis du compteur : petit déclic mécanique feutré (bruit très court filtré + corps grave),
+// légèrement varié à chaque coup pour ne pas sonner comme une machine.
+function counterTick(t, level, speed = 0) {
+  const n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  bp.type = 'bandpass'; bp.Q.value = 2.2; bp.frequency.value = rand(1700, 2300) * (1 + 0.25 * speed);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.02 * level, t + 0.001);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+  n.connect(bp).connect(g).connect(sfx);
+  n.start(t, rand(0, 1.5)); n.stop(t + 0.03);
+  const o = osc('sine', rand(380, 440) * (1 + 0.3 * speed)), og = ctx.createGain();
+  og.gain.setValueAtTime(0.0001, t);
+  og.gain.exponentialRampToValueAtTime(0.012 * level, t + 0.002);
+  og.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+  o.connect(og).connect(sfx);
+  o.start(t); o.stop(t + 0.05);
 }
 
 export function update(lasers, prodRate = 0) {
@@ -146,9 +162,10 @@ export function update(lasers, prodRate = 0) {
   if (lasers > 0 && t >= nextSurge) { surge(Math.min(1, 0.4 + lasers / 60)); nextSurge = t + rand(2, 4); }
 }
 // Un cliquetis du compteur : déclenché par l'affichage, quand un chiffre change réellement.
-export function counterStep(level = 0.8) {
+// speed : 0 (lent) .. 1 (très rapide) — le déclic devient plus vif et plus aigu quand ça s'emballe.
+export function counterStep(level = 0.8, speed = 0) {
   if (!ok()) return;
-  counterTick(ctx.currentTime, level * rand(0.8, 1));
+  counterTick(ctx.currentTime, level * rand(0.8, 1), speed);
 }
 
 // ---------- Effets ponctuels ----------

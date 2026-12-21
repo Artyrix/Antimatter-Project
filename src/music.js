@@ -1,12 +1,12 @@
 // Musique de fond : lecteur YouTube invisible, en boucle, piloté par le réglage du son du jeu.
 // « Tannhäuser Gate », Coldfire Ambient SciFi (https://www.youtube.com/watch?v=I3P0EyjZgAc).
 const VIDEO = 'I3P0EyjZgAc';
-const LEVEL = 0.6; // la musique reste un peu sous les bruitages
+const LEVEL = 1; // le réglage « Musique » (0,6 par défaut) la garde sous les bruitages
 
-let player = null, ready = false, wanted = false, vol = 0.35, muted = false;
+let player = null, ready = false, wanted = false, vol = 0.35, level = 0.6, muted = false;
 
 export function init(prefs) {
-  vol = prefs.vol;
+  vol = prefs.vol; level = prefs.music ?? 0.6;
   muted = prefs.muted;
   const host = document.createElement('div');
   host.id = 'music';
@@ -32,8 +32,9 @@ export function init(prefs) {
 
 function apply() {
   if (!ready) return;
-  player.setVolume(Math.round(vol * LEVEL * 100));
+  player.setVolume(Math.round(vol * level * LEVEL * 100));
   if (muted) player.mute(); else player.unMute();
 }
 export function setVolume(v) { vol = v; apply(); }
+export function setLevel(v) { level = v; apply(); }
 export function setMuted(m) { muted = m; apply(); }
