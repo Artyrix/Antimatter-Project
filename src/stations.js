@@ -153,7 +153,7 @@ export class Installations {
     const trapMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.45, 0.7, 1.8), transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < MAX_FIELD; i++) {
-      const L = 1.28 + ((i * 0.618034) % 1) * 0.42;      // altitude de la ligne à l'équateur
+      const L = 1.55 + ((i * 0.618034) % 1) * 0.85;      // altitude de la ligne à l'équateur
       const phi = i * 2.399963 + 0.3;                  // longitude (angle d'or)
       const lam0 = Math.acos(Math.sqrt(1.003 / L));     // latitude où la ligne touche le sol
       const at = (lam, out = new THREE.Vector3()) => {
