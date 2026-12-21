@@ -1659,7 +1659,7 @@ function accWatch() {
 const accEx = () => Math.min(0.15, Math.max(0, (Date.now() - (state.acc.tw || Date.now())) / 1000));
 function drawCollider(x, W, H) {
   const a = state.acc, now = performance.now(), T = now / 1000, phi = accPhi(state, accEx()), w = accW(state), TAU = Math.PI * 2;
-  const top = 22, cx = W / 2, cy = top + (H - top) / 2, rx = Math.min(W * 0.44, (H - top) * 0.42), ry = rx;
+  const big = H > 300, top = big ? 30 : 22, cx = W / 2, cy = top + (H - top) / 2, rx = Math.min(W * 0.44, (H - top) * 0.42), ry = rx;
   const sc = Math.max(1, Math.min(1.8, ry / 60)), P = (an) => [cx + Math.cos(an) * rx, cy + Math.sin(an) * ry];
   const arc = (a0, a1) => { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * 24)); x.beginPath(); for (let i = 0; i <= n; i++) { const [px, py] = P(a0 + (a1 - a0) * i / n); i ? x.lineTo(px, py) : x.moveTo(px, py); } };
   const inZ = Math.abs(phi) <= ACC_ZW, heat = Math.min(1, a.combo / 20);
@@ -1705,11 +1705,12 @@ function drawCollider(x, W, H) {
     }
   }
   // Bandeau : combo, vitesse, ratés.
+  const fs = big ? 14 : 11, by = big ? 16 : 11.5, sq = big ? 15 : 11;
   x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, top - 6);
-  x.font = '700 11px Rajdhani'; x.fillStyle = a.combo ? '#d8c8ff' : '#8f9abb'; x.fillText(`COMBO ×${a.combo}`, 6, 11.5);
-  x.fillStyle = '#8f9abb'; x.fillText(`VITESSE ${x2(w / ACC_W0)} · PRODUCTION ${x2(accMult(state))}`, 78, 11.5);
-  x.textAlign = 'right'; x.fillText('RATÉS', W - 8 - ACC_MISS * 11, 11.5); x.textAlign = 'left';
-  for (let i = 0; i < ACC_MISS; i++) { x.fillStyle = i < a.miss ? '#ff7a7a' : 'rgba(255,255,255,.12)'; x.fillRect(W - 8 - (ACC_MISS - i) * 11 + 3, 4, 7, 7); }
+  x.font = `700 ${fs}px Rajdhani`; x.fillStyle = a.combo ? '#d8c8ff' : '#8f9abb'; x.fillText(`COMBO ×${a.combo}`, big ? 10 : 6, by);
+  x.fillStyle = '#8f9abb'; x.fillText(`VITESSE ${x2(w / ACC_W0)} · PRODUCTION ${x2(accMult(state))}`, big ? 110 : 78, by);
+  x.textAlign = 'right'; x.fillText('RATÉS', W - 8 - ACC_MISS * sq, by); x.textAlign = 'left';
+  for (let i = 0; i < ACC_MISS; i++) { x.fillStyle = i < a.miss ? '#ff7a7a' : 'rgba(255,255,255,.12)'; x.fillRect(W - 8 - (ACC_MISS - i) * sq + 3, big ? 6 : 4, sq - 4, sq - 4); }
 }
 function drawInst() {
   const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
@@ -1957,9 +1958,10 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
       else if (id === 'catapulte') { L = `${state.cargo.reg} RÉG · ${state.cargo.he3} HE3 · ${state.cargo.ice} GLACE`; R = am(modProd('catapulte')) + '/s'; }
     }
     // Bandeau de mesure en tête, comme sur un appareil.
-    x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, 14);
-    x.font = '700 10px Rajdhani'; x.textAlign = 'left'; x.fillStyle = id === 'laser' ? rgba(nmColor(400 + state.lfreq * 600), 1) : ['labo', 'collune', 'dyson', 'vide', 'catapulte'].includes(id) ? rc(1) : rcol; x.fillText(L, 4, 10.5);
-    x.textAlign = 'right'; x.fillStyle = rcol; x.fillText(R, W - 4, 10.5); x.textAlign = 'left';
+    const big = H > 220, hb = big ? 22 : 14;
+    x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, hb);
+    x.font = `700 ${big ? 13 : 10}px Rajdhani`; x.textAlign = 'left'; x.fillStyle = id === 'laser' ? rgba(nmColor(400 + state.lfreq * 600), 1) : ['labo', 'collune', 'dyson', 'vide', 'catapulte'].includes(id) ? rc(1) : rcol; x.fillText(L, big ? 8 : 4, big ? 15.5 : 10.5);
+    x.textAlign = 'right'; x.fillStyle = rcol; x.fillText(R, W - (big ? 8 : 4), big ? 15.5 : 10.5); x.textAlign = 'left';
   }
 }
 
@@ -2000,9 +2002,8 @@ function modCard(id, help, side) {
   return `<div class="md" style="--c:${b.color}">
     <div class="md-h"><i>${b.icon}</i><b>${b.name}</b><span class="md-n">×${state.owned[id]}</span><div class="md-k" data-live="head:${id}"></div><button class="md-pin${(state.pins || []).includes(id) ? ' on' : ''}" data-pin="${id}" title="Afficher ce réglage dans une petite fenêtre sur la vue 3D">${(state.pins || []).includes(id) ? '◆ Épinglé sur la vue 3D' : '◇ Épingler sur la vue 3D'}</button></div>
     <div class="md-b${id === 'dyson' ? '' : ' tl'}">${id === 'dyson' ? '<div class="md-a"><canvas id="md-cv"></canvas></div>'
-      : `<div class="md-t"><div class="pin tool" data-tool="${id}" style="--c:${b.color}"><div class="tool-h"><i>${b.icon}</i>Réglage<span>identique à l'épingle de la vue 3D</span></div><div class="pin-in">${pinBody(id)}</div><div class="pin-k" data-pl="st"></div></div>
-        <div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div></div>`}
-      <div class="md-s"><p class="md-help">${help}</p>${side}${id === 'dyson' ? '<div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div>' : ''}</div></div></div>`;
+      : `<div class="md-t"><div class="pin tool" data-tool="${id}" style="--c:${b.color}"><div class="tool-h"><i>${b.icon}</i>Réglage<span>le même réglage que l'épingle de la vue 3D</span></div><div class="pin-in">${pinBody(id)}</div><div class="pin-k" data-pl="st"></div></div></div>`}
+      <div class="md-s"><p class="md-help">${help}</p>${side}<div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div></div></div></div>`;
 }
 function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);

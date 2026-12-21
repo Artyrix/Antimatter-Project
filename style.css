@@ -1772,3 +1772,22 @@ body.tree-open #pins { display: none; }
 .md-t .md-g { flex: none; }
 #pins > .fw.pin[data-pinw="accel"] { width: 360px; }
 .pin .pin-cv.acc { height: 230px; }
+/* v0.38.2 : l'outil occupe toute la partie gauche de la page Modules, même DA que l'épingle */
+.md-b.tl { grid-template-columns: 1.5fr 1fr; }
+.md-t { min-height: 0; }
+.pin.tool, .pin.tool[data-tool="accel"] { width: auto; flex: 1; min-height: 0; padding: 0 14px 14px; gap: 10px; }
+.pin.tool .pin-in { flex: 1; min-height: 0; gap: 9px; }
+.pin.tool .pin-scr { flex: 1; min-height: 160px; }
+.pin.tool .pin-cv, .pin.tool .pin-cv.acc { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
+.pin.tool .tool-h { margin: 0 -14px; padding: 0 16px; height: 38px; font-size: 13px; }
+.pin.tool .pin-lab { font-size: 12px; }
+.pin.tool .pin-ch button { padding: 8px 12px; font-size: 14px; }
+.pin.tool .pin-pm { grid-template-columns: 1fr 32px 40px 32px; font-size: 14px; }
+.pin.tool .pin-pm button { width: 32px; height: 30px; }
+.pin.tool .pin-k span { padding: 6px 12px; } .pin.tool .pin-k b { font-size: 16px; } .pin.tool .pin-k i { font-size: 10.5px; }
+.pin.tool .pin-go { padding: 13px; font-size: 16px; }
+.pin.tool .psl { height: 34px; } .pin.tool .psl input { height: 34px; }
+.pin.tool .psl::before { top: 12px; height: 10px; } .pin.tool .psl-z { top: 9px; height: 16px; }
+.pin.tool .psl input::-moz-range-thumb { width: 14px; height: 32px; }
+.pin.tool .psl input::-webkit-slider-thumb { width: 14px; height: 32px; }
+.md-s .md-g { margin-top: auto; }
