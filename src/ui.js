@@ -4,12 +4,13 @@ import {
   state, B, U, rate, rpRate, prodEach, clickValue, costOf, buy, nextTier, buyUpgrade, tierOf,
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
-  queueMax, enqueue, dequeue,
+  queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
 } from './game.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
 import { FEATS, checkFeats } from './feats.js';
+import { MATS, MAT_IDS, ARTS, A as ART, recipeFor, comboKey, forgeQty, forgeTime, socketMax, startForge, stoke, collectForge, toggleSocket, artFx, artFxText, MAX_LV } from './forge.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
@@ -47,6 +48,12 @@ export function init(callbacks) {
   makeFloat($('#feats'), 'feats', { at: 'center' });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); $('#feats').hidden = !$('#feats').hidden; featSig = ''; Sfx.tick(); refresh(); });
   $('#feats .fw-x').addEventListener('click', () => { $('#feats').hidden = true; Sfx.tick(); });
+  makeFloat($('#forge'), 'forge', { at: 'center' });
+  $('#forge-btn').addEventListener('click', (e) => { e.stopPropagation(); $('#forge').hidden = !$('#forge').hidden; forgeSig = ''; Sfx.tick(); refresh(); });
+  $('#forge .fw-x').addEventListener('click', () => { $('#forge').hidden = true; Sfx.tick(); });
+  $('#forge').addEventListener('click', onForgeClick);
+  $('#skyhit').addEventListener('click', clickEvent);
+  $('#skyedge').addEventListener('click', clickEvent);
   // Arbre de recherche : fenêtre libre. Échap ou un clic ailleurs la ferme.
   $('#tree-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTree(); });
   makeFloat($('#rt-cardw'), 'rtcard');
@@ -65,7 +72,7 @@ export function init(callbacks) {
   });
   window.addEventListener('pointerdown', (e) => {
     if ($('#rtree').hidden || !$('#modal').hidden) return;
-    if (e.target.closest('#rtree, #tree-btn, #rwin, #opts, #scene, #rail, #feats')) return;
+    if (e.target.closest('#rtree, #tree-btn, #rwin, #opts, #scene, #rail, #feats, #forge')) return;
     toggleTree(false);
   }, true);
   // Glisser pour se déplacer, molette pour zoomer (autour du pointeur).
@@ -583,6 +590,126 @@ function renderTree() {
 }
 
 // Carte de la recherche choisie : nom, coût, durée, prérequis, lancement.
+
+// ---------- Carte de recherche : ce que c'est, ce que ça apporte, ce que ça coûte ----------
+const LOCN = { planet: 'sur Berceau', moon: 'sur la Lune', sun: 'autour de l\'étoile', system: 'dans tout le système', porte: 'au trou de ver' };
+const bName = (id) => B[id].name;
+const locText = (b) => LOCN[b.loc] || (PL[b.loc] ? `sur ${PL[b.loc].name}` : '');
+function feedLines(bid) {
+  const out = [];
+  const f = FEEDS[bid];
+  if (f) {
+    const [tg, pct] = f;
+    const to = tg.startsWith('ptype:') ? `toutes les méthodes des ${PTYPES[tg.slice(6)].short.toLowerCase()}` : bName(tg);
+    out.push(`Chaque exemplaire renforce ${to} de +${(pct * 100).toLocaleString('fr-FR')} %`);
+  }
+  for (const [src, [tg, pct]] of Object.entries(FEEDS)) if (tg === bid) out.push(`Renforcée par ${bName(src)} : +${(pct * 100).toLocaleString('fr-FR')} % par exemplaire`);
+  return out;
+}
+// Gain mesuré : on applique la recherche pour de faux, on relève production, recherche et tir, puis on revient en arrière.
+function measure(t) {
+  const before = state.techs.slice();
+  const read = () => { invalidate(); return { am: rate(), rp: rpRate(), click: clickValue(), rs: researchSpeed() }; };
+  const has = before.includes(t.id);
+  let a, b;
+  if (has) { b = read(); state.techs = before.filter((x) => x !== t.id); a = read(); }
+  else {
+    a = read();
+    state.techs = before.concat(t.id);
+    if (t.effect && t.effect.doctrine) state.techs = state.techs.filter((x) => x === t.id || !(T[x].effect && T[x].effect.doctrine));
+    b = read();
+  }
+  state.techs = before; invalidate();
+  return { a, b, has };
+}
+const pctTxt = (a, b) => (a > 0 ? `+${Math.round((b / a - 1) * 1000) / 10} %`.replace('.', ',') : '');
+export function techInfo(t) {
+  const e = t.effect, gains = [], costs = [], notes = [];
+  let tag = 'Amélioration', st = null;
+  if (t.unlock) {
+    const b = B[t.unlock];
+    tag = 'Nouvelle structure';
+    st = { b, lines: [
+      `Se construit ${locText(b)} · premier exemplaire : ${b.res === 'rp' ? am(b.cost) : am(b.cost)}`,
+      b.res === 'rp' ? `Chaque observatoire / laboratoire produit ${pr(b.prod)} par seconde au départ` : `Chaque exemplaire produit ${am(b.prod)} par seconde au départ`,
+      ...feedLines(b.id),
+    ] };
+    gains.push(`Débloque la structure <b>${b.name}</b>, à construire avec de l'antimatière`);
+  }
+  if (typeof e === 'string') {
+    const S = {
+      radar: ['Ciel', 'Deux fois plus d\'astéroïdes passent près de Berceau'],
+      traj: ['Ciel', 'Les astéroïdes attrapés à la main rapportent ×2'],
+      mine: ['Ciel', 'Chaque astéroïde capturé (à la main ou par les capteurs) rapporte ×3'],
+      veille: ['Ciel', 'Les anomalies du ciel (comètes, éruptions…) apparaissent deux fois plus souvent et restent 50 % plus longtemps'],
+      queue: ['Méthode de recherche', 'Une file d\'attente de trois recherches : elles s\'enchaînent seules'],
+      auto0: ['Automatisation', 'Achat automatique sur Berceau et la Lune, méthode par méthode (jamais plus de 10 % du stock par achat)'],
+      auto1: ['Automatisation', 'L\'achat automatique s\'étend aux colonies, à l\'étoile et au trou de ver'],
+      autotier: ['Automatisation', 'Les paliers des méthodes en achat automatique s\'achètent seuls (jamais plus du quart de vos points de recherche)'],
+      cap0: ['Capteurs', 'Capte seuls les comètes et les rayons cosmiques manqués : glace cométaire et poussière d\'étoile pour la forge'],
+      cap1: ['Capteurs', 'Capte seuls les éruptions solaires et les sursauts gamma manqués : plasma coronal et photons gamma pour la forge'],
+      cap2: ['Capteurs', 'Capte seuls les fluctuations du vide et les échos manqués : écume du vide et échos pour la forge'],
+      nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
+    }[e];
+    if (S) { tag = S[0]; gains.push(S[1]); }
+    if (e.startsWith('cap')) notes.push('Une anomalie captée par une structure ne donne qu\'une matière et aucun bonus : l\'attraper au clic en donne deux, plus un bonus.');
+  } else if (e) {
+    if (e.mult) gains.push(`${bName(e.mult)} : ${B[e.mult].res === 'rp' ? 'recherche' : 'production'} ×${String(e.x).replace('.', ',')}`);
+    if (e.global) { tag = 'Théorie'; gains.push(`Toute la production ×${String(e.global).replace('.', ',')}`); }
+    if (e.click) { tag = 'Tir manuel'; gains.push(`Chaque tir manuel rapporte ×${e.click}`); }
+    if (e.clickpct) { tag = 'Tir manuel'; gains.push(`Chaque tir manuel rapporte en plus ${e.clickpct * 100} % de la production par seconde`); }
+    if (e.rspeed) { tag = 'Méthode de recherche'; gains.push(`Toutes les recherches avancent ×${String(e.rspeed).replace('.', ',')} plus vite`); }
+    if (e.colonize) {
+      tag = 'Colonisation';
+      const pls = PLANETS.filter((p) => p.type === e.colonize);
+      gains.push(`Permet de coloniser ${pls.map((p) => `<b>${p.name}</b> (${am(p.col)})`).join(', ')}`);
+      gains.push(`Chaque colonie ouvre sa première méthode : ${PTYPES[e.colonize].kinds[0].name}`);
+    }
+    if (e.kind) {
+      tag = 'Nouvelle structure';
+      const K = PTYPES[e.type].kinds[e.kind];
+      gains.push(`Débloque <b>${K.name}</b> sur chaque planète ${PTYPES[e.type].name.toLowerCase()} colonisée`);
+      st = { b: null, k: K, lines: [K.desc, `Se construit avec de l'antimatière, sur chaque colonie de ce type ; plus la planète est lointaine, plus elle coûte et rapporte`] };
+    }
+    if (e.ptype && !e.doctrine) gains.push(`Toutes les méthodes des ${PTYPES[e.ptype].short.toLowerCase()} ×${e.x}`);
+    if (e.doctrine) {
+      tag = 'Doctrine';
+      gains.push(`Toutes les méthodes des ${PTYPES[e.ptype].short.toLowerCase()} ×${e.x}`);
+      const d = doctrine();
+      costs.push(d && d.id !== t.id ? `Remplace la doctrine en place : <b>${d.name}</b> (son bonus ×4 est perdu)` : 'Une seule doctrine à la fois : en rechercher une autre plus tard retirera celle-ci');
+    }
+    if (e.colony) { tag = 'Théorie'; gains.push(`Toute la production +${e.colony * 100} % par planète colonisée (actuellement ${state.colonies.length} : +${state.colonies.length * e.colony * 100} %)`); }
+    if (e.home) gains.push(`Méthodes de Berceau ×${e.home}`);
+  }
+  if (PHASE_GATES.includes(t.id) && t.id !== 'l-nav') gains.push('Fait apparaître la jauge de passage vers la phase suivante');
+  if (t.id === 'w-germe') tag = 'Passage de phase';
+  // Mesure réelle, avec la partie en cours.
+  const m = measure(t);
+  const live = [];
+  if (m.b.am !== m.a.am) live.push(`${m.has ? 'Apporte' : 'Production'} ${m.has ? `${am(m.b.am - m.a.am)}/s` : `${am(m.a.am)}/s → ${am(m.b.am)}/s`} (${pctTxt(m.a.am, m.b.am)})`);
+  if (m.b.rp !== m.a.rp) live.push(`Recherche ${pr(m.a.rp)}/s → ${pr(m.b.rp)}/s (${pctTxt(m.a.rp, m.b.rp)})`);
+  if (m.b.click !== m.a.click) live.push(`Tir manuel ${am(m.a.click)} → ${am(m.b.click)} par tir`);
+  if (m.b.rs !== m.a.rs) live.push(`Vitesse de recherche ${pctTxt(m.a.rs, m.b.rs)}`);
+  if (!live.length && e && typeof e === 'object' && (e.mult || e.ptype)) live.push('Rien pour l\'instant : vous n\'en possédez aucun exemplaire');
+  if (st && st.b) costs.push(`Chaque exemplaire se paie en antimatière ; le prix monte de ${Math.round((growth(st.b) - 1) * 100)} % à chaque achat`);
+  else if (st) costs.push('Chaque exemplaire se paie en antimatière ; le prix monte à chaque achat');
+  if (e === 'nav' || t.id === 'w-germe') costs.push('Le passage lui-même consommera la masse critique, prise sur le stock d\'antimatière');
+  if (!costs.length) costs.push('Rien n\'est retiré : le bonus s\'ajoute à tout le reste');
+  else if (!(e && e.doctrine)) costs.unshift('Rien n\'est retiré de ce que vous avez déjà');
+  const next = [...TECHS, ...SYS_TECHS].filter((x) => x.req.includes(t.id) && nodeState(x) !== 'hidden').map((x) => x.name);
+  return { tag, gains, costs, notes, st, live, liveDone: m.has, next };
+}
+function cardBody(t) {
+  const I = techInfo(t);
+  const sec = (k, cls, arr) => arr.length ? `<div class="rc-s ${cls}"><div class="rc-sk">${k}</div>${arr.map((x) => `<div class="rc-li">${x}</div>`).join('')}</div>` : '';
+  const stc = I.st ? `<div class="rc-st"><div class="rc-sk">${I.st.b ? `<i style="color:${I.st.b.color}">${I.st.b.icon}</i> ${I.st.b.name}` : `<i>${I.st.k.icon}</i> ${I.st.k.name}`}</div>${I.st.b ? `<div class="rc-li dim">${I.st.b.desc}</div>` : ''}${I.st.lines.map((x) => `<div class="rc-li">${x}</div>`).join('')}</div>` : '';
+  return `<div class="rc-tag">${I.tag}</div><div class="rc-d">${t.desc}</div>
+    ${sec('Ce que ça apporte', 'plus', I.gains)}${stc}
+    ${sec(I.liveDone ? 'Dans votre partie' : 'Dans votre partie, tout de suite', 'live', I.live)}
+    ${sec('Ce que ça coûte ou retire', 'minus', I.costs)}
+    ${sec('À savoir', 'note', I.notes)}
+    ${I.next.length ? `<div class="rc-nx">Ouvre ensuite : ${I.next.join(' · ')}</div>` : ''}`;
+}
 function renderCard(st) {
   const el = $('#rt-card');
   const t = pickTech && T[pickTech];
@@ -593,9 +720,6 @@ function renderCard(st) {
   const sig = `${t.id}|${s0}|${runOther}|${phaseLock}|${state.techs.length}|${state.rq.join(',')}`;
   if (sig !== cardSig) {
     cardSig = sig;
-    const what = t.unlock ? `<div class="rc-un">Débloque : <b>${BUILDINGS.find((b) => b.id === t.unlock).name}</b></div>` : '';
-    const d = doctrine();
-    const doc = t.effect && t.effect.doctrine && d && d.id !== t.id ? `<div class="rc-warn">Remplacerait la doctrine en place : ${d.name}.</div>` : '';
     const reqs = t.req.map((r) => `<span class="${hasTech(r) ? 'ok' : 'no'}">${hasTech(r) ? '✓' : '✕'} ${nodeState(T[r]) === 'hidden' ? 'Recherche inconnue' : T[r].name}</span>`).join('');
     let act = '';
     if (s0 === 'done') act = '<div class="rc-done">✓ Recherche acquise</div>';
@@ -608,7 +732,7 @@ function renderCard(st) {
     else act = '<button class="rc-go" data-act="go"><span>Lancer la recherche</span><b></b></button>';
     el.innerHTML = `<div class="rc-k" style="color:${L.color}">${L.name} · ${{ done: 'acquise', run: 'en cours', open: 'disponible', seen: 'entrevue' }[s0]}</div>
       <div class="rc-h" style="--c:${L.color}"><div class="ri">${seen ? '?' : t.icon}</div><div class="rc-n">${seen ? 'Recherche inconnue' : t.name}</div></div>
-      ${seen ? '<div class="rc-d">Ses prérequis ne sont pas encore tous acquis : on ne sait pas encore ce qu\'elle apporte.</div>' : `<div class="rc-d">${t.desc}</div>${what}${doc}`}
+      ${seen ? '<div class="rc-d">Ses prérequis ne sont pas encore tous acquis : on ne sait pas encore ce qu\'elle apporte.</div>' : cardBody(t)}
       <div class="rc-g"><div><span>Coût</span><b>${pr(t.cost)}</b></div><div><span>Durée</span><b>${dur(researchTime(t) / researchSpeed())}</b></div></div>
       ${reqs ? `<div class="rc-r"><span class="rc-rk">Prérequis</span>${reqs}</div>` : ''}
       ${act}`;
@@ -647,7 +771,7 @@ function announceResearch() {
     const t = T[state.resDone.shift()];
     if (!t) continue;
     Sfx.unlock(true);
-    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}`, 7);
+    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}${PHASE_GATES.includes(t.id) ? '<br>La jauge de passage vers la phase suivante apparaît en haut de l\'écran.' : ''}`, 7);
     treeSig = ''; cardSig = ''; listSig = '';
   }
 }
@@ -714,15 +838,10 @@ function renderHud() {
     const gateT = p.gate && T[p.gate];
     const net = netRate(), eta = net > 0 ? Math.max(0, (p.mass - state.am) / net) : 0;
     const etaS = eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : (eta / 3600).toFixed(1).replace('.', ',') + ' h';
-    boss.hidden = false;
-    boss.classList.toggle('gated', !!gateT);
-    if (gateT) {
-      $('#boss-title').textContent = `Phase ${p.num} · ${p.name}`;
-      $('#boss-num').textContent = '';
-      $('#boss-fill').style.width = '0';
-      $('#boss-sub').textContent = `Prochaine étape inconnue : recherchez « ${gateT.name} »`;
-      boss.classList.remove('ready');
-    } else {
+    // Pas de jauge tant que la recherche de passage n'est pas faite (Navigation interplanétaire, puis germe de trou de ver).
+    boss.hidden = !!gateT;
+    boss.classList.remove('gated');
+    if (!gateT) {
       $('#boss-title').textContent = p.lastPlayable ? `Phase ${p.num} · masse critique du germe` : `Phase ${p.num} · masse critique vers ${p.next}`;
       $('#boss-num').textContent = `${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM`;
       $('#boss-fill').style.width = `${(p.progress * 100).toFixed(3)}%`;
@@ -745,6 +864,7 @@ export function refresh() {
   tickEvents();
   tickFeats();
   renderFeats();
+  renderForge();
   announceResearch();
   renderHud();
   renderTree();
@@ -903,61 +1023,211 @@ export function counter(shown, net) {
   const k = Math.floor(shown / u + 1e-7);
   const now = performance.now();
   const sp = Math.min(1, Math.log10(1 + net) / 12);
-  if (liveStep != null && k !== liveStep && now - lastTickAt > 55) { Sfx.counterStep(0.6 + 0.4 * sp, sp); lastTickAt = now; }
+  if (liveStep != null && k !== liveStep && now - lastTickAt > 110) { Sfx.counterStep(0.6 + 0.4 * sp, sp); lastTickAt = now; }
   liveStep = k;
 }
 
 // ---------- Anomalies du ciel (à attraper) ----------
-// Toutes les deux à quatre minutes, une lueur apparaît quelque part à l'écran ; un clic dessus donne un bonus.
-// Leur nature change avec l'échelle atteinte.
-const EVENTS = [
-  [{ name: 'Rayon cosmique', c: '#9fd8ff' }, { name: 'Sursaut gamma', c: '#e8dcff' }],
-  [{ name: 'Éruption solaire', c: '#ffcf7a' }, { name: 'Comète', c: '#bff4ff' }],
-  [{ name: 'Fluctuation du vide', c: '#c6a8ff' }, { name: 'Écho du germe', c: '#8fe3d0' }],
-];
-let evNext = Date.now() + 90e3, evEl = null;
-function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1); }
-function spawnEvent() {
-  const kinds = EVENTS[Math.min(2, state.phase)], k = kinds[Math.floor(Math.random() * kinds.length)];
-  const el = document.createElement('button');
-  el.className = 'skyev';
-  el.style.setProperty('--c', k.c);
-  el.title = k.name;
-  el.innerHTML = `<i></i><span>${k.name}</span>`;
-  const W = window.innerWidth, H = window.innerHeight;
-  el.style.left = `${120 + Math.random() * (W * 0.55)}px`;
-  el.style.top = `${140 + Math.random() * (H - 300)}px`;
-  document.body.appendChild(el);
+// Toutes les deux à quatre minutes, un phénomène traverse la scène : comète, éruption solaire, lueur.
+// Un clic dessus donne un bonus et des matières pour la forge ; sinon, une structure de capture peut le récupérer.
+const EVK = {
+  rayon: { name: 'Rayon cosmique', c: '#9fd8ff', kind: 'glint', style: 'ray', mat: 'poussiere', cap: 'cap0', ph: 0 },
+  comete: { name: 'Comète', c: '#bff4ff', kind: 'comet', mat: 'glace', cap: 'cap0', ph: 0 },
+  eruption: { name: 'Éruption solaire', c: '#ffb070', kind: 'flare', mat: 'plasma', cap: 'cap1', ph: 0 },
+  gamma: { name: 'Sursaut gamma', c: '#e8dcff', kind: 'glint', style: 'gamma', mat: 'gamma', cap: 'cap1', ph: 1 },
+  vide: { name: 'Fluctuation du vide', c: '#c6a8ff', kind: 'glint', style: 'void', mat: 'vide', cap: 'cap2', ph: 2 },
+  echo: { name: 'Écho du germe', c: '#8fe3d0', kind: 'glint', style: 'echo', mat: 'echo', cap: 'cap2', ph: 2 },
+};
+const CAP_NAME = { cap0: 'Les filets de Lagrange', cap1: 'Les écopes coronales', cap2: 'Les nasses de vide' };
+let evNext = Date.now() + 90e3, evCur = null;
+function evDelay() { return (120 + Math.random() * 120) * 1000 * (hasEffect('veille') ? 0.5 : 1) / (1 + artFx(state, 'evfreq')); }
+export function devSky(id) { if (evCur) { evCur.done = true; evCur = null; } spawnEvent(id); evNext = Date.now() + 9e5; }
+function spawnEvent(force) {
+  const pool = Object.entries(EVK).filter(([, k]) => k.ph <= state.phase);
+  // Les comètes et les éruptions, plus spectaculaires, reviennent plus souvent.
+  const w = pool.map(([id]) => (id === 'comete' || id === 'eruption' ? 2 : 1));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
+  while (r > w[i]) r -= w[i++];
+  const [id, k] = force ? [force, EVK[force]] : pool[i];
+  const life = hasEffect('veille') ? 32 : 22;
+  evCur = { id, k, t0: Date.now(), life: life * 1000, done: false };
+  cb.sky.start(k.kind, { life, color: k.c, style: k.style });
+  const hit = $('#skyhit');
+  hit.style.setProperty('--c', k.c);
+  hit.querySelector('span').textContent = k.name;
   Sfx.anomaly();
-  const life = hasEffect('veille') ? 18000 : 12000;
-  const t = setTimeout(() => { el.classList.add('gone'); setTimeout(() => el.remove(), 600); evEl = null; }, life);
-  el.addEventListener('click', (e) => {
-    clearTimeout(t); el.remove(); evEl = null;
-    state.events = (state.events || 0) + 1;
-    eventReward(k, e.clientX, e.clientY);
-  });
-  evEl = el;
 }
-function eventReward(k, x, y) {
+function endEvent(mode) {
+  if (!evCur || evCur.done) return;
+  evCur.done = true;
+  cb.sky.finish(mode);
+  $('#skyhit').hidden = true; $('#skyedge').hidden = true;
+  const k = evCur.k;
+  if (mode === 'auto') {
+    const n = gainMats(k.mat, 1 * (1 + artFx(state, 'capt')));
+    state.captured = (state.captured || 0) + 1;
+    toast(`<b>${k.name} captée</b><br>${CAP_NAME[k.cap]} ont récupéré ${n} ${MATS[k.mat].name.toLowerCase()}.`, 4);
+    save();
+  }
+  setTimeout(() => { evCur = null; }, 1800);
+}
+function gainMats(m, q) {
+  const n = Math.floor(q) + (Math.random() < q % 1 ? 1 : 0);
+  state.mats[m] = (state.mats[m] || 0) + n;
+  forgeSig = '';
+  return n;
+}
+// Chaque image : place la cible du clic sur le phénomène, ou une flèche au bord de l'écran s'il est hors champ.
+export function skyFrame(info) {
+  const hit = $('#skyhit'), edge = $('#skyedge');
+  if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
+  if (info.inView) {
+    hit.hidden = false; edge.hidden = true;
+    hit.style.transform = `translate(${info.x - 32}px, ${info.y - 32}px)`;
+  } else {
+    hit.hidden = true; edge.hidden = false;
+    const W = window.innerWidth, H = window.innerHeight, cx = W / 2, cy = H / 2;
+    const dx = Math.cos(info.ang), dy = Math.sin(info.ang);
+    const t = Math.min((W / 2 - 90) / Math.abs(dx || 1e-6), (H / 2 - 90) / Math.abs(dy || 1e-6));
+    edge.style.transform = `translate(${cx + dx * t - 22}px, ${cy + dy * t - 22}px)`;
+    edge.querySelector('i').style.transform = `rotate(${info.ang}rad)`;
+    edge.style.setProperty('--c', evCur.k.c);
+    edge.querySelector('span').textContent = evCur.k.name;
+  }
+}
+function clickEvent(e) {
+  if (!evCur || evCur.done) return;
+  const k = evCur.k;
+  endEvent('click');
+  state.events = (state.events || 0) + 1;
+  const n = gainMats(k.mat, 2);
+  eventReward(k, e.clientX, e.clientY, n);
+}
+function eventReward(k, x, y, n) {
   Sfx.capture();
-  const r = Math.random(), rr = rate();
-  if (r < 0.35 && rr > 0) { addBuff('prod', 5, 60, `${k.name} · production ×5`); toast(`<b>${k.name}</b><br>Production ×5 pendant 60 s.`); }
-  else if (r < 0.55) { addBuff('click', 25, 20, `${k.name} · tirs ×25`); toast(`<b>${k.name}</b><br>Chaque tir manuel rapporte ×25 pendant 20 s : cliquez la planète !`); }
+  const r = Math.random(), rr = rate(), dm = 1 + artFx(state, 'evbuff');
+  const mat = `<br><span class="tmat">+${n} ${MATS[k.mat].icon} ${MATS[k.mat].name}</span>`;
+  if (r < 0.35 && rr > 0) { addBuff('prod', 5, 60 * dm, `${k.name} · production ×5`); toast(`<b>${k.name}</b><br>Production ×5 pendant ${Math.round(60 * dm)} s.${mat}`); }
+  else if (r < 0.55) { addBuff('click', 25, 20 * dm, `${k.name} · tirs ×25`); toast(`<b>${k.name}</b><br>Chaque tir manuel rapporte ×25 pendant ${Math.round(20 * dm)} s : cliquez la planète !${mat}`); }
   else if (r < 0.75 && state.res) {
     const cut = state.res.left * 0.35; state.res.left -= cut;
-    toast(`<b>${k.name}</b><br>Une intuition soudaine : la recherche en cours avance de ${dur(cut / researchSpeed())}.`);
+    toast(`<b>${k.name}</b><br>Une intuition soudaine : la recherche en cours avance de ${dur(cut / researchSpeed())}.${mat}`);
   } else {
     const g = Math.max(20, Math.min(state.am * 0.12, rr * 600) + 20);
     state.am += g; state.total += g;
     const rp = Math.max(5, rpRate() * 90); state.rp += rp; state.rpTotal += rp;
-    toast(`<b>${k.name}</b><br>Énergie captée : +${am(g)} et +${pr(rp)}.`);
+    toast(`<b>${k.name}</b><br>Énergie captée : +${am(g)} et +${pr(rp)}.${mat}`);
     floatText(x, y, g);
   }
   save();
 }
 function tickEvents() {
-  if (evEl || document.hidden || !$('#modal').hidden || !$('#rtree').hidden) { if (!evEl) evNext = Math.max(evNext, Date.now() + 5000); return; }
+  if (evCur) {
+    if (evCur.done) return;
+    const p = (Date.now() - evCur.t0) / evCur.life;
+    if (hasEffect(evCur.k.cap) && p >= 0.75) endEvent('auto');
+    else if (p >= 1) endEvent('gone');
+    return;
+  }
+  if (document.hidden || !$('#modal').hidden || !$('#rtree').hidden) { evNext = Math.max(evNext, Date.now() + 5000); return; }
   if (Date.now() >= evNext) { spawnEvent(); evNext = Date.now() + evDelay(); }
+}
+
+// ---------- Forge ----------
+let forgeSig = '', cru = [];
+function renderForge() {
+  const have = MAT_IDS.some((m) => state.mats[m]) || Object.keys(state.arts).length || state.forge;
+  $('#forge-btn').hidden = !have;
+  const ready = state.forge && state.forge.left <= 0;
+  $('#forge-n').textContent = ready ? '!' : state.forge ? '…' : '';
+  const w = $('#forge');
+  if (w.hidden) return;
+  const f = state.forge;
+  const sig = JSON.stringify([state.mats, state.arts, state.sock, state.tried, cru, f && f.art, f && f.left > 0, state.phase]);
+  if (sig !== forgeSig) {
+    forgeSig = sig;
+    // Matières : les inconnues restent masquées tant qu'on n'en a jamais eu.
+    $('#fo-mats').innerHTML = MAT_IDS.map((m) => {
+      const M = MATS[m], n = state.mats[m] || 0, known = n > 0 || ARTS.some((a) => state.arts[a.id] && a.in.includes(m)) || state.tried.some((k) => k.split('+').includes(m));
+      return known ? `<button class="fo-m${n ? '' : ' zero'}" data-m="${m}" style="--c:${M.c}" title="${M.name} · vient des ${M.from.toLowerCase()}s"><i>${M.icon}</i><b>${n}</b><span>${M.name}</span></button>`
+        : `<div class="fo-m unk"><i>?</i><b>–</b><span>Inconnue</span></div>`;
+    }).join('');
+    // Creuset.
+    let mid = '';
+    if (f) {
+      const art = f.art && ART[f.art];
+      mid = `<div class="fo-run"><div class="fo-in">${f.mats.map((m) => `<i style="--c:${MATS[m].c}">${MATS[m].icon}</i>`).join('<em>+</em>')}</div>
+        <div class="fo-bar"><i id="fo-fill"></i></div><div id="fo-left"></div>
+        ${f.left > 0 ? '<button class="fo-btn" data-f="stoke">Attiser le feu</button>' : '<button class="fo-btn go" data-f="collect">Ouvrir le creuset</button>'}</div>`;
+      void art;
+    } else {
+      const slots = [0, 1, 2].map((i) => cru[i] ? `<button class="fo-s on" data-rm="${i}" style="--c:${MATS[cru[i]].c}"><i>${MATS[cru[i]].icon}</i></button>` : `<div class="fo-s${i === 2 ? ' opt' : ''}">${i === 2 ? 'option' : ''}</div>`).join('');
+      let info = 'Choisissez deux ou trois matières.', can = false;
+      if (cru.length >= 2) {
+        const a = recipeFor(cru), key = comboKey(cru);
+        const q = forgeQty(state, a), need = {};
+        for (const m of cru) need[m] = (need[m] || 0) + q;
+        const enough = Object.entries(need).every(([m, n]) => (state.mats[m] || 0) >= n);
+        const cost = Object.entries(need).map(([m, n]) => `${n} ${MATS[m].icon}`).join(' + ');
+        if (a && state.arts[a.id]) {
+          const lv = state.arts[a.id];
+          info = lv >= MAX_LV ? `<b>${a.icon} ${a.name}</b> · niveau maximal atteint` : `<b>${a.icon} ${a.name}</b> · niveau ${lv} → ${lv + 1} · ${cost} · ${dur(forgeTime(state, a))}`;
+          can = enough && lv < MAX_LV;
+        } else if (state.tried.includes(key)) { info = 'Déjà essayé : ce mélange ne donne rien.'; can = enough; }
+        else { info = `Mélange inconnu · ${cost} · ${dur(forgeTime(state, a))}`; can = enough; }
+        if (!enough) info += ' · <span class="red">matières insuffisantes</span>';
+      }
+      mid = `<div class="fo-slots">${slots}</div><div class="fo-info">${info}</div><button class="fo-btn go${can ? '' : ' no'}" data-f="forge">Forger</button>`;
+    }
+    $('#fo-cru').innerHTML = mid;
+    // Socles.
+    const sm = socketMax(state);
+    $('#fo-sk').textContent = `${state.sock.length}/${sm} · seuls les artefacts posés agissent${sm < 3 ? ' · 3e socle en phase II' : ''}`;
+    $('#fo-sock').innerHTML = Array.from({ length: 3 }, (_, i) => {
+      const a = ART[state.sock[i]];
+      if (i >= sm) return '<div class="fo-sock lock">verrouillé</div>';
+      return a ? `<button class="fo-sock on" data-sock="${a.id}" title="Retirer du socle"><i>${a.icon}</i><b>${a.name}</b><span>${artFxText(a, state.arts[a.id])}</span></button>` : '<div class="fo-sock">socle libre</div>';
+    }).join('');
+    // Artefacts connus.
+    const known = ARTS.filter((a) => state.arts[a.id]);
+    $('#fo-ak').textContent = `${known.length}/${ARTS.length} découverts`;
+    $('#fo-arts').innerHTML = known.length ? known.map((a) => {
+      const lv = state.arts[a.id], on = state.sock.includes(a.id);
+      return `<button class="fo-a${on ? ' on' : ''}" data-sock="${a.id}" title="${a.desc}\nRecette : ${a.in.map((m) => MATS[m].name).join(' + ')}"><i>${a.icon}</i><div><b>${a.name}</b><span>${artFxText(a, lv)}</span></div><em>${'▮'.repeat(lv)}${'▯'.repeat(MAX_LV - lv)}</em></button>`;
+    }).join('') : '<div class="fo-empty">Aucun artefact : essayez des mélanges. Chaque recette réussie se note ici.</div>';
+    const fails = state.tried.filter((k) => !recipeFor(k.split('+')));
+    $('#fo-note').innerHTML = fails.length ? `<span>Carnet · sans effet :</span> ${fails.map((k) => k.split('+').map((m) => MATS[m].icon).join('')).join(' · ')}` : '';
+  }
+  if (f) {
+    const fill = $('#fo-fill');
+    if (fill) fill.style.width = `${((1 - f.left / f.dur) * 100).toFixed(1)}%`;
+    const l = $('#fo-left');
+    if (l) l.textContent = f.left > 0 ? `En fusion · reste ${dur(f.left)}` : 'Le métal a refroidi : ouvrez le creuset.';
+  }
+}
+function onForgeClick(e) {
+  const m = e.target.closest('[data-m]'), rm = e.target.closest('[data-rm]'), so = e.target.closest('[data-sock]'), act = e.target.closest('[data-f]');
+  if (m && !state.forge) { if (cru.length < 3) { cru.push(m.dataset.m); Sfx.tick(); } }
+  else if (rm) { cru.splice(+rm.dataset.rm, 1); Sfx.tick(); }
+  else if (so) { if (toggleSocket(state, so.dataset.sock)) { invalidate(); Sfx.tick(); save(); } else toast('Tous les socles sont occupés : retirez d\'abord un artefact.', 3); }
+  else if (act) {
+    const a = act.dataset.f;
+    if (a === 'forge' && startForge(state, cru)) { cru = []; Sfx.unlock(false); save(); }
+    else if (a === 'stoke') { stoke(state); Sfx.tick(); }
+    else if (a === 'collect') {
+      const r = collectForge(state);
+      if (r && r.fail) toast('<b>Le creuset ne contient que des scories.</b><br>Ce mélange ne donne rien ; il est noté dans le carnet.', 5);
+      else if (r) {
+        state.forged = (state.forged || 0) + 1;
+        Sfx.unlock(true);
+        toast(`<b>${r.art.icon} ${r.art.name}${r.level > 1 ? ` · niveau ${r.level}` : ''}</b><br>${r.level === 1 ? r.art.desc + '<br>' : ''}${artFxText(r.art, r.level)}${state.sock.includes(r.art.id) ? '' : ' (à poser sur un socle)'}.`, 8);
+        invalidate();
+      }
+      save();
+    }
+  } else return;
+  forgeSig = '';
+  renderForge();
 }
 
 // ---------- Hauts faits ----------

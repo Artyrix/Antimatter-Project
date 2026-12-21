@@ -536,6 +536,7 @@ void main(){
 // Couronne et protubérances, vues de près (billboard face caméra).
 export const CORONA_FS = /* glsl */`
 uniform float uTime; uniform float uR; uniform float uOn; uniform float uDim;
+uniform float uFP; uniform float uFA; uniform float uFK; // grande éruption (anomalie) : avancement, angle, intensité
 varying vec2 vUv;
 ${NOISE}
 void main(){
@@ -564,6 +565,23 @@ void main(){
     float loopv=exp(-dl*dl/(0.0002+0.0015*ph))*step(0.0,x)*smoothstep(0.0,0.05,ph)*pow(1.0-ph,2.4)*smoothstep(0.9,0.2,abs(da)/max(H,0.05))*(0.6+0.8*(fbm(vec3(da*20.0,x*10.0,uTime*0.3),3)*0.5+0.5));
     float cloud=exp(-pow(length(vec2(da*1.2,x-H*0.9))/(0.08+0.5*ph),2.0))*smoothstep(0.2,0.5,ph)*pow(1.0-ph,2.0)*0.35;
     col+=mix(vec3(1.0,0.45,0.2),vec3(1.0,0.85,0.7),ph)*(loopv*1.6+cloud);
+  }
+  if(uFK>0.0){
+    // Grande éruption : un point chaud s'allume au bord, une arche géante s'élève, se rompt,
+    // et un nuage de plasma est éjecté loin dans l'espace.
+    float da=atan(sin(a-uFA),cos(a-uFA));
+    float rise=smoothstep(0.05,0.55,uFP);
+    float H=0.04+1.5*rise;
+    float nz=fbm(vec3(da*14.0,x*8.0,uTime*0.6),3)*0.5+0.5;
+    float dl=abs(length(vec2(da*1.4,x))-H);
+    float w=0.0015+0.012*rise;
+    float loopF=exp(-dl*dl/w)*step(0.0,x)*smoothstep(1.0,0.3,abs(da)*1.4/max(H,0.05))*(1.0-smoothstep(0.55,0.8,uFP))*(0.5+nz);
+    float ej=smoothstep(0.45,0.7,uFP);
+    float R2=H*0.9+max(uFP-0.45,0.0)*3.0;
+    float cloud=exp(-pow(length(vec2(da*1.3,x-R2))/(0.12+0.6*ej),2.0))*ej*(1.0-smoothstep(0.75,1.0,uFP))*(0.4+0.8*nz);
+    float knot=exp(-(da*da*300.0+x*x*150.0))*smoothstep(0.0,0.08,uFP)*(1.0-smoothstep(0.35,0.7,uFP))*2.5;
+    float glow=exp(-da*da*10.0)*exp(-max(x,0.0)*4.0)*sin(3.14159*clamp(uFP*1.4,0.0,1.0))*0.7;
+    col+=uFK*(vec3(1.0,0.42,0.12)*loopF*4.0+mix(vec3(1.0,0.5,0.2),vec3(1.0,0.8,0.6),ej)*cloud*1.6+vec3(1.0,0.9,0.75)*knot+vec3(1.0,0.6,0.3)*glow);
   }
   col*=smoothstep(0.985,1.01,r);
   gl_FragColor=vec4(col*uOn*uDim,1.0);

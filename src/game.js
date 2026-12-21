@@ -1,4 +1,5 @@
 // État de la partie, économie et sauvegarde.
+import { artFx, tickForge, MAT_IDS, A as ARTS_BY_ID } from './forge.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -17,6 +18,7 @@ function fresh() {
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
+    mats: {}, arts: {}, sock: [], tried: [], forge: null, captured: 0, forged: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -62,6 +64,15 @@ function compute() {
   }
   // Hauts faits : +1 % de production chacun.
   global *= 1 + 0.01 * (state.ach ? state.ach.length : 0);
+  // Artefacts posés sur les socles de la forge.
+  global *= 1 + artFx(state, 'global');
+  clickMult *= 1 + artFx(state, 'click');
+  for (const b of BUILDINGS) {
+    if (b.planet) bm[b.id] *= 1 + artFx(state, 'colonies');
+    const l = artFx(state, 'loc', b.loc);
+    if (l) bm[b.id] *= 1 + l;
+    if (b.res === 'rp') bm[b.id] *= 1 + artFx(state, 'rp');
+  }
   const each = {};
   let base = 0, rp = 0;
   for (const b of BUILDINGS) {
@@ -164,6 +175,7 @@ export function researchSpeed() {
   for (const id of state.techs) { const e = T[id] && T[id].effect; if (e && e.rspeed) s *= e.rspeed; }
   // Les laboratoires et les observatoires accélèrent aussi la recherche (rendements décroissants).
   s *= 1 + 0.05 * Math.log2(1 + state.owned.labo + 3 * state.owned.observ);
+  s *= 1 + artFx(state, 'rspeed');
   return s;
 }
 // File de recherches (après « Protocoles d'expérience ») : jusqu'à trois en attente.
@@ -251,7 +263,9 @@ export const netRate = () => Math.max(0, rate() - upkeep());
 export const critMass = (ph = state.phase) => PHASES[ph].goal * 90;
 // Ce qu'il faut avoir recherché pour viser la phase suivante (null si rien).
 // Le trou de ver (phase III) n'existe qu'une fois son germe recherché, depuis le système.
-export const phaseGate = () => (state.phase >= 1 && !hasTech('w-germe') ? 'w-germe' : null);
+// Phase I → II : « Navigation interplanétaire » ; phase II → III : le germe de trou de ver.
+export const PHASE_GATES = ['l-nav', 'w-germe'];
+export const phaseGate = () => { const g = PHASE_GATES[state.phase]; return g && !hasTech(g) ? g : null; };
 
 // ---------- Automatisation ----------
 // auto0 : Berceau et Lune ; auto1 : tout le reste. Un achat automatique ne dépense jamais plus de 10 % du stock.
@@ -281,6 +295,7 @@ export function tick(dt) {
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
+  tickForge(state, dt);
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
@@ -349,6 +364,13 @@ export function load() {
   if (!Array.isArray(state.rq)) state.rq = [];
   if (!state.auto || typeof state.auto !== 'object') state.auto = {};
   if (!Array.isArray(state.ach)) state.ach = [];
+  if (!state.mats || typeof state.mats !== 'object') state.mats = {};
+  if (!state.arts || typeof state.arts !== 'object') state.arts = {};
+  for (const k of Object.keys(state.mats)) if (!MAT_IDS.includes(k)) delete state.mats[k];
+  for (const k of Object.keys(state.arts)) if (!ARTS_BY_ID[k]) delete state.arts[k];
+  if (!Array.isArray(state.sock)) state.sock = [];
+  state.sock = state.sock.filter((id) => state.arts[id]);
+  if (!Array.isArray(state.tried)) state.tried = [];
   state.ups = state.ups.filter((id) => U[id]);
   state.techs = state.techs.filter((id) => T[id]);
   const addReq = (id) => T[id].req.forEach((r) => { if (!state.techs.includes(r)) { state.techs.push(r); addReq(r); } });
@@ -362,7 +384,7 @@ export function load() {
   }
   invalidate();
   const secs = Math.min(OFFLINE_CAP, Math.max(0, (Date.now() - state.last) / 1000));
-  const gain = rateBase() * secs;
+  const gain = rateBase() * secs * (1 + artFx(state, 'offline'));
   state.am += gain; state.total += gain;
   state.rp += rpRate() * secs; state.rpTotal += rpRate() * secs;
   if (state.res && !T[state.res.id]) state.res = null;

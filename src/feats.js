@@ -43,6 +43,13 @@ export const FEATS = [
   { id: 'answer', cat: 'Défis', secret: true, name: 'La réponse', desc: 'Posséder exactement 42 exemplaires d\'une méthode.', test: () => BUILDINGS.some((b) => owned(b.id) === 42) },
   { id: 'hoard', cat: 'Défis', secret: true, name: 'Épargnant', desc: 'Avoir en stock l\'équivalent d\'une heure de production.', test: () => rate() > 10 && state.am >= rate() * 3600 },
   { id: 'all', cat: 'Défis', secret: true, name: 'Tout savoir', desc: 'Acquérir toutes les recherches (sauf les doctrines).', test: () => ALL_TECHS.every((t) => (t.effect && t.effect.doctrine) || hasTech(t.id)) },
+  // Forge
+  { id: 'fo0', cat: 'Forge', name: 'Premier lingot', desc: 'Forger un premier artefact.', test: () => Object.keys(state.arts || {}).length >= 1 },
+  { id: 'fo1', cat: 'Forge', name: 'Apprenti forgeron', desc: 'Découvrir 5 artefacts.', test: () => Object.keys(state.arts || {}).length >= 5 },
+  { id: 'fo2', cat: 'Forge', name: 'Maître de forge', desc: 'Découvrir 10 artefacts.', test: () => Object.keys(state.arts || {}).length >= 10 },
+  { id: 'fo3', cat: 'Forge', name: 'Chef-d\'œuvre', desc: 'Porter un artefact au niveau 5.', test: () => Object.values(state.arts || {}).some((l) => l >= 5) },
+  { id: 'fo4', cat: 'Forge', name: 'Scories', desc: 'Rater un mélange.', secret: true, test: () => (state.tried || []).length > Object.keys(state.arts || {}).length },
+  { id: 'fo5', cat: 'Forge', name: 'Pêcheur d\'étoiles', desc: 'Laisser les capteurs récupérer 10 phénomènes.', test: () => (state.captured || 0) >= 10 },
 ];
 const F = Object.fromEntries(FEATS.map((f) => [f.id, f]));
 export const featOf = (id) => F[id];

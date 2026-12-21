@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.22.1';
+export const VERSION = '0.23.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -331,6 +331,8 @@ export const TECHS = [
     name: 'Trajectographie', desc: "Les astéroïdes capturés à la main rapportent deux fois plus." },
   { id: 'a-veille', lane: 3, cost: 150, req: ['t-radar'], effect: 'veille', icon: '✧', color: '#ffb86b',
     name: 'Veille du ciel', desc: "Des télescopes guettent les phénomènes rares : les anomalies à attraper apparaissent deux fois plus souvent et restent plus longtemps." },
+  { id: 'a-filet', lane: 3, cost: 800, req: ['a-veille'], effect: 'cap0', icon: '⌗', color: '#bff4ff',
+    name: 'Filets de Lagrange', desc: "De grands filets magnétiques tendus aux points d'équilibre autour de Berceau. Ils captent seuls les comètes et les rayons cosmiques qu'on n'a pas attrapés à temps." },
   { id: 't-capt', lane: 3, col: 3, off: 0, cost: 6000, req: ['t-traj', 't-orb'], unlock: 'capteur', icon: '⊛', color: '#ffb86b',
     name: "Interception d'astéroïdes", desc: "Des remorqueurs à filet capturent seuls les astéroïdes : plus besoin de cliquer." },
   { id: 'a-mine', lane: 3, col: 4, off: 0, cost: 25000, req: ['t-capt'], effect: 'mine', icon: '⛏', color: '#ffb86b',
@@ -348,6 +350,8 @@ export const TECHS = [
     name: 'Laboratoires en réseau', desc: "Toutes les expériences sont partagées en direct. Les recherches avancent 50 % plus vite." },
   { id: 'l-auto', lane: 4, cost: 2500, req: ['t-orb'], effect: 'auto0', icon: '⚙', color: '#7fffd4',
     name: 'Chantiers automatiques', desc: "Des robots construisent seuls sur Berceau et la Lune. Activez l'achat automatique méthode par méthode : il ne dépense jamais plus de 10 % de votre stock." },
+  { id: 'l-nav', lane: 4, cost: 6000, req: ['t-orb', 'th-dirac'], effect: 'nav', icon: '➹', color: '#8fd8e8',
+    name: 'Navigation interplanétaire', desc: "Des trajectoires, des moteurs et des cargos capables d'atteindre les autres mondes. Elle ouvre la voie vers le système solaire." },
   { id: 'l-rego', lane: 4, col: 3, off: 0.3, cost: 4000, req: ['t-orb'], effect: { mult: 'catapulte', x: 1.5 }, icon: '⛰', color: '#cfd6e6',
     name: 'Régolithe enrichi', desc: "Le sol lunaire, bombardé de vent solaire depuis des milliards d'années, sert de cible. Catapulte +50 %." },
 ];
@@ -413,6 +417,8 @@ export const SYS_TECHS = [
     name: 'Héliophysique', desc: "Comprendre les cycles de l'étoile. Toute la production +10 %." },
   { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio'], unlock: 'dyson', icon: '✺', color: '#ffe08c',
     name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile." },
+  { id: 'e-ecope', lane: 4, cost: 4000, req: ['t-dys'], effect: 'cap1', icon: '⌓', color: '#ffb070',
+    name: 'Écopes coronales', desc: "Des collecteurs plongent dans la couronne au moment des éruptions. Ils captent seuls les éruptions solaires et les sursauts gamma qu'on n'a pas attrapés à temps." },
   { id: 'e-relais', lane: 4, col: 2, off: -0.32, cost: 20000, req: ['t-dys'], effect: { mult: 'dyson', x: 2 }, icon: '⇄', color: '#ffe08c',
     name: 'Relais à micro-ondes', desc: "L'énergie de l'essaim est renvoyée sans perte. Essaim de Dyson ×2." },
   { id: 't-cat', lane: 4, col: 2, off: 0.32, cost: 60000, req: ['t-dys'], unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
@@ -424,6 +430,8 @@ export const SYS_TECHS = [
     name: 'Germe de trou de ver', desc: "On pince l'espace-temps jusqu'à faire naître un germe : le trou de ver devient la prochaine étape. Une fois là-bas, il grossit avec votre stock d'antimatière." },
   { id: 'w-exo', p3: true, lane: 4, col: 5, off: 0.2, cost: 2e7, req: ['w-germe'], unlock: 'cond', icon: 'ϟ', color: '#c6a8ff',
     name: 'Matière exotique', desc: "De l'énergie négative pour garder la gorge ouverte : débloque les injecteurs." },
+  { id: 'w-nasse', p3: true, lane: 4, cost: 3e7, req: ['w-exo'], effect: 'cap2', icon: '⌬', color: '#c6a8ff',
+    name: 'Nasses de vide', desc: "Des pièges posés autour du germe. Ils captent seuls les fluctuations du vide et les échos qu'on n'a pas attrapés à temps." },
   { id: 'w-sonde', p3: true, lane: 4, cost: 4e7, req: ['w-exo'], unlock: 'sonde', icon: '⌁', color: '#8fe3d0',
     name: 'Physique des marées', desc: "Survivre assez longtemps au bord du germe pour en tirer quelque chose : débloque les sondes de marée." },
   { id: 'w-stab', p3: true, lane: 4, cost: 6e7, req: ['w-exo'], effect: { mult: 'gate', x: 3 }, icon: '◯', color: '#9fd8ff',

@@ -139,20 +139,26 @@ function surge(level) {
 // Compteur : cliquetis discret de roues chiffrées, d'autant plus serré que la production est forte.
 // Cliquetis du compteur : petit déclic mécanique feutré (bruit très court filtré + corps grave),
 // légèrement varié à chaque coup pour ne pas sonner comme une machine.
+// Compteur : une petite note cristalline et feutrée (rien de bruité). Elle monte d'une gamme pentatonique
+// quand la production s'emballe, et alterne entre deux notes voisines pour ne pas marteler.
+const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+let ctStep = 0;
 function counterTick(t, level, speed = 0) {
-  const n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
-  bp.type = 'bandpass'; bp.Q.value = 2.2; bp.frequency.value = rand(1700, 2300) * (1 + 0.25 * speed);
+  const base = 523.25; // do5
+  const i = Math.min(PENTA.length - 2, Math.floor(speed * 7));
+  ctStep ^= 1;
+  const f = base * Math.pow(2, PENTA[i + ctStep] / 12);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.3;
+  const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.02 * level, t + 0.001);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
-  n.connect(bp).connect(g).connect(sfx);
-  n.start(t, rand(0, 1.5)); n.stop(t + 0.03);
-  const o = osc('sine', rand(380, 440) * (1 + 0.3 * speed)), og = ctx.createGain();
-  og.gain.setValueAtTime(0.0001, t);
-  og.gain.exponentialRampToValueAtTime(0.012 * level, t + 0.002);
-  og.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
-  o.connect(og).connect(sfx);
-  o.start(t); o.stop(t + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.009 * level, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+  const o = osc('sine', f), o2 = osc('triangle', f * 2), g2 = ctx.createGain();
+  g2.gain.value = 0.18;
+  o.connect(g); o2.connect(g2).connect(g);
+  g.connect(lp).connect(sfx);
+  o.start(t); o2.start(t); o.stop(t + 0.18); o2.stop(t + 0.18);
 }
 
 export function update(lasers, prodRate = 0) {

@@ -15,6 +15,7 @@ import { Aurora } from './aurora.js';
 import { LunarWorks } from './lune.js';
 import { Galaxy, GAL_POS, GAL_R } from './galaxy.js';
 import { Asteroids } from './asteroid.js';
+import { SkyEvents } from './events3d.js';
 import { DysonSwarm, GasHarvest, Wormhole } from './megastructures.js';
 
 const TAU = Math.PI * 2;
@@ -77,6 +78,7 @@ let orbitTime = 0;
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {};
 let lunar, asteroids, astroCb = null, onViewCb = () => {};
+let sky3d, farR = 1;
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 const tmp = new THREE.Vector3();
@@ -244,6 +246,7 @@ function buildSun() {
   // Le Soleil « à l'infini » des vues locales : même matière, rayon apparent ≈ 0,45°.
   farSun = new THREE.Group();
   const fr = FAR_SUN * Math.tan(THREE.MathUtils.degToRad(0.27)); // vrai rayon apparent du Soleil vu de la Terre
+  farR = fr;
   farSun.add(new THREE.Mesh(new THREE.SphereGeometry(fr, 48, 32), sun.material));
   farGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.0, 0.85, 0.65), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
   farGlow.scale.setScalar(fr * 6); farSun.add(farGlow);
@@ -252,7 +255,7 @@ function buildSun() {
   corona = new THREE.Mesh(new THREE.PlaneGeometry(SUN_R * 6, SUN_R * 6), new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
     fragmentShader: CORONA_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uR: { value: 1 / 3 }, uOn: { value: 1 }, uDim: { value: 1 } } }));
+    uniforms: { uTime: { value: 0 }, uR: { value: 1 / 3 }, uOn: { value: 1 }, uDim: { value: 1 }, uFP: { value: 0 }, uFA: { value: 0 }, uFK: { value: 0 } } }));
   corona.visible = false; scene.add(corona);
   sunLight = new THREE.DirectionalLight(0xfff4e8, 3.2);
   sunLight.layers.enable(2);
@@ -303,6 +306,7 @@ function buildFx() {
   makeMarker(gateMarker, false);
   gateMarker.label.innerHTML = 'Trou de ver<span>Phase III</span>';
   galaxy = new Galaxy(scene, GLOW, RING);
+  sky3d = new SkyEvents(scene, GLOW);
   gateBeacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(1.6, 1.9, 2.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, sizeAttenuation: false }));
   gateBeacon.position.copy(GATE_POS); scene.add(gateBeacon);
   // Colonies : installations en orbite (points) et lumières de surface, à la couleur du type de planète.
@@ -774,8 +778,24 @@ export function update(dt, vis, extra = {}) {
   // dans sa vraie direction, qui ne bouge pas quand on tourne ; l'essaim et les autres astres sont trop loin pour se voir.
   const isLocal = viewBlend < 0.06 && view !== 'sun' && !(trans && trans.from === 'sun');
   const atSun = view === 'sun' || (trans && trans.from === 'sun');
-  corona.visible = atSun;
-  if (atSun) {
+  // Phénomènes du ciel (comète, éruption, lueurs).
+  {
+    const sunDir = sunPos.clone().sub(view === 'moon' ? home.group.position : focusPos(view, vB)).normalize();
+    const loc = isLocal;
+    const farPos = camera.position.clone().addScaledVector(sunDir, FAR_SUN);
+    sky3d.update(dt, { camera, local: loc, sunDir, sunCenter: loc ? farPos : sunPos, sunR: loc ? farR : SUN_R,
+      collector: loc ? home.group.position.clone() : (sky3d.ev && sky3d.ev.kind === 'flare' ? sunPos.clone().addScaledVector(camera.position.clone().normalize(), SUN_R * 1.6) : home.group.position.clone()),
+      W: el.clientWidth, H: el.clientHeight, time });
+  }
+  const fl = sky3d.flare, flareOn = fl.k > 0 && !isLocal;
+  corona.material.uniforms.uFP.value = fl.p; corona.material.uniforms.uFA.value = fl.a; corona.material.uniforms.uFK.value = flareOn ? fl.k : 0;
+  if (fl.k > 0) pulse = Math.max(pulse, 0.18 * fl.k * Math.sin(Math.PI * Math.min(1, fl.p * 1.6)));
+  // Sur la carte du système, la couronne (agrandie) se montre pendant une éruption.
+  const sysFlare = flareOn && !atSun;
+  corona.scale.setScalar(sysFlare ? 2.5 : 1);
+  corona.material.uniforms.uR.value = sysFlare ? 1 / 7.5 : 1 / 3;
+  corona.visible = atSun || sysFlare;
+  if (atSun || sysFlare) {
     corona.quaternion.copy(camera.quaternion);
     corona.material.uniforms.uTime.value = time;
     corona.material.uniforms.uDim.value = 1 - 0.7 * cov;
@@ -841,6 +861,12 @@ export function update(dt, vis, extra = {}) {
   if (!paused) composer.render(dt); // arbre de recherche ouvert : on ne dessine plus la scène
   camera.position.sub(shakeV);
 }
+
+// Phénomènes du ciel : départ, fin, position à l'écran.
+export function skyStart(kind, opts) { sky3d.start(kind, opts); }
+export function skyFinish(mode) { sky3d.finish(mode); }
+export const skyInfo = () => sky3d.screen;
+export const skyActive = () => sky3d.active;
 
 // Sons du Soleil : proximité (vue Soleil seulement) et éjections (mêmes instants que dans le shader de la couronne).
 const cmeIds = [null, null];

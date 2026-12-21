@@ -1,4 +1,4 @@
-import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, netRate } from './game.js';
+import { state, load, save, tick, doClick, DEV, invalidate, tierOf, hasEffect, rate, hasTech, wormGrow, netRate, T } from './game.js';
 import { PHASES } from './data.js';
 import { BUILDINGS } from './data.js';
 import * as Scene from './scene.js';
@@ -45,6 +45,7 @@ Scene.setView(state.view, true);
 let dbgWorm = null;
 UI.init({
   onTree: (open) => Scene.setPaused(open),
+  sky: { start: Scene.skyStart, finish: Scene.skyFinish },
   onView: (v) => changeView(v),
   debugGate: (k) => {
     const g = [0.15, 0.55, 1, 1][k];
@@ -88,6 +89,7 @@ function step(now) {
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },
     moisson: state.owned['colosse-moisson'] });
+  UI.skyFrame(Scene.skyInfo());
   const sa = Scene.sunAudio();
   Sfx.sunRoar(sa.near);
   for (const e of sa.events) Sfx.sunFlare(sa.near);
@@ -132,5 +134,7 @@ if (DEV) {
     view: (v) => { state.view = v; Scene.setView(v); },
     scene: Scene._debug,
     follow: Scene._follow,
+    sky: (id) => UI.devSky(id),
+    cards: () => Object.values(T).map((t) => { try { const i = UI.techInfo(t); return i.gains.length ? null : t.id + ":vide"; } catch (e) { return t.id + ":" + e.message; } }).filter(Boolean),
   };
 }
