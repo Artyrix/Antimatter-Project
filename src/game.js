@@ -2,7 +2,8 @@
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE } from './data.js';
 
 export const DEV = location.hash.startsWith('#dev');
-const KEY = DEV ? 'antimatiere.dev' : 'antimatiere.save.v1';
+const KEY = DEV ? 'antimatiere.dev2' : 'antimatiere.save.v2';
+const OLD_KEY = 'antimatiere.save.v1';
 const OFFLINE_CAP = 12 * 3600; // secondes
 
 export const B = Object.fromEntries(BUILDINGS.map((b) => [b.id, b]));
@@ -10,7 +11,7 @@ export const U = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
 function fresh() {
   return {
-    v: 1, am: 0, total: 0, clicks: 0, clickTotal: 0, anomalies: 0,
+    v: 2, am: 0, total: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
     ups: [], phase: 0, view: 'planet', buffs: [],
     last: Date.now(), started: Date.now(),
@@ -118,7 +119,11 @@ export function save() {
 export function load() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { raw = null; }
-  if (!raw || raw.v !== 1) return null;
+  if (!raw && !DEV) {
+    // Reprise d'une partie de la v0.1 : deux bâtiments ont changé de nom.
+    try { raw = migrateV1(JSON.parse(localStorage.getItem(OLD_KEY))); } catch { raw = null; }
+  }
+  if (!raw || raw.v !== 2) return null;
   const f = fresh();
   Object.assign(state, f, raw, { owned: { ...f.owned, ...raw.owned } });
   invalidate();
@@ -126,6 +131,15 @@ export function load() {
   const gain = rateBase() * secs;
   state.am += gain; state.total += gain;
   return { secs, gain };
+}
+
+function migrateV1(old) {
+  if (!old || old.v !== 1) return null;
+  const ren = { collecteur: 'laser', piege: 'magneto' };
+  const owned = {};
+  for (const [k, n] of Object.entries(old.owned || {})) owned[ren[k] || k] = n;
+  const ups = (old.ups || []).map((id) => id.replace(/^collecteur-/, 'laser-').replace(/^piege-/, 'magneto-'));
+  return { ...old, v: 2, owned, ups };
 }
 
 export function reset() {

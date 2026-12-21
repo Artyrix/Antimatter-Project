@@ -12,5 +12,10 @@ puis à l'échelle du système solaire, de la galaxie, de l'amas… jusqu'à l'a
 ## Fichiers
 - `src/data.js` : phases, bâtiments, améliorations (tout l'équilibrage est ici).
 - `src/game.js` : état, économie, sauvegarde.
-- `src/scene.js` + `src/shaders.js` : rendu 3D (planètes procédurales, étoile, ciel, carte du système).
+- `src/scene.js` + `src/shaders.js` : rendu 3D (étoile, autres planètes, ciel, carte du système).
+- `src/bake.js` : textures de la planète d'origine (relief, biomes, nuages, lumières) et fond du ciel, calculées une fois au chargement.
+- `src/stations.js` : stations laser et usines orbitales (modèles simples), tirs laser, synchrotron.
+
+Unités : l'unité interne est le microgramme d'antimatière ; l'interface affiche masse, énergie
+d'annihilation (E = 2mc²) et équivalent TNT. Mode dev : `dev.follow(objet)` pour suivre une station.
 - `src/ui.js` : compteur, magasin, objectif de phase, anomalies.

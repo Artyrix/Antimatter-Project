@@ -1,4 +1,5 @@
-// Shaders GLSL : planètes procédurales, nuages, atmosphère, étoile, anneaux, nébuleuse.
+// Shaders GLSL. Les textures de la planète et le fond du ciel sont calculés une seule fois
+// au chargement (passes de « cuisson »), le rendu par image ne fait que les lire.
 
 // Bruit simplex 3D (Ashima Arts / Stefan Gustavson, licence MIT).
 const NOISE = /* glsl */`
@@ -45,9 +46,114 @@ float snoise(vec3 v){
   m=m*m;
   return 105.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
 }
-float fbm6(vec3 p){float a=.5,s=0.;for(int i=0;i<6;i++){s+=a*snoise(p);p=p*2.02+vec3(1.7,9.2,3.1);a*=.5;}return s;}
-float fbm4(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*snoise(p);p=p*2.03+vec3(4.1,1.3,7.7);a*=.5;}return s;}
+float fbm(vec3 p,int oct){float a=.5,s=0.;for(int i=0;i<10;i++){if(i>=oct)break;s+=a*snoise(p);p=p*2.03+vec3(1.7,9.2,3.1);a*=.5;}return s;}
+float ridged(vec3 p,int oct){float a=.5,s=0.,w=1.;for(int i=0;i<10;i++){if(i>=oct)break;float n=1.-abs(snoise(p));n*=n;n*=w;w=clamp(n*1.8,0.,1.);s+=a*n;p=p*2.1+vec3(3.1,7.4,1.9);a*=.5;}return s;}
 `;
+
+// Projection équirectangulaire : direction <-> coordonnées de texture.
+const UV = /* glsl */`
+const float PI=3.14159265359; const float TAU=6.28318530718;
+vec3 uvToDir(vec2 uv){float lon=(uv.x-0.5)*TAU; float th=uv.y*PI; return vec3(sin(th)*cos(lon),cos(th),sin(th)*sin(lon));}
+vec2 dirToUv(vec3 p){
+  float u=atan(p.z,p.x)/TAU+0.5;
+  float u2=fract(u+0.5)-0.5;            // évite la couture de la texture (astuce de Tarini)
+  u=fwidth(u)<fwidth(u2)-0.001?u:u2;
+  return vec2(u,acos(clamp(p.y,-1.0,1.0))/PI);
+}`;
+
+// ---------------------------------------------------------------- cuisson de la planète
+
+export const BAKE_VS = /* glsl */`
+varying vec2 vUv;
+void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }`;
+
+const TERRAIN = /* glsl */`
+float terrain(vec3 p,float seed){
+  vec3 q=p*1.35+seed;
+  vec3 w=vec3(fbm(q,5),fbm(q+vec3(5.2,1.3,2.8),5),fbm(q+vec3(1.7,9.2,4.1),5));
+  float h=fbm(q+w*0.75,9)-0.07;
+  float land=smoothstep(-0.02,0.18,h);
+  float m=ridged(p*4.2+seed+w*0.4,8);
+  h+=m*m*0.32*land;
+  h+=fbm(p*55.0+seed,4)*0.012;
+  return h;
+}`;
+
+export const HEIGHT_FS = /* glsl */`
+uniform float uSeed; varying vec2 vUv;
+${NOISE}${UV}${TERRAIN}
+void main(){ gl_FragColor=vec4(terrain(uvToDir(vUv),uSeed),0.0,0.0,1.0); }`;
+
+// uMode 0 : couleur (sRGB) + masque océan. uMode 1 : normale (espace objet) + densité de lumières nocturnes.
+export const SURFACE_FS = /* glsl */`
+uniform sampler2D uHeight; uniform float uSeed; uniform vec2 uTexel; uniform int uMode; uniform float uBump;
+varying vec2 vUv;
+${NOISE}${UV}
+void main(){
+  vec3 p=uvToDir(vUv);
+  float h=texture2D(uHeight,vUv).r;
+  float lat=abs(p.y);
+  float n1=fbm(p*3.0+uSeed+7.0,5);
+  float moist=clamp(n1*0.8+0.55+(1.0-smoothstep(0.0,0.15,h))*0.12,0.0,1.0);
+  moist-=smoothstep(0.18,0.5,lat)*smoothstep(0.75,0.45,lat)*0.25;        // ceinture désertique subtropicale
+  float temp=1.0-lat*1.15-max(h,0.0)*1.4+fbm(p*6.0+uSeed+3.0,4)*0.12;
+  float ice=smoothstep(0.86,0.9,lat+fbm(p*9.0+uSeed,5)*0.06);
+  if(uMode==0){
+    vec3 col;
+    if(h<0.0){
+      float depth=-h;
+      col=mix(vec3(0.10,0.27,0.33),vec3(0.035,0.09,0.17),smoothstep(0.0,0.06,depth));
+      col=mix(col,vec3(0.015,0.045,0.11),smoothstep(0.05,0.35,depth));
+    } else {
+      vec3 forest=vec3(0.11,0.18,0.07), grass=vec3(0.28,0.34,0.14), savanna=vec3(0.52,0.46,0.28);
+      vec3 desert=vec3(0.78,0.62,0.42), tundra=vec3(0.40,0.39,0.33), rock=vec3(0.33,0.30,0.27);
+      col=mix(savanna,grass,smoothstep(0.35,0.55,moist));
+      col=mix(col,forest,smoothstep(0.55,0.75,moist)*smoothstep(0.1,0.35,temp));
+      col=mix(col,desert,smoothstep(0.42,0.22,moist)*smoothstep(0.35,0.6,temp));
+      col=mix(col,tundra,smoothstep(0.3,0.05,temp));
+      col=mix(col,rock,smoothstep(0.16,0.32,h));
+      col=mix(col,vec3(0.82,0.84,0.88),smoothstep(0.4,0.5,h+(0.25-temp)*0.15));
+      col*=0.82+0.36*(fbm(p*40.0+uSeed,4)*0.5+0.5);
+    }
+    col=mix(col,vec3(0.86,0.9,0.95),ice);
+    gl_FragColor=vec4(pow(col,vec3(1.0/2.2)),h<0.0?1.0-ice:0.0);
+  } else {
+    float hE=max(texture2D(uHeight,vUv+vec2(uTexel.x,0.0)).r,0.0), hW=max(texture2D(uHeight,vUv-vec2(uTexel.x,0.0)).r,0.0);
+    float hS=max(texture2D(uHeight,vUv+vec2(0.0,uTexel.y)).r,0.0), hN=max(texture2D(uHeight,vUv-vec2(0.0,uTexel.y)).r,0.0);
+    float lon=(vUv.x-0.5)*TAU, th=vUv.y*PI;
+    float dLon=(hE-hW)/(2.0*TAU*uTexel.x), dTh=(hS-hN)/(2.0*PI*uTexel.y);
+    vec3 e=vec3(-sin(lon),0.0,cos(lon)), t=vec3(cos(th)*cos(lon),-sin(th),cos(th)*sin(lon));
+    vec3 grad=e*(dLon/max(sin(th),0.03))+t*dTh;
+    vec3 n=normalize(p-uBump*grad);
+    // Lumières nocturnes : villes regroupées près des côtes et dans les régions tempérées.
+    float land=step(0.0,h)*(1.0-ice);
+    float coast=1.0-smoothstep(0.0,0.1,h);
+    float region=smoothstep(-0.1,0.35,fbm(p*6.0+uSeed+20.0,4));
+    float cities=pow(clamp(fbm(p*30.0+uSeed+40.0,4)*0.8+0.5,0.0,1.0),2.0);
+    float dots=pow(clamp(snoise(p*700.0+uSeed)*0.5+0.5,0.0,1.0),5.0)*1.6;
+    float roads=1.0-smoothstep(0.0,0.06,abs(snoise(p*90.0+uSeed+9.0)));
+    float habit=smoothstep(0.05,0.35,temp)*(1.0-smoothstep(0.25,0.1,moist)*0.6)*(1.0-smoothstep(0.15,0.3,h));
+    float L=land*habit*(region*0.5+coast*0.5)*(cities*(dots+roads*0.25)+dots*0.15);
+    gl_FragColor=vec4(n*0.5+0.5,clamp(L*3.0,0.0,1.0));
+  }
+}`;
+
+export const CLOUDS_BAKE_FS = /* glsl */`
+uniform float uSeed; varying vec2 vUv;
+${NOISE}${UV}
+void main(){
+  vec3 p=uvToDir(vUv);
+  vec3 q=p*1.8+uSeed;
+  vec3 w=vec3(fbm(q,4),fbm(q+5.3,4),fbm(q+9.1,4));
+  float c=fbm(q*1.4+w*1.3,8);
+  float bands=0.10*cos(abs(p.y)*7.2);
+  float cov=smoothstep(0.08,0.5,c+bands-0.02);
+  cov*=0.55+0.45*smoothstep(-0.35,0.25,fbm(p*16.0+uSeed+2.0,5));
+  cov=pow(cov,1.2);
+  gl_FragColor=vec4(cov,cov,cov,1.0);
+}`;
+
+// ---------------------------------------------------------------- rendu de la planète d'origine
 
 export const BODY_VS = /* glsl */`
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
@@ -59,87 +165,169 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 
-// uType : 0 planète tellurique habitable, 1 roche nue, 2 géante gazeuse.
-export const PLANET_FS = /* glsl */`
-uniform vec3 uSun; uniform float uSeed; uniform int uType;
-uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform vec3 uC4;
-uniform float uDev; uniform float uFlash; uniform vec3 uLight;
+export const HOME_FS = /* glsl */`
+uniform sampler2D uAlbedo; uniform sampler2D uNormal; uniform sampler2D uClouds;
+uniform vec3 uSun; uniform vec3 uLight; uniform mat3 uRot; uniform float uCloudRot; uniform float uDev;
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
-${NOISE}
+${UV}
+vec3 rotY(vec3 p,float a){return vec3(cos(a)*p.x+sin(a)*p.z,p.y,-sin(a)*p.x+cos(a)*p.z);}
 void main(){
   vec3 p=normalize(vObj);
-  vec3 N=normalize(vN); vec3 L=normalize(uSun-vW); vec3 V=normalize(cameraPosition-vW);
-  float ndl=dot(N,L);
-  vec3 albedo; float spec=0.; float land=0.;
-  if(uType==0){
-    float h=fbm6(p*1.7+uSeed)+fbm4(p*7.0+uSeed*2.0)*0.10;
-    if(h<0.0){
-      albedo=mix(uC2,uC1,smoothstep(0.0,-0.35,h));
-      albedo=mix(albedo,uC2*1.6,smoothstep(-0.04,0.0,h)*0.6);
-      spec=1.0;
-    } else {
-      land=1.0;
-      albedo=mix(uC3,uC4,smoothstep(0.0,0.4,h));
-      float dry=fbm4(p*3.0+uSeed+5.0);
-      albedo=mix(albedo,vec3(0.52,0.42,0.28),smoothstep(0.05,0.4,dry)*(1.0-abs(p.y))*0.8);
-      albedo=mix(albedo,vec3(0.36,0.33,0.30),smoothstep(0.32,0.55,h));
-    }
-    float ice=smoothstep(0.84,0.9,abs(p.y)+fbm4(p*5.0)*0.08);
-    albedo=mix(albedo,vec3(0.70,0.75,0.82),ice);
-    spec*=1.0-ice;
-  } else if(uType==1){
-    float h=fbm6(p*2.6+uSeed);
-    float cr=smoothstep(0.55,0.72,snoise(p*9.0+uSeed)*0.5+0.5);
-    albedo=mix(uC1,uC2,clamp(h*0.7+0.5,0.0,1.0));
-    albedo*=1.0-cr*0.3;
-    land=1.0;
-  } else {
-    float turb=fbm6(p*vec3(1.4,4.0,1.4)+uSeed)*0.9;
-    float b=sin((p.y*6.0+turb)*3.14159)*0.5+0.5;
-    albedo=mix(uC1,uC2,b);
-    albedo=mix(albedo,uC3,smoothstep(0.1,0.6,fbm4(p*vec3(3.0,9.0,3.0)+uSeed+3.0))*0.55);
-    float storm=1.0-smoothstep(0.06,0.14,length(vec2(p.x-0.75,(p.y+0.32)*1.6)+vec2(p.z*0.0)));
-    albedo=mix(albedo,uC4,storm*step(0.0,p.z)*0.9);
-  }
-  float diff=clamp(ndl*1.1+0.04,0.0,1.0);
-  vec3 col=albedo*uLight*diff+albedo*0.012;
+  vec2 uv=dirToUv(p);
+  vec4 at=texture2D(uAlbedo,uv);
+  vec3 alb=pow(at.rgb,vec3(2.2));
+  float ocean=at.a;
+  vec4 nt=texture2D(uNormal,uv);
+  vec3 N=normalize(uRot*normalize(nt.xyz*2.0-1.0));
+  vec3 Ng=normalize(vN);
+  vec3 L=normalize(uSun-vW); vec3 V=normalize(cameraPosition-vW);
+  float ndlG=dot(Ng,L), ndl=dot(N,L);
+  float term=smoothstep(-0.03,0.1,ndlG);
+  vec3 Lo=transpose(uRot)*L;
+  float shadow=texture2D(uClouds,dirToUv(normalize(rotY(p,uCloudRot)+rotY(Lo,uCloudRot)*0.008))).r;
+  vec3 col=alb*uLight*max(ndl,0.0)*term*(1.0-shadow*0.6);
   vec3 H=normalize(L+V);
-  col+=uLight*pow(max(dot(N,H),0.0),70.0)*spec*0.45*step(0.0,ndl);
-  float night=1.0-smoothstep(-0.15,0.1,ndl);
-  if(uDev>0.0){
-    float n=snoise(p*60.0+uSeed)*0.5+0.5;
-    float m=fbm4(p*6.0+uSeed+11.0)*0.5+0.5;
-    float v=n*0.55+m*0.45;
-    float th=1.0-uDev*0.6;
-    float lit=smoothstep(th,th+0.04,v)*land;
-    col+=vec3(0.35,0.85,1.0)*lit*(0.2+night*2.4);
-  }
-  float fr=pow(1.0-max(dot(N,V),0.0),3.0);
-  col+=vec3(0.4,0.9,1.0)*fr*uFlash*1.6;
+  float nh=max(dot(Ng,H),0.0);
+  float fres=0.02+0.98*pow(1.0-max(dot(Ng,V),0.0),5.0);
+  col+=uLight*(pow(nh,220.0)*2.2+pow(nh,30.0)*0.05)*ocean*term*(1.0-shadow)*(0.35+fres);
+  col+=alb*0.0015;
+  float night=1.0-smoothstep(-0.14,0.03,ndlG);
+  float thr=mix(0.32,-0.04,uDev);
+  float lit=smoothstep(thr,thr+0.12,nt.a)*step(0.001,uDev);
+  col+=vec3(1.0,0.66,0.36)*lit*night*(0.3+nt.a)*1.5*(1.0-shadow*0.6);
+  col+=alb*0.004*night;
   gl_FragColor=vec4(col,1.0);
 }`;
 
 export const CLOUDS_FS = /* glsl */`
-uniform vec3 uSun; uniform float uTime; uniform float uSeed; uniform vec3 uLight;
+uniform sampler2D uClouds; uniform vec3 uSun; uniform vec3 uLight;
+varying vec3 vObj; varying vec3 vN; varying vec3 vW;
+${UV}
+void main(){
+  float c=texture2D(uClouds,dirToUv(normalize(vObj))).r;
+  vec3 N=normalize(vN); vec3 L=normalize(uSun-vW);
+  float ndl=dot(N,L);
+  float lit=smoothstep(-0.1,0.2,ndl)*(0.3+0.7*max(ndl,0.0));
+  vec3 tint=mix(vec3(1.0,0.5,0.25),vec3(1.0),smoothstep(-0.02,0.22,ndl));
+  gl_FragColor=vec4(uLight*tint*lit*0.92,c*0.96);
+}`;
+
+// Diffusion atmosphérique (Rayleigh + Mie, simple diffusion), d'après glsl-atmosphere (R. Toth, domaine public).
+export const ATMO_FS = /* glsl */`
+uniform vec3 uCenter; uniform vec3 uSun; uniform float uRp; uniform float uRa;
+uniform vec3 uKR; uniform float uKM; uniform float uShR; uniform float uShM; uniform float uISun;
+varying vec3 vObj; varying vec3 vN; varying vec3 vW;
+#define IS 16
+#define JS 8
+vec2 rsi(vec3 r0,vec3 rd,float sr){
+  float b=2.0*dot(rd,r0); float c=dot(r0,r0)-sr*sr; float d=b*b-4.0*c;
+  if(d<0.0) return vec2(1e5,-1e5);
+  float s=sqrt(d); return vec2((-b-s)*0.5,(-b+s)*0.5);
+}
+void main(){
+  vec3 r0=cameraPosition-uCenter;
+  vec3 r=normalize(vW-cameraPosition);
+  vec3 pSun=normalize(uSun-uCenter);
+  vec2 p=rsi(r0,r,uRa);
+  if(p.x>p.y){ gl_FragColor=vec4(0.0); return; }
+  vec2 pp=rsi(r0,r,uRp);
+  if(pp.x<pp.y && pp.x>0.0) p.y=min(p.y,pp.x);
+  p.x=max(p.x,0.0);
+  float iStep=(p.y-p.x)/float(IS);
+  float iTime=p.x, iOdR=0.0, iOdM=0.0;
+  vec3 totR=vec3(0.0), totM=vec3(0.0);
+  float mu=dot(r,pSun), mumu=mu*mu, g=0.76, gg=g*g;
+  float pR=3.0/(50.2654825)*(1.0+mumu);
+  float pM=3.0/(25.1327412)*((1.0-gg)*(mumu+1.0))/(pow(1.0+gg-2.0*mu*g,1.5)*(2.0+gg));
+  for(int i=0;i<IS;i++){
+    vec3 iPos=r0+r*(iTime+iStep*0.5);
+    float iH=length(iPos)-uRp;
+    float odR=exp(-iH/uShR)*iStep, odM=exp(-iH/uShM)*iStep;
+    iOdR+=odR; iOdM+=odM;
+    float jStep=rsi(iPos,pSun,uRa).y/float(JS);
+    float jTime=0.0, jOdR=0.0, jOdM=0.0;
+    for(int j=0;j<JS;j++){
+      vec3 jPos=iPos+pSun*(jTime+jStep*0.5);
+      float jH=max(length(jPos)-uRp,-0.02);
+      jOdR+=exp(-jH/uShR)*jStep; jOdM+=exp(-jH/uShM)*jStep;
+      jTime+=jStep;
+    }
+    vec3 attn=exp(-(uKM*(iOdM+jOdM)+uKR*(iOdR+jOdR)));
+    totR+=odR*attn; totM+=odM*attn;
+    iTime+=iStep;
+  }
+  vec3 col=uISun*(pR*uKR*totR+pM*uKM*totM);
+  gl_FragColor=vec4(col,1.0);
+}`;
+
+// Aurores polaires (collecteurs magnétosphériques).
+export const AURORA_FS = /* glsl */`
+uniform vec3 uSun; uniform float uTime; uniform float uAur;
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
 ${NOISE}
 void main(){
   vec3 p=normalize(vObj);
-  float c=fbm6(p*2.3+vec3(uTime*0.004,0.0,uSeed))+fbm4(p*7.0+uSeed)*0.25;
-  float a=smoothstep(0.08,0.55,c)*0.9;
-  vec3 N=normalize(vN); vec3 L=normalize(uSun-vW);
-  float diff=clamp(dot(N,L)*1.1+0.05,0.0,1.0);
-  gl_FragColor=vec4(uLight*diff*0.82+0.01,a*(0.25+0.75*diff)*0.9);
+  float lon=atan(p.z,p.x);
+  float lat=abs(p.y);
+  float hemi=p.y>0.0?1.0:7.0;
+  float wob=snoise(vec3(lon*2.0,uTime*0.05,hemi))*0.012;
+  float ring=exp(-pow((lat-0.925+wob)/0.012,2.0));
+  float cur=snoise(vec3(lon*9.0,uTime*0.12,hemi))*0.5+0.5;
+  cur=pow(cur,2.0)*(0.55+0.45*(snoise(vec3(lon*60.0,uTime*0.5,hemi+3.0))*0.5+0.5));
+  vec3 N=normalize(vN); vec3 L=normalize(uSun-vW); vec3 V=normalize(cameraPosition-vW);
+  float night=1.0-smoothstep(-0.25,0.15,dot(N,L));
+  float limb=0.5+0.5/max(abs(dot(N,V)),0.3);
+  vec3 c=mix(vec3(0.1,1.0,0.4),vec3(0.8,0.2,0.5),smoothstep(0.92,0.95,lat)*0.3)*ring*cur*night*limb*uAur*0.9;
+  gl_FragColor=vec4(c,1.0);
 }`;
 
-export const ATMO_FS = /* glsl */`
+// ---------------------------------------------------------------- autres corps (procédural en direct)
+
+// uType : 1 roche nue, 2 géante gazeuse.
+export const PLANET_FS = /* glsl */`
+uniform vec3 uSun; uniform float uSeed; uniform int uType;
+uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; uniform vec3 uC4;
+uniform float uDev; uniform vec3 uLight;
+varying vec3 vObj; varying vec3 vN; varying vec3 vW;
+${NOISE}
+void main(){
+  vec3 p=normalize(vObj);
+  vec3 N=normalize(vN); vec3 L=normalize(uSun-vW);
+  float ndl=dot(N,L);
+  vec3 albedo;
+  if(uType==1){
+    float h=fbm(p*2.4+uSeed,7);
+    float cr=smoothstep(0.6,0.75,snoise(p*11.0+uSeed)*0.5+0.5);
+    float mare=smoothstep(0.05,0.25,fbm(p*1.3+uSeed+4.0,4));
+    albedo=mix(uC1,uC2,clamp(h*0.6+0.55,0.0,1.0));
+    albedo=mix(albedo,uC1*0.7,mare*0.6);
+    albedo*=1.0-cr*0.25;
+  } else {
+    float turb=fbm(p*vec3(1.6,5.0,1.6)+uSeed,7)*0.7;
+    float b=sin((p.y*7.0+turb)*3.14159)*0.5+0.5;
+    albedo=mix(uC1,uC2,b);
+    albedo=mix(albedo,uC3,smoothstep(0.1,0.6,fbm(p*vec3(3.0,11.0,3.0)+uSeed+3.0,5))*0.45);
+    float storm=1.0-smoothstep(0.05,0.12,length(vec2(p.x-0.75,(p.y+0.32)*1.7)));
+    albedo=mix(albedo,uC4,storm*step(0.0,p.z)*0.8);
+  }
+  float diff=max(ndl,0.0)*smoothstep(-0.05,0.08,ndl);
+  vec3 col=albedo*uLight*diff+albedo*0.002;
+  if(uDev>0.0){
+    float n=snoise(p*70.0+uSeed)*0.5+0.5, m=fbm(p*6.0+uSeed+11.0,4)*0.5+0.5;
+    float th=1.0-uDev*0.55;
+    float lit=smoothstep(th,th+0.04,n*0.5+m*0.5);
+    col+=vec3(1.0,0.66,0.34)*lit*(1.0-smoothstep(-0.15,0.05,ndl))*1.2;
+  }
+  gl_FragColor=vec4(col,1.0);
+}`;
+
+export const RIM_FS = /* glsl */`
 uniform vec3 uSun; uniform vec3 uColor; uniform float uStr;
 varying vec3 vObj; varying vec3 vN; varying vec3 vW;
 void main(){
   vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW); vec3 L=normalize(uSun-vW);
-  float fr=pow(1.0-abs(dot(N,V)),2.6);
-  float lit=smoothstep(-0.35,0.5,dot(N,L));
-  gl_FragColor=vec4(uColor*fr*lit*uStr,1.0);
+  float fr=pow(1.0-abs(dot(N,V)),4.0);
+  gl_FragColor=vec4(uColor*fr*smoothstep(-0.3,0.5,dot(N,L))*uStr,1.0);
 }`;
 
 export const SUN_FS = /* glsl */`
@@ -149,51 +337,89 @@ varying vec3 vObj; varying vec3 vN; varying vec3 vW;
 ${NOISE}
 void main(){
   vec3 p=normalize(vObj);
-  float n=fbm4(p*4.0+vec3(0.0,uTime*0.02,0.0));
-  float g=snoise(p*28.0+vec3(uTime*0.08))*0.5+0.5;
-  vec3 c=mix(uC1,uC2,clamp(n*0.6+0.5+g*0.25,0.0,1.0));
+  float n=fbm(p*4.0+vec3(0.0,uTime*0.02,0.0),4);
+  float g=snoise(p*40.0+vec3(uTime*0.06))*0.5+0.5;
+  vec3 c=mix(uC1,uC2,clamp(0.7+n*0.3+g*0.15,0.0,1.0));
   vec3 N=normalize(vN); vec3 V=normalize(cameraPosition-vW);
   float mu=max(dot(N,V),0.0);
-  c*=0.45+0.55*pow(mu,0.45);
-  c=mix(c,uC3*(0.8+g*0.6),uCat*0.65);
-  gl_FragColor=vec4(c*(2.6+uFlash*2.0),1.0);
+  c*=0.4+0.6*pow(mu,0.5);
+  c=mix(c,uC3*(0.85+g*0.3),uCat*0.55);
+  gl_FragColor=vec4(c*(3.0+uFlash),1.0);
 }`;
 
 export const RING_VS = /* glsl */`
-varying vec3 vObj;
-void main(){ vObj=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
+varying vec3 vObj; varying vec3 vW;
+void main(){ vObj=position; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
 export const RING_FS = /* glsl */`
-uniform float uIn; uniform float uOut; uniform vec3 uC; uniform float uSeed;
-varying vec3 vObj;
+uniform float uIn; uniform float uOut; uniform vec3 uC; uniform float uSeed; uniform vec3 uLight;
+varying vec3 vObj; varying vec3 vW;
 ${NOISE}
 void main(){
   float r=length(vObj.xy);
   float t=(r-uIn)/(uOut-uIn);
   float band=snoise(vec3(r*5.0,uSeed,0.0))*0.5+0.5;
-  band=mix(band,snoise(vec3(r*23.0,uSeed,1.0))*0.5+0.5,0.35);
-  float gap=1.0-smoothstep(0.02,0.0,abs(t-0.62))*0.9;
-  float a=smoothstep(0.0,0.04,t)*smoothstep(1.0,0.92,t)*(0.15+0.7*band)*gap;
-  gl_FragColor=vec4(uC*(0.5+band*0.6),a*0.85);
+  band=mix(band,snoise(vec3(r*31.0,uSeed,1.0))*0.5+0.5,0.4);
+  float gap=1.0-(1.0-smoothstep(0.0,0.025,abs(t-0.62)))*0.9;
+  float a=smoothstep(0.0,0.04,t)*smoothstep(1.0,0.93,t)*(0.15+0.75*band)*gap;
+  gl_FragColor=vec4(uC*uLight*(0.35+band*0.5),a*0.9);
 }`;
+
+// ---------------------------------------------------------------- ciel
 
 export const SKY_VS = /* glsl */`
 varying vec3 vObj;
 void main(){ vObj=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
 
-export const SKY_FS = /* glsl */`
-varying vec3 vObj;
+// Fond diffus (Voie lactée, poussières, nébuleuses), cuit une fois dans une cubemap.
+export const SKY_BAKE_FS = /* glsl */`
+uniform mat3 uGal; varying vec3 vObj;
 ${NOISE}
 void main(){
+  vec3 d=uGal*normalize(vObj);
+  float b=d.y, l=atan(d.z,d.x);
+  float core=exp(-l*l*0.9);
+  float width=0.085+0.06*core;
+  float warp=fbm(d*3.0,4)*0.045;
+  float band=exp(-pow((b+warp)/width,2.0));
+  float bulge=exp(-(b*b/0.02+l*l/0.09));
+  float mot=fbm(d*9.0,6)*0.5+0.5;
+  float glow=band*(0.25+0.75*core)*(0.35+0.9*mot)+bulge*0.9;
+  float dust=smoothstep(0.48,0.72,fbm(d*7.0+vec3(fbm(d*3.0,3)),7)*0.5+0.5);
+  float lane=exp(-pow((b-0.006+fbm(d*5.0,4)*0.035)/(width*0.28),2.0));
+  glow*=1.0-clamp(dust*band*0.85+lane*0.6*(0.4+0.6*mot),0.0,0.94);
+  vec3 col=mix(vec3(0.62,0.66,0.78),vec3(1.0,0.86,0.66),core*0.8+bulge*0.2)*glow*0.12;
+  float neb=pow(max(fbm(d*5.0+11.0,6),0.0),3.0)*band;
+  col+=vec3(0.85,0.18,0.22)*neb*0.25;
+  float neb2=pow(max(fbm(d*3.5+31.0,6)-0.1,0.0),3.0)*(0.2+band);
+  col+=vec3(0.12,0.35,0.45)*neb2*0.08;
+  col+=vec3(0.0006,0.0007,0.0012);
+  gl_FragColor=vec4(col,1.0);
+}`;
+
+// Ciel affiché : fond cuit + étoiles nettes calculées au pixel près.
+export const SKY_FS = /* glsl */`
+uniform samplerCube uDiffuse; uniform float uPix;
+varying vec3 vObj;
+vec3 h33(vec3 p){p=fract(p*vec3(0.1031,0.1030,0.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
+vec3 stars(vec3 d,float s,float prob,float bright,float size){
+  vec3 c=floor(d*s);
+  vec3 h=h33(c);
+  if(h.x>prob) return vec3(0.0);
+  vec3 sp=normalize(c+0.25+0.5*h33(c+17.13));
+  float dist=length(d-sp);
+  float r=uPix*size;
+  float m=pow(h.y,14.0)*bright+0.004*bright;
+  vec3 tint=mix(vec3(0.72,0.82,1.0),vec3(1.0,0.82,0.62),h.z);
+  tint=mix(tint,vec3(1.0),0.4);
+  return tint*m*exp(-dist*dist/(r*r));
+}
+void main(){
   vec3 d=normalize(vObj);
-  float n=fbm4(d*2.2+3.0);
-  float m=fbm4(d*4.5+11.0);
-  float band=exp(-pow(d.y*2.4+n*0.7,2.0)*1.4);
-  vec3 c=mix(vec3(0.12,0.03,0.20),vec3(0.02,0.13,0.20),smoothstep(-0.3,0.4,m));
-  float dens=smoothstep(-0.15,0.7,n+0.3*m)*band;
-  float dust=smoothstep(0.05,0.45,fbm4(d*9.0+2.0));
-  vec3 col=c*dens*1.5*(1.0-dust*0.65);
-  col+=vec3(0.30,0.08,0.32)*pow(max(n+0.15,0.0),3.0)*band*0.9;
-  col+=vec3(0.003,0.003,0.008);
+  vec3 col=textureCube(uDiffuse,d).rgb;
+  float dens=clamp(dot(col,vec3(4.0)),0.0,1.0);
+  col+=stars(d,520.0,0.05+0.35*dens,0.9,0.65);
+  col+=stars(d,200.0,0.12+0.2*dens,2.0,0.7);
+  col+=stars(d,70.0,0.22,5.0,0.8);
   gl_FragColor=vec4(col,1.0);
 }`;

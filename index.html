@@ -12,9 +12,10 @@
 <body>
 <main id="scene">
   <header id="hud">
-    <div id="am">0</div>
-    <div id="am-label">antimatière</div>
-    <div id="rate">0 par seconde</div>
+    <div id="am-label">Réserve d'antimatière</div>
+    <div id="am">0 ng</div>
+    <div id="rate">+0 ng/s</div>
+    <div id="energy"></div>
     <div id="buffs"></div>
   </header>
   <nav id="views" hidden>
@@ -45,7 +46,7 @@
   </section>
 </aside>
 <div id="tooltip"></div>
-<div id="anomaly"></div>
+<div id="anomaly"><div class="ret"></div><div class="tag">UHECR · cliquer pour capturer</div></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import {
   state, B, U, rate, prodEach, clickValue, costOf, buy, upgradesAvailable, buyUpgrade,
   phaseInfo, expand, addBuff, reset, save, DEV,
 } from './game.js';
-import { fmt, duration } from './format.js';
+import { duration, mass, energy, tnt } from './format.js';
 
 const $ = (s) => document.querySelector(s);
 let qty = 1, tab = 0, listSig = '', upSig = null;
@@ -79,17 +79,17 @@ function renderList() {
     listSig = sig;
     $('#blist').innerHTML = vis.map(({ b, known }) => known
       ? `<div class="bld" data-id="${b.id}" style="--c:${b.color}">
-           <div class="ico">${b.icon}</div>
+           <div class="ico">${b.code}</div>
            <div class="info"><div class="name">${b.name}</div><div class="cost"><span></span></div></div>
            <div class="count"></div>
          </div>`
-      : `<div class="bld unknown"><div class="ico">?</div><div class="info"><div class="name">???</div>
-           <div class="cost"><span>${fmt(b.cost)}</span></div></div><div class="count"></div></div>`).join('');
+      : `<div class="bld unknown"><div class="ico">···</div><div class="info"><div class="name">???</div>
+           <div class="cost"><span>${mass(b.cost)}</span></div></div><div class="count"></div></div>`).join('');
   }
   for (const row of document.querySelectorAll('#blist .bld[data-id]')) {
     const b = B[row.dataset.id];
     const c = costOf(b, qty);
-    row.querySelector('.cost span').textContent = fmt(c);
+    row.querySelector('.cost span').textContent = mass(c);
     row.querySelector('.count').textContent = state.owned[b.id] || '';
     row.classList.toggle('poor', state.am < c);
   }
@@ -109,7 +109,7 @@ function renderUpgrades() {
 
 function renderTabs() {
   const html = PHASES.map((p, i) => `<button data-t="${i}" class="${i === tab ? 'on' : ''}" ${i > state.phase ? 'disabled' : ''}>
-    ${i > state.phase ? '🔒 ' : ''}${p.name}</button>`).join('');
+    ${p.name}</button>`).join('');
   if ($('#tabs').dataset.sig !== html) { $('#tabs').innerHTML = html; $('#tabs').dataset.sig = html; }
 }
 
@@ -121,14 +121,14 @@ function showTip(t) {
   const tip = $('#tooltip');
   if (t.classList.contains('up')) {
     const u = U[t.dataset.id];
-    tip.innerHTML = `<div class="tt-head"><b>${u.name}</b><span class="${state.am < u.cost ? 'red' : ''}">${fmt(u.cost)}</span></div>
+    tip.innerHTML = `<div class="tt-head"><b>${u.name}</b><span class="${state.am < u.cost ? 'red' : ''}">${mass(u.cost)}</span></div>
       <div class="tt-desc">${u.desc}</div>`;
   } else {
     const b = B[t.dataset.id];
     const n = state.owned[b.id], each = prodEach(b.id), tot = each * n, r = rate();
-    tip.innerHTML = `<div class="tt-head"><b>${b.name}</b><span class="${state.am < costOf(b, qty) ? 'red' : ''}">${fmt(costOf(b, qty))}</span></div>
+    tip.innerHTML = `<div class="tt-head"><b>${b.name}</b><span class="${state.am < costOf(b, qty) ? 'red' : ''}">${mass(costOf(b, qty))}</span></div>
       <div class="tt-desc">${b.desc}</div>
-      <div class="tt-stats">Chacun produit <b>${fmt(each, 1)}</b> /s${n ? `<br>${n} produisent <b>${fmt(tot, 1)}</b> /s (${r ? Math.round((tot / r) * 100) : 0} % du total)` : ''}</div>`;
+      <div class="tt-stats">Unité : <b>${mass(each)}/s</b>${n ? `<br>${n} en service : <b>${mass(tot)}/s</b> (${r ? Math.round((tot / r) * 100) : 0} % du total)` : ''}</div>`;
   }
   tip.style.display = 'block';
   const r = t.getBoundingClientRect();
@@ -142,8 +142,9 @@ function hideTip() { tipFor = null; $('#tooltip').style.display = 'none'; }
 // ---------- Compteur et objectif ----------
 
 function renderHud() {
-  $('#am').textContent = fmt(Math.floor(state.am));
-  $('#rate').textContent = `${fmt(rate(), 1)} par seconde`;
+  $('#am').textContent = mass(state.am, true);
+  $('#rate').textContent = `+${mass(rate())}/s`;
+  $('#energy').textContent = `${energy(state.am)} · ${tnt(state.am)} TNT`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
     .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
@@ -158,9 +159,9 @@ function renderHud() {
     $('#expand').hidden = true;
   } else {
     goal.className = p.ready ? 'ready' : '';
-    $('#goal-label').textContent = p.ready ? `Prêt : ${p.next} est à portée.` : `Objectif : ${p.next}`;
+    $('#goal-label').textContent = p.ready ? `Seuil atteint : ${p.next} est à portée` : `Objectif · ${p.next}`;
     $('#goal-fill').style.width = `${(p.progress * 100).toFixed(2)}%`;
-    $('#goal-num').textContent = `${fmt(Math.min(state.total, p.goal))} / ${fmt(p.goal)} produits`;
+    $('#goal-num').textContent = `${mass(Math.min(state.total, p.goal))} / ${mass(p.goal)} produits`;
     $('#expand').hidden = !p.ready;
     $('#expand').textContent = p.cta;
   }
@@ -188,7 +189,7 @@ export function setTab(t) { tab = t; refresh(true); }
 export function floatText(x, y, g) {
   const f = document.createElement('div');
   f.className = 'float';
-  f.textContent = `+${fmt(g, 1)}`;
+  f.textContent = `+${mass(g)}`;
   f.style.left = `${x + (Math.random() - 0.5) * 30}px`;
   f.style.top = `${y - 10}px`;
   document.body.appendChild(f);
@@ -243,12 +244,12 @@ function clickAnomaly(e) {
   scheduleAnomaly();
   state.anomalies++;
   if (Math.random() < 0.5 && rate() > 0) {
-    addBuff('prod', 7, 45, 'Surcharge ×7');
-    toast('<b>Surcharge du réacteur</b><br>Production ×7 pendant 45 secondes.');
+    addBuff('prod', 7, 45, 'Flux ×7');
+    toast('<b>Rayon cosmique capturé</b><br>Gerbe de particules exploitée : production ×7 pendant 45 s.');
   } else {
     const g = Math.max(13, Math.min(state.am * 0.15, rate() * 900) + 13);
     state.am += g; state.total += g;
-    toast(`<b>Fragment d'antimatière</b><br>+${fmt(g)} récupérés.`);
+    toast(`<b>Antinoyau capturé</b><br>+${mass(g)} récupérés dans la gerbe.`);
     floatText(e.clientX, e.clientY, g);
   }
   save();
@@ -256,7 +257,7 @@ function clickAnomaly(e) {
 
 export function offlineReport(r) {
   if (r && r.secs > 60 && r.gain > 0) {
-    toast(`<b>Pendant votre absence (${duration(r.secs)})</b><br>+${fmt(r.gain)} d'antimatière produits.`, 9);
+    toast(`<b>Pendant votre absence (${duration(r.secs)})</b><br>+${mass(r.gain)} d'antimatière produits.`, 9);
   }
 }
 export { clickValue };

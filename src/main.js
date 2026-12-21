@@ -30,7 +30,7 @@ UI.offlineReport(offline);
 let last = performance.now();
 let lastUi = 0, lastSave = Date.now();
 function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   Scene.update(dt, state.owned);
   if (now - lastUi > 100) { lastUi = now; UI.refresh(); UI.updateAnomaly(); }
@@ -55,5 +55,7 @@ if (DEV) {
     give(n) { state.am += n; state.total += n; },
     all(n = 10) { for (const k in state.owned) state.owned[k] += n; invalidate(); },
     view: (v) => { state.view = v; Scene.setView(v); },
+    scene: Scene._debug,
+    follow: Scene._follow,
   };
 }
