@@ -15,6 +15,7 @@ puis à l'échelle du système solaire, de la galaxie, de l'amas… jusqu'à l'a
 - `src/scene.js` + `src/shaders.js` : rendu 3D (étoile, autres planètes, ciel, carte du système).
 - `src/bake.js` : textures de la planète d'origine (relief, biomes, nuages, lumières) et fond du ciel, calculées une fois au chargement.
 - `src/stations.js` : stations laser géostationnaires (faisceaux continus, couleur selon le palier), plateformes du vide, anneaux d'accélérateur.
+- `src/aurora.js` : aurores en 3D (rideaux) et ovale auroral, d'où sortent les lignes du champ magnétique.
 - `src/ui.js` : compteur, panneau de production, objectif de phase, pop-up de déblocage, anomalies.
 - `vendor/fonts` : police Rajdhani (licence OFL).
 

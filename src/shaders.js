@@ -2,7 +2,7 @@
 // au chargement (passes de « cuisson »), le rendu par image ne fait que les lire.
 
 // Bruit simplex 3D (Ashima Arts / Stefan Gustavson, licence MIT).
-const NOISE = /* glsl */`
+export const NOISE = /* glsl */`
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
 vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
 vec4 permute(vec4 x){return mod289(((x*34.0)+10.0)*x);}
@@ -271,13 +271,14 @@ void main(){
   float lat=abs(p.y);
   float hemi=p.y>0.0?1.0:7.0;
   float wob=snoise(vec3(lon*2.0,uTime*0.05,hemi))*0.012;
-  float ring=exp(-pow((lat-0.925+wob)/0.012,2.0));
+  float lamO=radians(64.0)+radians(2.5)*sin(2.0*lon+0.7)+radians(1.2)*sin(5.0*lon+2.1); // même ovale que aurora.js
+  float ring=exp(-pow((asin(lat)-lamO-0.01+wob)/0.022,2.0));
   float cur=snoise(vec3(lon*9.0,uTime*0.12,hemi))*0.5+0.5;
   cur=pow(cur,2.0)*(0.55+0.45*(snoise(vec3(lon*60.0,uTime*0.5,hemi+3.0))*0.5+0.5));
   vec3 N=normalize(vN); vec3 L=normalize(uSun-vW); vec3 V=normalize(cameraPosition-vW);
   float night=1.0-smoothstep(-0.25,0.15,dot(N,L));
   float limb=0.5+0.5/max(abs(dot(N,V)),0.3);
-  vec3 c=mix(vec3(0.1,1.0,0.4),vec3(0.8,0.2,0.5),smoothstep(0.92,0.95,lat)*0.3)*ring*cur*night*limb*uAur*0.9;
+  vec3 c=mix(vec3(0.1,1.0,0.4),vec3(0.8,0.2,0.5),0.0)*ring*cur*night*limb*uAur*0.45;
   gl_FragColor=vec4(c,1.0);
 }`;
 

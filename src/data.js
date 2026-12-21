@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.3.3';
+export const VERSION = '0.3.4';
 
 export const PHASES = [
   { id: 'planete', num: 'I', name: 'Planète', goal: 1e7, next: 'le système solaire', cta: 'Étendre au système solaire' },

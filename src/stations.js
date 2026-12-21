@@ -3,6 +3,7 @@
 // anneaux d'accélérateur au sol, plateformes d'extraction du vide. Modèles simples, faits de primitives.
 import * as THREE from 'three';
 import { LASER_COLORS } from './data.js';
+import { ovalLat } from './aurora.js';
 
 const TAU = Math.PI * 2;
 const Y = new THREE.Vector3(0, 1, 0);
@@ -97,7 +98,7 @@ function orbitPos(o, t, out) {
 }
 
 const SCALE = 0.0065;
-const MAX_LASERS = 24, MAX_FIELD = 12, MAX_RINGS = 16, MAX_PLATFORMS = 8;
+const MAX_LASERS = 24, MAX_FIELD = 20, MAX_RINGS = 16, MAX_PLATFORMS = 8;
 
 // Enveloppe d'un sursaut de puissance : montée brève, retombée plus lente.
 const surge = (dt) => (dt < 0 ? 0 : dt < 0.06 ? dt / 0.06 : Math.exp(-(dt - 0.06) * 6));
@@ -153,9 +154,11 @@ export class Installations {
     const trapMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.45, 0.7, 1.8), transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < MAX_FIELD; i++) {
-      const L = 1.55 + ((i * 0.618034) % 1) * 0.85;      // altitude de la ligne à l'équateur
+      // Comme sur une vraie planète, les lignes sortent de l'ovale auroral : leur pied est sur l'ovale,
+      // et la forme dipolaire r = L cos²(lat) fixe leur altitude à l'équateur.
       const phi = i * 2.399963 + 0.3;                  // longitude (angle d'or)
-      const lam0 = Math.acos(Math.sqrt(1.003 / L));     // latitude où la ligne touche le sol
+      const lam0 = ovalLat(phi);                       // latitude du pied de la ligne
+      const L = 1.0015 / Math.cos(lam0) ** 2;
       const at = (lam, out = new THREE.Vector3()) => {
         const r = L * Math.cos(lam) ** 2;
         return out.set(r * Math.cos(lam) * Math.cos(phi), r * Math.sin(lam), r * Math.cos(lam) * Math.sin(phi));
@@ -188,7 +191,7 @@ export class Installations {
         return { ring, glow, at: -10 };
       });
       const pulse = this.makeSprite(geo, new THREE.Color(1.0, 1.5, 3.2));
-      this.field.push({ line, traps, pulse, at, lam0, period: rand(2.2, 3.6), ph: rand(0, 10), last: -1 });
+      this.field.push({ line, traps, pulse, at, lam0, period: rand(3.5, 5.5), ph: rand(0, 10), last: -1 });
     }
 
     // --- Accélérateurs : anneaux au sol, deux paquets en sens contraire, collision au détecteur ---
@@ -350,7 +353,7 @@ export class Installations {
     }
 
     // Pièges : chaque antiproton part du sommet de la ligne de champ et accélère jusqu'au piège.
-    const nF = counts.magneto > 0 ? Math.min(MAX_FIELD, 2 + Math.floor(counts.magneto / 4)) : 0;
+    const nF = counts.magneto > 0 ? Math.min(MAX_FIELD, 3 + Math.floor(counts.magneto / 3)) : 0;
     this.field.forEach((F, i) => {
       const on = i < nF;
       F.line.visible = F.pulse.visible = on;
