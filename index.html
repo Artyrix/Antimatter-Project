@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Antimatière</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<main id="scene">
+  <header id="hud">
+    <div id="am">0</div>
+    <div id="am-label">antimatière</div>
+    <div id="rate">0 par seconde</div>
+    <div id="buffs"></div>
+  </header>
+  <nav id="views" hidden>
+    <button data-v="planet">Planète</button>
+    <button data-v="system">Système</button>
+  </nav>
+  <div id="goal">
+    <div id="goal-row"><span id="goal-label"></span><span id="goal-num"></span></div>
+    <div id="goal-bar"><div id="goal-fill"></div></div>
+    <button id="expand" hidden></button>
+  </div>
+  <div id="banner"></div>
+  <div id="toasts"></div>
+  <footer id="menu"><span id="version"></span><button id="reset">Réinitialiser</button></footer>
+</main>
+<aside id="shop">
+  <section>
+    <h2>Améliorations</h2>
+    <div id="upgrades"></div>
+  </section>
+  <section class="grow">
+    <div class="shop-head">
+      <h2>Installations</h2>
+      <div id="qty"><button data-q="1" class="on">×1</button><button data-q="10">×10</button><button data-q="100">×100</button></div>
+    </div>
+    <div id="tabs"></div>
+    <div id="blist"></div>
+  </section>
+</aside>
+<div id="tooltip"></div>
+<div id="anomaly"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
