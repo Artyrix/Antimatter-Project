@@ -53,8 +53,8 @@ const DEFS = [
 
 const VIEWS = {
   // Vues locales : le recul est limité, pour ne jamais voir le système entier depuis un astre (l'échelle casserait).
-  planet: { dist: 4.9, min: 1.12, max: 120 }, // assez de recul pour voir d'en haut toute l'orbite de la Lune (rayon 30)
-  moon: { dist: 1.5, min: 0.31, max: 60 },
+  planet: { dist: 12, min: 1.12, max: 120 }, // assez de recul pour voir d'en haut toute l'orbite de la Lune (rayon 30)
+  moon: { dist: 3.6, min: 0.31, max: 60 },
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
   sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
@@ -713,7 +713,7 @@ export function update(dt, vis, extra = {}) {
   // Échelle locale (planète + Lune) : apparaît en reculant, s'efface vers la carte du système.
   const localBlend = THREE.MathUtils.clamp((Math.log(d) - Math.log(9)) / (Math.log(30) - Math.log(9)), 0, 1) * (1 - viewBlend);
   // Orbite de la Lune : dessinée dès qu'on recule depuis Berceau ou la Lune.
-  moonOrbit.material.opacity = (view === 'planet' || view === 'moon' || (trans && (trans.from === 'planet' || trans.from === 'moon'))) ? 0.6 * localBlend : 0;
+  moonOrbit.material.opacity = (view === 'planet' || view === 'moon' || (trans && (trans.from === 'planet' || trans.from === 'moon'))) ? 0.6 * THREE.MathUtils.clamp((Math.log(d) - Math.log(2)) / (Math.log(8) - Math.log(2)), 0, 1) * (1 - viewBlend) : 0;
   for (const l of orbitLines) l.material.opacity = l.userData.base * viewBlend;
   if (beltPts) { beltPts.material.opacity = 0.55 * viewBlend; beltPts.visible = viewBlend > 0.01; beltPts.rotation.y = -orbitTime * 0.0012; }
   grid.material.opacity = 0.3 * viewBlend;
