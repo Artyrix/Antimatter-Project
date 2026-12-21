@@ -248,21 +248,26 @@ const SWIRL_FS = /* glsl */`
 uniform float uTime, uCore, uOn;
 varying vec2 vUv;
 ${WNOISE}
+// Une couche de filaments : des stries fines le long d'une spirale logarithmique,
+// qui tournent (plus vite près du centre) et tombent lentement vers l'intérieur.
+float layer(float a, float lr, float r, float k, float w, float fall, float seed){
+  float c = a - k * lr + uTime * w * pow(max(r, .08), -1.5) * .08;
+  float v = lr * 1.3 + uTime * fall;
+  vec2 cc = vec2(cos(c), sin(c));
+  float n = fbm(vec3(cc * 3.5 + seed, v * 1.2));
+  float m = fbm(vec3(cc * 1.2 - seed, v * .5 + 7.));
+  return smoothstep(.38, .78, n) * (.45 + .55 * m);
+}
 void main(){
   float r = length(vUv);
   if (r > 1.) discard;
-  float a = atan(vUv.y, vUv.x);
-  float lr = log(max(r, 1e-3));
-  // coordonnées de spirale logarithmique ; le motif glisse vers le centre avec le temps
-  float u = a + 2.4 * lr + uTime * .12;
-  float v = lr * 1.6 + uTime * .22;
-  vec2 cs = vec2(cos(u), sin(u));
-  float n = fbm(vec3(cs * 1.6, v));
-  float arms = pow(.5 + .5 * sin(u * 2. + n * 3.), 2.);
-  float smoke = smoothstep(.22, .8, n * (.6 + .8 * arms));
-  float fade = smoothstep(1., .55, r) * smoothstep(uCore, uCore * 1.4 + .02, r);
-  float al = smoke * fade * .55 * uOn;
-  vec3 col = mix(vec3(.45, .5, .62), vec3(.75, .82, 1.), smoothstep(.6, .1, r));
+  float a = atan(vUv.y, vUv.x), lr = log(max(r, 1e-3));
+  float s = layer(a, lr, r, 2.2, 1.0, .10, 0.)
+          + layer(a, lr, r, 3.0, 1.6, .16, 3.7) * .8
+          + layer(a, lr, r, 1.6, .6, .07, 9.1) * .7;
+  float fade = smoothstep(1., .5, r) * smoothstep(uCore, uCore * 1.4 + .02, r);
+  float al = clamp(s * .42, 0., 1.) * fade * uOn;
+  vec3 col = mix(vec3(.42, .47, .58), vec3(.78, .85, 1.), smoothstep(.65, .08, r));
   gl_FragColor = vec4(col * al, al);
 }`;
 // Onde de choc de l'implosion : un anneau qui s'étend et s'efface.
@@ -372,6 +377,10 @@ export class Wormhole {
       uniforms: { uCube: { value: null }, uC: { value: this.pos }, uR: { value: 1 }, uOpen: { value: 0 }, uTime: { value: 0 } } }));
     this.throat.visible = false; this.group.add(this.throat);
     this.stage = 'germ'; this.t = 0; this.open = 0; this.size = 0; this.germR = 0;
+    // Tout ce qui est au niveau du trou (anneau, station, graine, fumée) se dessine par-dessus la lentille :
+    // seule la lumière venue de derrière est courbée.
+    for (const o of [this.ring, this.swirl, this.germ, this.shock, this.flash, this.throat]) o.traverse((c) => c.layers.set(2));
+    fill.layers.enable(2);
   }
 
   // L'autre côté : un autre système (étoile, planète annelée, nébuleuse), rendu une fois dans un cube.
@@ -491,6 +500,6 @@ export class Wormhole {
   lens() {
     if (!this.group.visible) return { pos: this.pos, R: 0, k: 0 };
     if (this.radius > 0.01) return { pos: this.pos, R: this.radius, k: Math.min(1, this.open * 1.2) };
-    return { pos: this.pos, R: this.germR, k: 0.25 };
+    return { pos: this.pos, R: this.germR, k: 0.6 };
   }
 }

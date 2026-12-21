@@ -53,7 +53,7 @@ for (const d of DEFS) {
 }
 const isBody = (v) => !!(bodies[v] && !bodies[v].def.home);
 
-let renderer, scene, camera, controls, composer, el, labelLayer, lensPass;
+let renderer, scene, camera, controls, composer, el, labelLayer, lensPass, overlayCam;
 const sunPos = new THREE.Vector3();
 let bodies = {}, home, moon, sun, sunHit, sunGlow, sky, sunLight, inst, aurora;
 let dyson, grid, geo, curtains, gasHarvest, gate, gateMarker;
@@ -215,8 +215,9 @@ function buildSun() {
   sunHit = new THREE.Mesh(new THREE.SphereGeometry(SUN_R * 3, 16, 12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   scene.add(sunHit);
   sunLight = new THREE.DirectionalLight(0xfff4e8, 3.2);
+  sunLight.layers.enable(2);
   scene.add(sunLight, sunLight.target);
-  scene.add(new THREE.AmbientLight(0x8090a8, 0.12));
+  const amb = new THREE.AmbientLight(0x8090a8, 0.12); amb.layers.enable(2); scene.add(amb);
 }
 
 function buildOrbits() {
@@ -253,7 +254,7 @@ function buildFx() {
   {
     // L'autre côté se montre dans l'axe de la vue par défaut.
     const ax = GATE_POS.clone().normalize(), sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
-    gate.prepare(renderer, ax.multiplyScalar(0.95).addScaledVector(sd, 0.2).addScaledVector(UP, 0.07).negate());
+    gate.prepare(renderer, ax.multiplyScalar(0.95).addScaledVector(sd, 0.11).addScaledVector(UP, 0.04).negate());
   }
   // Repère et étiquette de la porte sur la carte.
   gateMarker = { group: new THREE.Group(), def: { id: 'porte', name: 'Trou de ver', orbit: GATE_POS.length() } };
@@ -320,17 +321,19 @@ export function init(container, { onClick, asteroid, onView }) {
         vec2 uv = vUv;
         vec2 d = vUv - uC; d.x *= uAsp; float r = length(d);
         float ring = 0.;
-        if (uK > 0. && uRs > 0. && r > uRs * 1.002) {
-          float fall = 1. - smoothstep(uRs * 1.3, uRs * 2.1, r);   // courbure forte au bord, l'anneau reste net
-          float Rb = uRs * 1.02;
-          float b = r - uRs * uRs / r;               // lentille ponctuelle
-          if (b < Rb) b = min(2. * Rb - b, uRs * 1.45); // ce qui passerait derrière la gorge : image retournée (sans aller chercher l'anneau)
+        if (uK > 0. && uRs > 0. && r > uRs * .98) {
+          // Lentille ponctuelle : un point vu à l'angle r vient de la direction b = r - θE²/r.
+          // b < 0 : la source est de l'autre côté (image secondaire, retournée, près du bord).
+          float tE = uRs * 1.3;
+          float fall = 1. - smoothstep(uRs * 6., uRs * 12., r);
+          float b = r - tE * tE / r;
           b = mix(r, b, uK * fall);
-          float sw = uK * .35 * pow(uRs / r, 3.);     // entraînement de l'espace autour de la gorge
+          float sw = uK * .25 * pow(uRs / r, 2.);     // un peu d'entraînement : l'espace tourne avec la gorge
           vec2 n = d / r; n = vec2(n.x * cos(sw) - n.y * sin(sw), n.x * sin(sw) + n.y * cos(sw));
           vec2 nd = n * b; nd.x /= uAsp;
           uv = uC + nd;
-          ring = exp(-pow((r - uRs * 1.01) / (uRs * .02), 2.)) * smoothstep(.4, .9, uK);
+          // l'anneau d'Einstein : la lumière concentrée juste autour du rayon critique
+          ring = 0.;
         }
         vec4 c = texture2D(tDiffuse, uv);
         c.rgb += vec3(.55, .65, .9) * ring * .6;
@@ -338,6 +341,10 @@ export function init(container, { onClick, asteroid, onView }) {
       }`,
   });
   composer.addPass(lensPass);
+  // Par-dessus la lentille : ce qui est au niveau du trou (couche 2), net.
+  overlayCam = camera.clone();
+  const over = new RenderPass(scene, overlayCam); over.clear = false; over.clearDepth = true;
+  composer.addPass(over);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.4, 0.95));
   composer.addPass(new OutputPass());
 
@@ -471,7 +478,7 @@ function dirFor(v) {
     const ax = GATE_POS.clone().normalize();
     const sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
     // Depuis l'extérieur du système : l'étoile et les orbites passent derrière la gorge, la lentille les courbe.
-    return ax.multiplyScalar(0.95).addScaledVector(sd, 0.2).addScaledVector(UP, 0.07).normalize();
+    return ax.multiplyScalar(0.95).addScaledVector(sd, 0.11).addScaledVector(UP, 0.04).normalize();
   }
   if (isBody(v)) {
     // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.
@@ -659,5 +666,6 @@ export function update(dt, vis, extra = {}) {
   lu.uRs.value = L.R / (dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / 2;
   lu.uK.value = tmp.z < 1 && L.R > 0 ? L.k : 0;
   lu.uAsp.value = camera.aspect;
+  overlayCam.copy(camera); overlayCam.layers.set(2);
   composer.render(dt);
 }
