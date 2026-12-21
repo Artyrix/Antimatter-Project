@@ -25,7 +25,7 @@ export const GUIDE_STEPS = [
   { id: 'pin', page: 'inst', tab: 'laser', sel: '#in-cards [data-pin="laser"]', t: 'Épingler le réglage',
     x: 'Le pic continue de dériver : il faudra revenir le viser. <b>Épinglez</b> ce réglage : vous revenez sur la vue 3D, où il reste dans une petite fenêtre avec le rendement.', until: () => (state.pins || []).includes('laser') },
   { id: 'pinw', page: null, sel: '#pins [data-pinw="laser"]', when: () => (state.pins || []).includes('laser'), t: 'Le raccourci',
-    x: 'Le réglage des lasers est maintenant sur la vue 3D. Déplacez la fenêtre par sa barre ; <b>⤢</b> ouvre le module complet, <b>✕</b> ferme le raccourci (par exemple une fois le module automatisé). Chaque module a son épingle.', ok: true },
+    x: 'Le réglage des lasers est maintenant sur la vue 3D, dans la colonne des réglages à côté de la Production. <b>⤢</b> ouvre le module complet, <b>✕</b> ferme le raccourci (par exemple une fois le module automatisé). Chaque module a son épingle.', ok: true },
   { id: 'qty', page: null, sel: '#pr-qty', when: () => own('laser') >= 1, t: 'Acheter par lots', ok: true,
     x: 'Achetez par 1, 10, 100, ou le maximum possible d\'un coup.' },
   { id: 'tier', page: null, sel: '#pr-list [data-up]', when: () => { const n = nextTier('laser'); return !!(n && n.ready); }, t: 'Un palier est prêt',

@@ -1777,26 +1777,33 @@ function cmdSummary(id) {
 // Rien d'autre que le réglage et le rendement : on règle sans quitter la scène, on ferme une fois automatisé.
 const PIN_AUTO = { laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' };
 let pinSig = '';
+// Contrôles soignés des épingles : grands curseurs dessinés (piste, zone à viser, poignée), boutons pleine largeur,
+// et en bas des pastilles de chiffres comme dans la Production.
+const pinSlider = (attr, v, extra = '', cls = '') => `<div class="psl ${cls}">${extra}<input type="range" ${attr} min="0" max="1" step="0.001" value="${v}"></div>`;
 function pinBody(id) {
-  const cv = `<canvas class="pin-cv" data-pcv="${id}"></canvas>`;
-  if (id === 'laser') return `${cv}<input type="range" class="ic-rg pin-spec" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">`;
-  if (id === 'magneto') return `${cv}<div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>B${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-pl="coil:${k}"></em></div>`).join('')}</div>`;
-  if (id === 'accel') return `${cv}<button class="ic-go big" data-hit="1">Collision !</button>`;
-  if (id === 'vide') return `${cv}<div class="pin-row">${PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => `<button class="pin-b${state.vfocus === k ? ' on' : ''}" data-focus="${k}" style="--pc:${PARTS[k].c}">${PARTS[k].icon} ${PARTS[k].name}</button>`).join('')}</div>`;
-  if (id === 'labo') return cv + Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('') + `<div class="pin-s">Chercheurs ${crewUsed(state)} / ${crewMax(state)}</div>`;
-  if (id === 'catapulte') return cv + Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.icon} ${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('') + `<div class="pin-s">${catSlots(state, hasEffect)} soutes par cargo</div>`;
-  if (id === 'collune') return `${cv}<div class="pin-row col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="pin-b${state.recipe.collune === r.id ? ' on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name} <em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
-  if (id === 'dyson') return `${cv}<button class="ic-go big" data-dbest="1">Poser sur la meilleure case</button>`;
-  return '';
+  const cv = `<div class="pin-scr"><canvas class="pin-cv" data-pcv="${id}"></canvas></div>`;
+  if (id === 'laser') return `${cv}<div class="pin-lab"><span>Fréquence des lasers</span><em data-pl="nm"></em></div>${pinSlider('data-freq="1"', state.lfreq, '<i class="psl-pk" data-pl="pk"></i>', 'spec')}`;
+  if (id === 'magneto') return `${cv}${[0, 1, 2].map((k) => `<div class="pin-lab"><span>Bobine ${k + 1}</span><em data-pl="coil:${k}"></em></div>${pinSlider(`data-coil="${k}"`, state.coils[k], `<i class="psl-z" style="left:${(0.5 - COIL_OK) * 100}%;width:${COIL_OK * 200}%"></i>`)}`).join('')}`;
+  if (id === 'accel') return `${cv}<button class="pin-go" data-hit="1">Collision</button>`;
+  if (id === 'vide') return `${cv}<div class="pin-lab"><span>Particule prioritaire</span></div><div class="pin-ch">${PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => `<button class="${state.vfocus === k ? 'on' : ''}" data-focus="${k}" style="--pc:${PARTS[k].c}"><i>${PARTS[k].icon}</i>${PARTS[k].name}</button>`).join('')}</div>`;
+  if (id === 'labo') return `${cv}${Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('')}`;
+  if (id === 'catapulte') return `${cv}${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
+  if (id === 'collune') return `${cv}<div class="pin-lab"><span>Recette de la campagne</span></div><div class="pin-ch col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.collune === r.id ? 'on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
+  if (id === 'dyson') return `${cv}<button class="pin-go" data-dbest="1">Poser sur la meilleure case</button>`;
+  return cv;
 }
+const chip = (k, v, cls = '') => `<span><i>${k}</i><b class="${cls}">${v}</b></span>`;
 function pinLive(id) {
-  const auto = PIN_AUTO[id] && autoOn(PIN_AUTO[id]) ? ' · <b class="ok">automatique</b>' : '';
-  if (id === 'laser') return `${(400 + state.lfreq * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : 'ok'}">${x2(laserMult(state))}</b>${auto}`;
-  if (id === 'magneto') return `écart ${Math.round(coilImb(state) * 100)} % · rendement <b class="${coilMult(state) < 1 ? 'red' : 'ok'}">${x2(coilMult(state))}</b>${auto}`;
-  if (id === 'accel') return (state.accBoost > 0 ? `<b class="ok">×2 encore ${Math.ceil(state.accBoost)} s</b>` : state.accLock > 0 ? `<span class="red">bloqué ${state.accLock.toFixed(1)} s</span>` : state.autoSync ? `synchroniseur ${x2(state.autoSync)}` : 'attendez le détecteur') + auto;
-  if (id === 'collune') return `campagne ${dur(state.camp || 0)} · rendement <b>${x2(campMult(state))}</b>${auto}`;
-  if (id === 'dyson') return `<b>${state.dyson.pend}</b> sonde${state.dyson.pend > 1 ? 's' : ''} à poser · réseau ${x2(dysonMult(state))}${auto}`;
-  return `${B[id].res === 'rp' ? pr(modProd(id)) : am(modProd(id))}/s${auto}`;
+  const auto = PIN_AUTO[id] && autoOn(PIN_AUTO[id]) ? chip('Mode', 'automatique', 'ok') : '';
+  const prod = chip('Production', `${B[id].res === 'rp' ? pr(modProd(id)) : am(modProd(id))}/s`);
+  if (id === 'laser') { const a = absorb(state.lfreq, laserPeak(state)); return chip('Rendement', x2(laserMult(state)), laserMult(state) >= 1.2 ? 'ok' : laserMult(state) < 1 ? 'red' : '') + chip('Absorption', `${Math.round(a * 100)} %`) + prod + auto; }
+  if (id === 'magneto') return chip('Rendement', x2(coilMult(state)), coilMult(state) < 1 ? 'red' : 'ok') + chip('Écart', `${Math.round(coilImb(state) * 100)} %`) + prod + auto;
+  if (id === 'accel') return chip('État', state.accBoost > 0 ? `×2 · ${Math.ceil(state.accBoost)} s` : state.accLock > 0 ? `bloqué ${state.accLock.toFixed(1)} s` : state.autoSync ? `synchro ${x2(state.autoSync)}` : 'prêt', state.accBoost > 0 ? 'ok' : state.accLock > 0 ? 'red' : '') + prod + auto;
+  if (id === 'collune') return chip('Campagne', dur(state.camp || 0)) + chip('Rendement', x2(campMult(state))) + prod + auto;
+  if (id === 'dyson') return chip('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + chip('Réseau', x2(dysonMult(state))) + prod + auto;
+  if (id === 'labo') return chip('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + prod;
+  if (id === 'catapulte') return chip('Soutes', `${state.cargo.reg + state.cargo.he3 + state.cargo.ice} / ${catSlots(state, hasEffect)}`) + prod;
+  return prod + auto;
 }
 function renderPins() {
   const box = $('#pins');
@@ -1810,20 +1817,17 @@ function renderPins() {
       const fresh = !el;
       if (fresh) {
         el = document.createElement('aside'); el.className = 'fw pin'; el.dataset.pinw = id; el.style.setProperty('--c', B[id].color);
-        el.innerHTML = `<div class="fw-head" title="Glisser pour déplacer"><i class="pin-i">${B[id].icon}</i><span class="fw-t">${TAB_NAME[id]}</span><button class="pin-h" data-pingo="${id}" title="Ouvrir le module">⤢</button><button class="pin-h" data-pinx="${id}" title="Fermer le raccourci">✕</button></div><div class="fw-body"><div class="pin-in"></div><div class="pin-st" data-pl="st"></div></div>`;
+        el.innerHTML = `<div class="fw-head"><i class="pin-i">${B[id].icon}</i><span class="fw-t">${TAB_NAME[id]}</span><button class="pin-h" data-pingo="${id}" title="Ouvrir le module">⤢</button><button class="pin-h" data-pinx="${id}" title="Fermer le raccourci">✕</button></div><div class="fw-body"><div class="pin-in"></div><div class="pin-k" data-pl="st"></div></div>`;
         box.appendChild(el);
         el.querySelector('.pin-in').innerHTML = pinBody(id);
-        // Place par défaut : la première case libre (de gauche à droite, puis en dessous), sans chevaucher les autres épingles.
-        const others = [...box.children].filter((o) => o !== el).map((o) => o.getBoundingClientRect()), bw = 276, bh = el.offsetHeight || 260, A = box.getBoundingClientRect();
-        let px = 96, py = 300, found = false;
-        for (let yy = 90; yy + bh <= A.height - 8 && !found; yy += 20) for (let xx = 96; xx + bw <= A.width * 0.62 && !found; xx += 20) {
-          if (others.every((o) => xx + bw <= o.left - A.left - 6 || xx >= o.right - A.left + 6 || yy + bh <= o.top - A.top - 6 || yy >= o.bottom - A.top + 6)) { px = xx; py = yy; found = true; }
-        }
-        makeFloat(el, `pin-${id}`, { at: 'left', x: px, y: py });
+// Partie fixe : les réglages s'empilent dans une colonne, à gauche de la Production.
       }
       if (!(instDrag && el.contains(instDrag))) el.querySelector('.pin-in').innerHTML = pinBody(id);
     });
   }
+  // La colonne se range contre la fenêtre Production (où qu'on l'ait mise), sinon contre le bord droit.
+  { const P = $('#prod').getBoundingClientRect(), right = P.width && P.left > innerWidth / 2 ? innerWidth - P.left + 10 : 16;
+    if (box.dataset.r !== String(right)) { box.dataset.r = String(right); box.style.right = `${right}px`; } }
   for (const el of box.children) {
     const id = el.dataset.pinw, st = el.querySelector('[data-pl="st"]'), h = pinLive(id);
     if (st.innerHTML !== h) st.innerHTML = h;
@@ -1833,6 +1837,8 @@ function renderPins() {
       if (Math.abs(+inp.value - v) > 0.0005) inp.value = v;
     }
     for (const c of el.querySelectorAll('[data-pl^="coil:"]')) { const i = +c.dataset.pl.split(':')[1], d = Math.abs(state.coils[i] - 0.5); c.textContent = d <= COIL_OK ? 'stable' : state.coils[i] > 0.5 ? 'fort' : 'faible'; c.className = d <= COIL_OK ? 'ok' : 'red'; }
+    const pk = el.querySelector('[data-pl="pk"]'); if (pk) pk.style.left = `${laserPeak(state) * 100}%`;
+    const nmE = el.querySelector('[data-pl="nm"]'); if (nmE) { const t = `${(400 + state.lfreq * 600).toFixed(0)} nm`; if (nmE.textContent !== t) nmE.textContent = t; }
   }
 }
 function togglePin(id) {
@@ -1864,21 +1870,23 @@ function drawPins() {
     const col = hexRGB(B[id].color), rc = (a) => `rgba(${col[0]},${col[1]},${col[2]},${a})`;
     // Persistance : l'image précédente s'efface lentement (traînées), sur un fond teinté du module.
     x.globalCompositeOperation = 'source-over';
-    x.fillStyle = `rgba(${Math.round(col[0] * 0.03)},${Math.round(col[1] * 0.03 + 4)},${Math.round(col[2] * 0.04 + 8)},${PIN_SCOPE.has(id) ? 0.38 : 0.45})`; x.fillRect(0, 0, W, H);
+    x.fillStyle = `rgba(5,7,14,${PIN_SCOPE.has(id) ? 0.38 : 0.45})`; x.fillRect(0, 0, W, H);
     // Graduations d'oscilloscope.
-    x.strokeStyle = rc(0.07); x.lineWidth = 1;
+    x.strokeStyle = 'rgba(140,170,220,.07)'; x.lineWidth = 1;
     for (let i = 1; i < 10; i++) { x.beginPath(); x.moveTo(i * W / 10, 14); x.lineTo(i * W / 10, H); x.stroke(); }
     for (let j = 1; j < 5; j++) { x.beginPath(); x.moveTo(0, 14 + j * (H - 14) / 5); x.lineTo(W, 14 + j * (H - 14) / 5); x.stroke(); }
     let L = '', R = '', rcol = rc(1);
     if (id === 'laser') {
       const pk = laserPeak(state), b = H - 6, a = absorb(state.lfreq, pk), nmv = 400 + state.lfreq * 600, wc = nmColor(nmv);
-      x.shadowColor = rc(1); x.shadowBlur = 8; x.strokeStyle = rc(0.95); x.lineWidth = 1.6; x.beginPath();
+      // L'onde prend la couleur de chaque longueur d'onde le long de l'axe ; le fond ne change pas.
+      const sg = x.createLinearGradient(0, 0, W, 0); for (let k = 0; k <= 12; k++) sg.addColorStop(k / 12, rgba(nmColor(400 + k * 50), 1));
+      x.shadowColor = rgba(wc, 0.9); x.shadowBlur = 6; x.strokeStyle = sg; x.lineWidth = 1.8; x.beginPath();
       for (let i = 0; i <= W; i += 2) { const y = b - absorb(i / W, pk) * (b - 22) + Math.sin(i * 0.7 + performance.now() / 33) * 0.4; i ? x.lineTo(i, y) : x.moveTo(i, y); }
       x.stroke(); x.shadowBlur = 0;
       const fx = state.lfreq * W, y = b - a * (b - 22);
       x.strokeStyle = rgba(wc, 0.85); x.setLineDash([3, 3]); x.beginPath(); x.moveTo(fx, 14); x.lineTo(fx, H); x.stroke(); x.setLineDash([]);
-      x.shadowColor = rgba(wc, 1); x.shadowBlur = 6 + 10 * a; x.fillStyle = a > 0.6 ? '#ffffff' : rgba(wc, 1); x.beginPath(); x.arc(fx, y, 3 + 1.5 * Math.sin(performance.now() / 160), 0, 7); x.fill(); x.shadowBlur = 0;
-      L = `λ ${nmv.toFixed(0)} nm`; R = `ABS ${Math.round(a * 100)} %`; rcol = a > 0.6 ? '#7fffd4' : rc(1);
+      x.shadowColor = rgba(wc, 1); x.shadowBlur = 6 + 10 * a; x.fillStyle = rgba(wc, 1); x.beginPath(); x.arc(fx, y, 3 + 1.5 * Math.sin(performance.now() / 160), 0, 7); x.fill(); x.shadowBlur = 0;
+      L = `λ ${nmv.toFixed(0)} nm`; R = a > 0.6 ? 'SUR LE PIC' : `ABS ${Math.round(a * 100)} %`; rcol = a > 0.6 ? '#7fffd4' : '#9aa4c4';
     } else if (id === 'labo') {
       const h = modHist.labo || [], mx = Math.max(1e-9, ...h);
       x.shadowColor = rc(1); x.shadowBlur = 8; x.strokeStyle = rc(0.95); x.lineWidth = 1.6; x.beginPath();
@@ -1907,7 +1915,7 @@ function drawPins() {
     }
     // Bandeau de mesure en tête, comme sur un appareil.
     x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, 14);
-    x.font = '700 10px Rajdhani'; x.textAlign = 'left'; x.fillStyle = id === 'laser' || id === 'labo' || id === 'collune' || id === 'dyson' || id === 'vide' || id === 'catapulte' ? rc(1) : rcol; x.fillText(L, 4, 10.5);
+    x.font = '700 10px Rajdhani'; x.textAlign = 'left'; x.fillStyle = id === 'laser' ? rgba(nmColor(400 + state.lfreq * 600), 1) : ['labo', 'collune', 'dyson', 'vide', 'catapulte'].includes(id) ? rc(1) : rcol; x.fillText(L, 4, 10.5);
     x.textAlign = 'right'; x.fillStyle = rcol; x.fillText(R, W - 4, 10.5); x.textAlign = 'left';
   }
 }
