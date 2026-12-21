@@ -514,9 +514,22 @@ void main(){
   c+=uC2*fac*0.35;
   // assombrissement centre-bord
   c*=0.32+0.68*pow(mu,0.55);
+  // Éruptions : des régions actives qui s'embrasent tour à tour (rubans brillants, puis retombée).
+  for(int k=0;k<3;k++){
+    float per=7.0+2.3*float(k), ph=fract(uTime/per+0.37*float(k)), id=floor(uTime/per+0.37*float(k));
+    vec3 hh=h33(vec3(id,float(k),3.1));
+    float lat=(hh.y-0.5)*0.9, lon=hh.x*6.2831;
+    vec3 ctr=normalize(vec3(cos(lon)*cos(lat),sin(lat),sin(lon)*cos(lat)));
+    float d=length(p-ctr);
+    float env=smoothstep(0.0,0.06,ph)*pow(1.0-ph,2.5);
+    float rib=smoothstep(0.55,0.9,fbm(p*45.0+hh*10.0,4)*0.5+0.5);
+    c+=vec3(1.0,0.95,0.8)*exp(-d*d/0.004)*(0.4+1.6*rib)*env*1.6;
+  }
   c=mix(c,uC3*(0.85+gran*0.3),uCat*0.55);
   // de près : couleurs saturées (jaune-orangé), sinon le rendu délave tout en beige
-  c=mix(c,c*vec3(1.25,0.78,0.38)*(0.7+0.6*gran),uNear);
+  // le centre reste blanc-jaune éclatant, le bord vire à l'orangé
+  c=mix(c,c*vec3(1.2,0.8,0.42)*(0.75+0.5*gran),uNear*(0.35+0.65*(1.0-mu)));
+  c*=mix(1.0,0.55+0.9*gran,uNear); // granulation bien lisible de près
   gl_FragColor=vec4(c*(3.0+uFlash)*uDim,1.0);
 }`;
 
@@ -541,6 +554,17 @@ void main(){
   float sel=smoothstep(0.35,0.6,fbm(vec3(cos(a)*2.0,sin(a)*2.0,uTime*0.01+5.0),3)*0.5+0.5);
   prom=smoothstep(0.25,0.6,n)*exp(-x*18.0)*sel;
   vec3 col=vec3(1.0,0.82,0.6)*cor*0.9+vec3(1.0,0.38,0.18)*prom*1.3;
+  // Tempêtes : une boucle de plasma s'élève du bord, s'étire puis se détache en nuage (éjection de masse coronale).
+  for(int k=0;k<2;k++){
+    float per=11.0+5.0*float(k), ph=fract(uTime/per+0.5*float(k)), id=floor(uTime/per+0.5*float(k));
+    float ae=fract(sin(id*91.7+float(k)*13.1)*43758.5)*6.2831;
+    float da=atan(sin(a-ae),cos(a-ae));
+    float H=0.03+ph*0.75;
+    float dl=abs(length(vec2(da*1.2,x))-H);
+    float loopv=exp(-dl*dl/(0.0002+0.0015*ph))*step(0.0,x)*smoothstep(0.0,0.05,ph)*pow(1.0-ph,2.4)*smoothstep(0.9,0.2,abs(da)/max(H,0.05))*(0.6+0.8*(fbm(vec3(da*20.0,x*10.0,uTime*0.3),3)*0.5+0.5));
+    float cloud=exp(-pow(length(vec2(da*1.2,x-H*0.9))/(0.08+0.5*ph),2.0))*smoothstep(0.2,0.5,ph)*pow(1.0-ph,2.0)*0.35;
+    col+=mix(vec3(1.0,0.45,0.2),vec3(1.0,0.85,0.7),ph)*(loopv*1.6+cloud);
+  }
   col*=smoothstep(0.985,1.01,r);
   gl_FragColor=vec4(col*uOn*uDim,1.0);
 }`;

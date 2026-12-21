@@ -695,10 +695,10 @@ export function update(dt, vis, extra = {}) {
   sun.material.uniforms.uTime.value = time;
   sun.material.uniforms.uCat.value = o.catalyseur > 0 ? 0.1 + 0.9 * cat : 0;
   sunGlow.material.color.setRGB(1.0 - cat * 0.2, 0.85 - cat * 0.05, 0.65 + cat * 0.35);
-  sunGlow.material.opacity = (view === 'sun' && !trans ? 0.12 : 0.55) * (1 - 0.8 * cov);
+  sunGlow.material.opacity = (view === 'sun' && !trans ? 0.22 : 0.55) * (1 - 0.8 * cov);
   // De près, l'étoile est rendue moins éblouissante pour qu'on en voie la surface.
   const nearSun = view === 'sun' && !trans ? 1 : 0;
-  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (nearSun ? 0.2 : 1);
+  sun.material.uniforms.uDim.value = (1 - 0.75 * cov) * (nearSun ? 0.42 : 1);
   sun.material.uniforms.uNear.value = nearSun;
 
   // Deux échelles. Carte du système : le Soleil et l'essaim à leur place.
@@ -757,13 +757,27 @@ export function update(dt, vis, extra = {}) {
   lu.uAsp.value = camera.aspect;
   // Implosion : éblouissement, halo renforcé, secousse.
   flashEl.style.opacity = gate.screenFlash.toFixed(3);
-  bloomPass.strength = (view === 'sun' && !trans ? 0.25 : 0.55) + 2.5 * gate.screenFlash;
+  bloomPass.strength = (view === 'sun' && !trans ? 0.5 : 0.55) + 2.5 * gate.screenFlash;
   const sh = gate.shake * 0.35;
   const shakeV = new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
   camera.position.add(shakeV);
   overlayCam.copy(camera); overlayCam.layers.set(2);
   composer.render(dt);
   camera.position.sub(shakeV);
+}
+
+// Sons du Soleil : proximité (vue Soleil seulement) et éjections (mêmes instants que dans le shader de la couronne).
+const cmeIds = [null, null];
+export function sunAudio() {
+  const d = camera.position.length();
+  const near = view === 'sun' ? Math.max(0, Math.min(1, (SUN_R * 10 - d) / (SUN_R * 8))) : 0;
+  const ev = [];
+  for (let k = 0; k < 2; k++) {
+    const id = Math.floor(time / (11 + 5 * k) + 0.5 * k);
+    if (cmeIds[k] !== null && id !== cmeIds[k] && near > 0) ev.push('flare');
+    cmeIds[k] = id;
+  }
+  return { near, events: ev };
 }
 
 // Sons du trou de ver : événements récents, proximité de la caméra (0 à 1), tension.

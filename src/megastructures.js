@@ -51,6 +51,7 @@ function icosphere(detail) {
   return { V, I };
 }
 
+const BAND = 0.42; // demi-hauteur de la bande (sinus de la latitude) : ±25°
 function goldberg(detail) {
   const { V, I } = icosphere(detail);
   const nV = V.length, nF = I.length / 3;
@@ -61,11 +62,13 @@ function goldberg(detail) {
     adj[a].push(f); adj[b].push(f); adj[c].push(f);
   }
   const pos = [], ctr = [], edge = [], rank = [];
-  const order = [...Array(nV).keys()];
+  // Anneau (« donut ») : seule une bande autour de l'équateur de l'étoile, coupée dessus et dessous.
+  const order = [...Array(nV).keys()].filter((v) => Math.abs(V[v].y) < BAND);
   for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-  const rk = new Float32Array(nV); order.forEach((v, k) => { rk[v] = k; });
+  const rk = new Float32Array(nV).fill(-1); order.forEach((v, k) => { rk[v] = k; });
   const t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
   for (let v = 0; v < nV; v++) {
+    if (rk[v] < 0) continue;
     const n = V[v];
     t1.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0).cross(n).normalize();
     t2.crossVectors(n, t1);
@@ -83,7 +86,7 @@ function goldberg(detail) {
   g.setAttribute('aCenter', new THREE.Float32BufferAttribute(ctr, 3));
   g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1));
   g.setAttribute('aRank', new THREE.Float32BufferAttribute(rank, 1));
-  return { geo: g, cells: nV };
+  return { geo: g, cells: order.length };
 }
 
 export class DysonSwarm {

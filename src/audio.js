@@ -326,3 +326,40 @@ export function boom(near) {
   env(sg, t, 0.02, 0.3 * k, 4);
   s.start(t); s.stop(t + 4.5);
 }
+
+// ---------------------------------------------------------------------------
+// Soleil : un grondement de fournaise près de l'étoile (souffle grave qui ondule), et un souffle
+// qui enfle à chaque éjection. Pas de crépitement, niveaux bas.
+// ---------------------------------------------------------------------------
+let roarG = null;
+function ensureRoar() {
+  if (roarG || !ctx) return;
+  roarG = ctx.createGain(); roarG.gain.value = 0;
+  const n = noise(), lp = ctx.createBiquadFilter(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+  lp.type = 'lowpass'; lp.frequency.value = 140; lp.Q.value = 0.5;
+  bp.type = 'bandpass'; bp.frequency.value = 320; bp.Q.value = 0.6;
+  const bg = ctx.createGain(); bg.gain.value = 0.18;
+  n.connect(lp).connect(ng); n.connect(bp).connect(bg).connect(ng);
+  lfo(bp.frequency, 0.05, 120); lfo(ng.gain, 0.09, 0.3);
+  ng.gain.value = 0.8;
+  const s1 = osc('sine', 29), sg = ctx.createGain(); sg.gain.value = 0.2;
+  lfo(s1.frequency, 0.04, 2); s1.connect(sg).connect(ng);
+  ng.connect(roarG).connect(amb);
+  n.start(); s1.start();
+}
+export function sunRoar(level) {
+  if (!ok()) return;
+  if (level <= 0 && !roarG) return;
+  ensureRoar();
+  roarG.gain.setTargetAtTime(0.13 * level, ctx.currentTime, 0.5);
+}
+export function sunFlare(near) {
+  if (!ok() || near < 0.02) return;
+  const t = ctx.currentTime, dur = rand(3, 4.5);
+  const n = noise(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+  lp.type = 'lowpass'; lp.Q.value = 0.8;
+  lp.frequency.setValueAtTime(90, t); lp.frequency.exponentialRampToValueAtTime(rand(700, 1100), t + dur * 0.35); lp.frequency.exponentialRampToValueAtTime(80, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * near, t + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(lp).connect(g).connect(sfx);
+  n.start(t, rand(0, 1.5)); n.stop(t + dur + 0.1);
+}

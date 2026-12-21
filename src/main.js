@@ -85,6 +85,9 @@ function frame(now) {
     worm: dbgWorm || { on: state.phase >= 2 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 ? Math.min(1, injRate() / PHASES[2].goal) : 0 },
     moisson: state.owned['colosse-moisson'] });
+  const sa = Scene.sunAudio();
+  Sfx.sunRoar(sa.near);
+  for (const e of sa.events) Sfx.sunFlare(sa.near);
   const wa = Scene.wormAudio();
   Sfx.rumble(wa.near * wa.level);
   for (const e of wa.events) {
