@@ -1659,7 +1659,7 @@ function accWatch() {
 const accEx = () => Math.min(0.15, Math.max(0, (Date.now() - (state.acc.tw || Date.now())) / 1000));
 function drawCollider(x, W, H) {
   const a = state.acc, now = performance.now(), T = now / 1000, phi = accPhi(state, accEx()), w = accW(state), TAU = Math.PI * 2;
-  const top = 22, cx = W / 2, cy = top + (H - top) / 2, rx = W * 0.44, ry = (H - top) * 0.4;
+  const top = 22, cx = W / 2, cy = top + (H - top) / 2, rx = Math.min(W * 0.44, (H - top) * 0.42), ry = rx;
   const sc = Math.max(1, Math.min(1.8, ry / 60)), P = (an) => [cx + Math.cos(an) * rx, cy + Math.sin(an) * ry];
   const arc = (a0, a1) => { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * 24)); x.beginPath(); for (let i = 0; i <= n; i++) { const [px, py] = P(a0 + (a1 - a0) * i / n); i ? x.lineTo(px, py) : x.moveTo(px, py); } };
   const inZ = Math.abs(phi) <= ACC_ZW, heat = Math.min(1, a.combo / 20);
@@ -1716,11 +1716,11 @@ function drawInst() {
   const now = performance.now();
   if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); } }
   accWatch();
-  if (!page) drawPins();
+  if (!page) drawPins(); else if (page === 'inst' && instTab !== 'dyson') drawPins('#in-cards canvas[data-pcv]');
   if ($('#inst').hidden) return;
   const mdt = Math.min(0.1, (now - (drawInst.last || now)) / 1000); drawInst.last = now;
   if (instTab === 'dyson') drawDyson(fit);
-  else { const mc = $('#md-cv'); if (mc && mc.clientWidth) { const [x, W, H] = fit(mc); drawModule(instTab, x, W, H, mdt); } }
+
   drawSpark(instTab);
   let cv = $('#lz-cv');
   if (cv && cv.clientWidth) drawSpectrum(fit(cv));
@@ -1867,8 +1867,12 @@ function renderPins() {
       if (!(instDrag && el.contains(instDrag))) el.querySelector('.pin-in').innerHTML = pinBody(id);
     });
   }
-  for (const el of box.children) {
-    const id = el.dataset.pinw, st = el.querySelector('[data-pl="st"]'), h = pinLive(id);
+  for (const el of box.children) toolLive(el, el.dataset.pinw);
+}
+// Valeurs vivantes d'un réglage (épingle ou module : c'est le même outil).
+function toolLive(el, id) {
+  {
+    const st = el.querySelector('[data-pl="st"]'), h = pinLive(id);
     if (st.innerHTML !== h) st.innerHTML = h;
     for (const inp of el.querySelectorAll('input[type=range]')) {
       if (inp === instDrag) continue;
@@ -1899,9 +1903,9 @@ function onPinClick(e) {
 const PIN_SCOPE = new Set(['laser', 'labo', 'collune']);
 let pinSmall = false, pinLast = 0;
 const hexRGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-function drawPins() {
+function drawPins(sel = '#pins canvas[data-pcv]') {
   const now = performance.now(), dt = Math.min(0.1, (now - (pinLast || now)) / 1000); pinLast = now;
-  for (const cv of document.querySelectorAll('#pins canvas[data-pcv]')) {
+  for (const cv of document.querySelectorAll(sel)) {
     if (!cv.clientWidth) continue;
     const id = cv.dataset.pcv, W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
@@ -1995,8 +1999,10 @@ function modCard(id, help, side) {
   if (!bOpen(id)) return `<div class="md lock" style="--c:${b.color}"><div class="md-h"><i>${b.icon}</i><b>${b.name}</b></div><p class="md-lock">À débloquer : ${b.tech ? `recherche « ${T[b.tech].name} »` : 'continuez à produire'}.</p></div>`;
   return `<div class="md" style="--c:${b.color}">
     <div class="md-h"><i>${b.icon}</i><b>${b.name}</b><span class="md-n">×${state.owned[id]}</span><div class="md-k" data-live="head:${id}"></div><button class="md-pin${(state.pins || []).includes(id) ? ' on' : ''}" data-pin="${id}" title="Afficher ce réglage dans une petite fenêtre sur la vue 3D">${(state.pins || []).includes(id) ? '◆ Épinglé sur la vue 3D' : '◇ Épingler sur la vue 3D'}</button></div>
-    <div class="md-b"><div class="md-a"><canvas id="md-cv"></canvas></div>
-      <div class="md-s"><p class="md-help">${help}</p>${side}<div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div></div></div></div>`;
+    <div class="md-b${id === 'dyson' ? '' : ' tl'}">${id === 'dyson' ? '<div class="md-a"><canvas id="md-cv"></canvas></div>'
+      : `<div class="md-t"><div class="pin tool" data-tool="${id}" style="--c:${b.color}"><div class="tool-h"><i>${b.icon}</i>Réglage<span>identique à l'épingle de la vue 3D</span></div><div class="pin-in">${pinBody(id)}</div><div class="pin-k" data-pl="st"></div></div>
+        <div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div></div>`}
+      <div class="md-s"><p class="md-help">${help}</p>${side}${id === 'dyson' ? '<div class="md-g"><span>Production, 2 dernières minutes</span><canvas id="md-spark"></canvas></div>' : ''}</div></div></div>`;
 }
 function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
@@ -2010,29 +2016,21 @@ function renderInst() {
     const id = instTab;
     let h = '';
     if (id === 'laser') h = modCard(id, `Le <b>pic d'absorption</b> de Berceau <b>dérive</b> (jour, nuit, météo). Gardez la fréquence des lasers dessus : sur le pic ×1,3, loin ×0,7.`,
-      `<canvas class="ic-cv" id="lz-cv"></canvas><input type="range" class="ic-rg" data-freq="1" min="0" max="1" step="0.001" value="${state.lfreq}">
-       <div class="ic-st" data-live="lz"></div>${autoBlock('autoaim')}`);
-    else if (id === 'magneto') h = modCard(id, `Trois <b>bobines</b> tiennent le nuage d'antiprotons ; leur courant <b>dérive</b>. Dans la zone verte, les pièges rendent ×1,1 ; déséquilibrés, ils <b>fuient</b> (jusqu'à ×0,5).`,
-      `<div class="ic-coils">${[0, 1, 2].map((k) => `<div class="ic-coil"><span>Bobine ${k + 1}</span><div class="ic-cw"><i></i><input type="range" class="ic-rg" data-coil="${k}" min="0" max="1" step="0.001" value="${state.coils[k]}"></div><em data-live="coil:${k}"></em></div>`).join('')}</div>
-       <div class="ic-st" data-live="coils"></div>${autoBlock('autocoil')}`);
+      `<div class="ic-st" data-live="lz"></div>${autoBlock('autoaim')}`);
+    else if (id === 'magneto') h = modCard(id, `Trois <b>bobines</b> tiennent le nuage d'antiprotons ; leur courant <b>dérive</b>. Plus chaque bobine est <b>centrée</b>, mieux le nuage est tenu : ×1,1 au centre parfait ; décentrées, elles <b>fuient</b> (jusqu'à ×0,5).`,
+      `<div class="ic-st" data-live="coils"></div>${autoBlock('autocoil')}`);
     else if (id === 'accel') h = modCard(id, `Choisissez la <b>recette</b> : deux paquets partent en sens inverse vers un point de collision. <b>Cliquez dans l'anneau</b> quand ils entrent dans la zone : chaque collision ajoute un <b>combo</b> (+10 % de production) et accélère le faisceau. Manqué, ils refont un tour ; trois <b>ratés</b> d'affilée et le faisceau est perdu.`,
       `<div class="ic-st" data-live="acc"></div>${recipeBody('accel')}${autoBlock('autosync')}${autoBlock('autorecipe')}`);
     else if (id === 'vide') h = modCard(id, `Entre les plaques, le vide crée des <b>paires virtuelles</b> ; les stations en arrachent une partie. Choisissez la particule à produire en priorité (55 % de la production).`,
-      `<div class="ic-ps">${PART_IDS.map((k) => { const P = PARTS[k], lock = P.tech && !hasTech(P.tech);
-        return `<button class="ic-p${state.vfocus === k ? ' on' : ''}" data-focus="${k}" ${lock ? 'disabled' : ''} style="--pc:${P.c}"><canvas class="atom" data-k="${k}"></canvas><b>${P.name}</b><span data-live="pp:${k}">${lock ? `recherche « ${T[P.tech].name} »` : ''}</span></button>`; }).join('')}</div>${autoBlock('autofocus')}`);
+      `<div class="ic-st">Priorité actuelle : <b>${PARTS[state.vfocus].name}</b> (55 % de la production des stations).</div>${autoBlock('autofocus')}`);
     else if (id === 'labo') h = modCard(id, `Répartissez les <b>chercheurs</b> (un de plus à 1, 4, 9, 16… laboratoires) : théorie = points de recherche, ingénierie = vitesse, observation = événements du ciel.`,
-      `<div class="ic-crew">${Object.entries(CREW).map(([k, C0]) => `<div class="ic-cr" style="--cc:${C0.c}"><b>${C0.name}</b><span>${C0.desc}</span>
-          <div class="ic-dots">${Array.from({ length: crewMax(state) }, (_, i) => `<i class="${i < state.crew[k] ? 'on' : ''}"></i>`).join('')}</div>
-          <div class="ic-pm"><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div></div>`).join('')}</div>
+      `<div class="ic-st">${Object.values(CREW).map((C0) => `<b style="color:${C0.c}">${C0.name}</b> : ${C0.desc}`).join('<br>')}</div>
        <div class="ic-st">Chercheurs <b>${crewUsed(state)} / ${crewMax(state)}</b> · points ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · ciel ${x2(obsMult(state))}</div>`);
     else if (id === 'catapulte') h = modCard(id, `Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b>. Le régolithe fait l'antimatière ; l'hélium-3 renforce les accélérateurs ; la glace donne des deutérons.`,
-      `<div class="ic-cargo">${Object.entries(CARGO).map(([k, C0]) => `<div class="ic-cg" style="--cc:${C0.c}"><i>${C0.icon}</i><div><b>${C0.name}</b><span>${C0.desc}</span></div>
-          <div class="ic-slots">${Array.from({ length: catSlots(state, hasEffect) }, (_, i) => `<s class="${i < state.cargo[k] ? 'on' : ''}"></s>`).join('')}</div>
-          <div class="ic-pm"><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div></div>`).join('')}</div>
-       <div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt((state.owned.catapulte || 0) * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>
+      `<div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt((state.owned.catapulte || 0) * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>
        ${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
     else if (id === 'collune') h = modCard(id, `Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.`,
-      `<canvas class="ic-cv" id="camp-cv"></canvas><div class="ic-st" data-live="camp"></div>${recipeBody('collune')}${autoBlock('autorecipe')}`);
+      `<div class="ic-st" data-live="camp"></div>${recipeBody('collune')}${autoBlock('autorecipe')}`);
     else if (id === 'dyson') h = modCard(id, `Posez chaque sonde arrivée sur la sphère dépliée (le bord gauche touche le droit). <b>+10 % par voisin</b> ; les cases <b class="or">☀</b> rapportent <b>×1,8</b> mais une éruption peut y endommager le panneau (réparation ${REPAIR_METAL} ${ORE.metal.icon}).`,
       `<div class="ic-st" data-live="dy"></div><div class="ic-st" data-live="dyh"></div>${autoBlock('autodyson')}${autoBlock('autorepair')}`);
     $('#in-cards').innerHTML = h;
@@ -2040,6 +2038,7 @@ function renderInst() {
   { const tot = crewTotal(state, hasEffect), el = $('#in-crew'), h = tot && hasEffect('autoaim') + hasEffect('autocoil') + state.crews.length ? `⚇ Équipes d'automatisation <b>${crewFree(state, hasEffect)}</b> libres / ${tot}` : '';
     if (el.innerHTML !== h) el.innerHTML = h; }
   // Valeurs vivantes.
+  { const tl = $('#in-cards [data-tool]'); if (tl) toolLive(tl, tl.dataset.tool); }
   const pr0 = partRates(state, hasTech), use = partUse(state);
   const pids = bOpen('vide') ? PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)) : [];
   const ip = $('#in-parts'), psig = pids.join(',');

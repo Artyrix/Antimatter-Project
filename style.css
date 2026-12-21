@@ -1760,3 +1760,15 @@ body.tree-open #pins { display: none; }
 #pins > .fw.pin[data-pinw="accel"] { width: 440px; }
 .pin .pin-cv.acc { height: 180px; cursor: crosshair; }
 #md-cv[data-hit] { cursor: crosshair; }
+/* v0.38.1 : la page Modules montre le même outil que l'épingle (même taille), plus la gestion à droite */
+.md-b.tl { grid-template-columns: auto 1fr; }
+.md-t { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pin.tool { width: 296px; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px;
+  background: linear-gradient(180deg, rgba(12, 15, 30, .95), rgba(7, 8, 18, .95)); box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px rgba(140, 170, 220, .1); }
+.pin.tool[data-tool="accel"] { width: 360px; }
+.tool-h { display: flex; align-items: center; gap: 8px; height: 34px; margin: 0 -10px; padding: 0 12px; font-size: 12px; font-weight: 700; letter-spacing: .24em; text-transform: uppercase; color: #eef1ff;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 12%, transparent), transparent 70%); }
+.tool-h i { font-style: normal; color: var(--c); letter-spacing: 0; } .tool-h span { margin-left: auto; font-size: 9.5px; letter-spacing: .1em; color: #6d7695; font-weight: 600; text-transform: none; }
+.md-t .md-g { flex: none; }
+#pins > .fw.pin[data-pinw="accel"] { width: 360px; }
+.pin .pin-cv.acc { height: 230px; }
