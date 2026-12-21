@@ -1,5 +1,6 @@
 // État de la partie, économie et sauvegarde.
 import { artFx, tickForge, MAT_IDS, A as ARTS_BY_ID } from './forge.js';
+import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
@@ -67,7 +68,15 @@ function compute() {
   // Hauts faits : +1 % de production chacun.
   global *= 1 + 0.01 * (state.ach ? state.ach.length : 0);
   // Commandes des méthodes (recette, zone visée, surrégime, axe des laboratoires).
-  for (const id of ['laser', 'accel', 'collune', 'catapulte', 'labo']) bm[id] *= sysMult(state, id);
+  for (const id of ['laser', 'magneto', 'accel', 'collune', 'catapulte', 'labo']) bm[id] *= sysMult(state, id);
+  // Propriétés des mondes explorés : leur richesse et leur site remarquable.
+  for (const b of BUILDINGS) {
+    const w = b.planet && state.worlds[b.planet];
+    if (!w) continue;
+    bm[b.id] *= w.rich || 1;
+    const tr = w.trait && traitOf(b.ptype, w.trait);
+    if (tr) bm[b.id] *= tr.all || (tr.kind === b.kind ? tr.x : 1);
+  }
   // Artefacts posés sur les socles de la forge.
   global *= 1 + artFx(state, 'global');
   clickMult *= 1 + artFx(state, 'click');
@@ -341,7 +350,7 @@ export function buildProbe(k) {
   return true;
 }
 // Cibles d'exploration : les mondes du système pas encore explorés (ni déjà visés).
-export const exploreTargets = () => PLANETS.filter((p) => !state.explored.includes(p.id) && !state.yard.flights.some((f) => f.to === p.id));
+export const exploreTargets = () => PLANETS.filter((p) => !state.explored.includes(p.id) && !state.survey[p.id] && !state.yard.flights.some((f) => f.to === p.id));
 export function launchProbe(k, to) {
   if (!(state.yard.hangar[k] > 0)) return false;
   if (k === 'explo') { if (!exploreTargets().some((p) => p.id === to)) return false; }
@@ -352,7 +361,11 @@ export function launchProbe(k, to) {
   return true;
 }
 function arrive(f) {
-  if (f.k === 'explo') { if (!state.explored.includes(f.to)) state.explored.push(f.to); }
+  if (f.k === 'explo') {
+    if (state.explored.includes(f.to) || state.survey[f.to]) return;
+    if (hasEffect('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type));
+    else state.survey[f.to] = newSurvey(f.to, PL[f.to].type, hasEffect('surveyplus'));
+  }
   else if (f.k === 'dyson') { state.owned.dyson++; invalidate(); }
   events.push({ type: 'arrived', k: f.k, to: f.to });
 }
@@ -369,6 +382,23 @@ function runYardAuto(auto) {
     while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id);
   }
 }
+
+// ---------- Exploration (le petit jeu des sondes) ----------
+export function surveyClick(pid, i) {
+  const sv = state.survey[pid];
+  if (!sv) return null;
+  const r = surveyReveal(sv, i);
+  if (sv.done) finishSurvey(pid, surveyResult(sv));
+  return r;
+}
+export function finishSurvey(pid, res) {
+  state.worlds[pid] = { rich: res.rich, trait: res.trait, q: res.q, auto: !!res.auto };
+  if (!state.explored.includes(pid)) state.explored.push(pid);
+  delete state.survey[pid];
+  invalidate();
+  events.push({ type: 'surveyed', to: pid });
+}
+export function endSurvey(pid) { const sv = state.survey[pid]; if (sv) { sv.done = true; finishSurvey(pid, surveyResult(sv)); } }
 
 // Taille du germe (0 à 1) : il grossit avec le stock d'antimatière, jusqu'à sa masse critique.
 export const wormGrow = () => !hasTech('w-germe') || state.phase < 2 ? 0 : state.wormOpen ? 1 : Math.min(1, state.am / critMass(2));

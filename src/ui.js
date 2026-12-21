@@ -5,9 +5,10 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, events as gameEvents, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, events as gameEvents, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
+import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, COIL_OK, packPhase, PACK_W, PACK_WIN, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
@@ -70,6 +71,9 @@ export function init(callbacks) {
   window.addEventListener('pointerup', () => { if (instDrag) { instDrag = null; save(); } });
   startAtoms();
   $('#yard').addEventListener('click', onYardClick);
+  $('#sys-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'sys' ? null : 'sys'); });
+  $('#syst').addEventListener('click', onSysClick);
+  $('#syst').addEventListener('pointerdown', sysMapClick);
   $('#toppart').addEventListener('click', (e) => { if (e.target.closest('[data-page]')) { e.stopPropagation(); openPage('inst'); } });
   $('#forge').addEventListener('click', onForgeClick);
   $('#skyhit').addEventListener('click', clickEvent);
@@ -245,7 +249,7 @@ function colonyCard(p) {
   if (!state.explored.includes(p.id)) {
     const fl = state.yard.flights.find((f) => f.to === p.id);
     return `<div class="colo unexp"><div class="colo-k">Monde inexploré</div><p>On ne sait presque rien de ${p.name}. Une sonde d'exploration, fabriquée au chantier stellaire, en révélera le type et les ressources ; on ne colonise qu'un monde exploré.</p>
-      ${fl ? `<button class="colo-b off">Sonde en route · arrivée dans ${dur(fl.left)}</button>` : `<button class="colo-b" data-page="yard">Envoyer une sonde (chantier stellaire)</button>`}</div>`;
+      ${state.survey[p.id] ? `<button class="colo-b" data-page="sys">Une sonde est en orbite : explorer ${p.name}</button>` : fl ? `<button class="colo-b off">Sonde en route · arrivée dans ${dur(fl.left)}</button>` : `<button class="colo-b" data-page="yard">Envoyer une sonde (chantier stellaire)</button>`}</div>`;
   }
   return `<div class="colo" style="--c:${T0.color}"><div class="colo-k">${T0.name}</div><p>${T0.desc}</p>
     <div class="colo-m">${T0.kinds.map((k) => `<span>${k.icon} ${k.name}</span>`).join('')}</div>
@@ -254,7 +258,7 @@ function colonyCard(p) {
 }
 function planetStatus(p) {
   if (colonized(p.id)) return `<b>${fmt(planetRate(p.id))} AM/s</b>`;
-  if (!state.explored.includes(p.id)) return state.yard.flights.some((f) => f.to === p.id) ? '<em>Sonde en route</em>' : '<em>Inexploré</em>';
+  if (!state.explored.includes(p.id)) return state.survey[p.id] ? '<em class="ok">À explorer</em>' : state.yard.flights.some((f) => f.to === p.id) ? '<em>Sonde en route</em>' : '<em>Inexploré</em>';
   if (!canColonizeType(p.type)) return '<em>À rechercher</em>';
   return `<span class="${state.am < p.col ? 'red' : 'ok'}">Coloniser · ${am(p.col)}</span>`;
 }
@@ -351,7 +355,7 @@ function bindProd() {
     if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
     const pg = e.target.closest('[data-page]');
-    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } openPage(pg.dataset.page); return; }
+    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && PL[curLoc()]) { sysSel = curLoc(); sysSig = ''; } openPage(pg.dataset.page); return; }
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     const bb = e.target.closest('[data-buy]');
@@ -378,7 +382,7 @@ let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'forge'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], forge: ['#forge', '#forge-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], forge: ['#forge', '#forge-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -1039,6 +1043,7 @@ export function refresh() {
   renderObjectives();
   renderTopParts();
   renderInst();
+  renderSys();
   renderYard();
   drainGameEvents();
   announceResearch();
@@ -1296,6 +1301,7 @@ function drawInst() {
 }
 export function skyFrame(info) {
   drawInst();
+  drawSys();
   const hit = $('#skyhit'), edge = $('#skyedge');
   if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
   if (info.inView) {
@@ -1497,6 +1503,144 @@ function onInstClick(e) {
   Sfx.tick(); invalidate(); instSig = ''; save(); renderInst();
 }
 
+// ---------- Page Système : une fiche par monde, la carte, et l'exploration ----------
+let sysSig = '', sysSel = 'planet', sysHits = [];
+const SYS_WORLDS = () => ['planet', 'moon', ...PLANETS.map((p) => p.id)];
+const worldName = (w) => (w === 'planet' ? 'Berceau' : w === 'moon' ? 'Lune' : PL[w].name);
+const sysOpen = () => state.phase >= 1 || yardOpen();
+function renderSys() {
+  $('#sys-btn').hidden = !sysOpen();
+  if ($('#syst').hidden) return;
+  const pend = Object.keys(state.survey);
+  const sig = JSON.stringify([sysSel, state.explored, pend, state.colonies, state.worlds, state.yard.lv, state.yard.flights.map((f) => f.to), state.techs.length,
+    sysSel in state.survey ? state.survey[sysSel].cells.map((c) => (c.open ? 1 : 0)).join('') + state.survey[sysSel].scans : '']);
+  if (sig !== sysSig) {
+    sysSig = sig;
+    $('#sy-tabs').innerHTML = SYS_WORLDS().map((w) => {
+      const p = PL[w], c = p ? (state.explored.includes(w) ? PTYPES[p.type].color : '#6d7695') : w === 'planet' ? '#6fe8ff' : '#cfd6e6';
+      return `<button class="${sysSel === w ? 'on' : ''}" data-sw="${w}"><i style="color:${c}">●</i>${worldName(w)}${state.survey[w] ? ' <em class="sy-pend">à explorer</em>' : ''}</button>`;
+    }).join('');
+    $('#sy-left').innerHTML = state.survey[sysSel] ? surveyHtml(sysSel) : '<canvas id="sy-map"></canvas><div class="sy-legend">Cliquez un monde pour sa fiche · les sondes en vol sont en pointillés · cercle vert : colonie</div>';
+    $('#sy-card').innerHTML = worldCard(sysSel);
+  }
+  for (const el of $('#sy-card').querySelectorAll('[data-live]')) {
+    const [k, v] = el.dataset.live.split(':');
+    if (k === 'wr') el.textContent = `${am(v === 'planet' ? homeRate() : planetRate(v))}/s`;
+    else if (k === 'fl') { const f = state.yard.flights.find((x) => x.to === v); el.textContent = f ? `arrivée dans ${dur(f.left)}` : ''; }
+  }
+}
+function surveyHtml(pid) {
+  const sv = state.survey[pid], p = PL[pid];
+  const cells = sv.cells.map((c, i) => {
+    if (!c.open) return `<button class="sv-c" data-sv="${i}"></button>`;
+    if (c.t === 'd') return `<div class="sv-c op dep v${c.v}"><b>◆</b><em>${c.v}</em></div>`;
+    if (c.t === 's') return `<div class="sv-c op site"><b>✦</b></div>`;
+    if (c.t === 'h') return `<div class="sv-c op haz"><b>⚠</b></div>`;
+    const n = around(sv, i), h = hazAround(sv, i);
+    return `<div class="sv-c op e">${n ? `<b class="n${Math.min(6, n)}">${n}</b>` : ''}${h ? `<i>${'<s class="sv-dot"></s>'.repeat(h)}</i>` : ''}</div>`;
+  }).join('');
+  return `<div class="sv">
+    <div class="sv-h"><b>Exploration de ${p.name}</b><span>Balayages restants <em>${sv.scans}</em> · valeur trouvée <em>${sv.found}</em>${sv.hits ? ` · dangers touchés <em class="red">${sv.hits}</em>` : ''}</span></div>
+    <div class="sv-g" style="grid-template-columns:repeat(${GW},1fr)">${cells}</div>
+    <div class="sv-l"><span><b class="n2">3</b> valeur des gisements voisins</span><span><i><s class="sv-dot"></s></i> danger voisin (−${HAZ_COST} balayages si on en touche un)</span><span><b class="g">◆</b> gisement</span><span><b class="s">✦</b> site remarquable</span>
+      <button class="yb" data-svend="${pid}">Terminer${sv.scans ? ` (${sv.scans} balayages perdus)` : ''}</button></div></div>`;
+}
+function worldCard(w) {
+  if (w === 'planet' || w === 'moon') {
+    const bs = BUILDINGS.filter((b) => b.loc === w && state.owned[b.id] > 0);
+    return `<div class="wc"><div class="wc-h"><b>${worldName(w)}</b><span>${w === 'planet' ? 'Monde d\'origine · 1 UA' : 'Satellite de Berceau'}</span></div>
+      ${w === 'planet' ? `<div class="wc-k">Production</div><div class="wc-big" data-live="wr:planet"></div>` : ''}
+      <div class="wc-k">Installations</div><div class="wc-bs">${bs.map((b) => `<span style="--c:${b.color}"><i>${b.icon}</i>${b.name} <em>${state.owned[b.id]}</em></span>`).join('') || '<em>aucune</em>'}</div>
+      ${w === 'planet' && yardOpen() ? `<div class="wc-k">Chantier stellaire</div><div>Niveau ${yardLv('planet')} / ${YARD_MAX}</div>` : ''}
+      <div class="wc-a"><button class="yb" data-page="inst">Industrie</button>${yardOpen() ? '<button class="yb" data-page="yard">Chantier</button>' : ''}<button class="yb go" data-go3d="${w}">Voir en 3D</button></div></div>`;
+  }
+  const p = PL[w], ex = state.explored.includes(w), T0 = PTYPES[p.type], wd = state.worlds[w];
+  const head = `<div class="wc-h"><b>${p.name}</b><span>${ex ? T0.name : 'Monde inexploré'} · ${String(p.au).replace('.', ',')} UA · ${p.temp > 0 ? '+' : ''}${p.temp} °C · ${String(p.g).replace('.', ',')} g</span></div>`;
+  if (!ex) {
+    const fl = state.yard.flights.find((f) => f.to === w);
+    if (state.survey[w]) return `<div class="wc">${head}<p>Une sonde est en orbite : <b>explorez ce monde</b> sur la grille à gauche.</p>
+      <div class="wc-k">Comment jouer</div>
+      <p>• Chaque clic sur une case coûte <b>un balayage</b>.<br>• Une case vide montre la <b>valeur des gisements</b> qui la touchent (cases voisines, diagonales comprises) et ses <b class="red">dangers voisins</b> en points rouges.<br>• Un gisement ◆ vaut 1 à 3 ; le <b>site remarquable</b> ✦ vaut 4 et donne une propriété unique au monde.<br>• Toucher un danger ⚠ coûte ${HAZ_COST} balayages de plus.</p>
+      <div class="wc-k">Ce que ça décide</div>
+      <p>La <b>richesse</b> du monde va de ×0,6 à ×1,5 : elle multiplie toute la production de la future colonie. Trouver environ 60 % de la valeur cachée donne la note maximale.</p></div>`;
+    return `<div class="wc">${head}<p>On ne sait presque rien de ce monde. ${fl ? 'Une sonde est en route.' : 'Envoyez une sonde d\'exploration depuis le chantier stellaire.'}</p>
+      ${fl ? `<div class="wc-k">Sonde</div><div data-live="fl:${w}"></div>` : ''}${!state.survey[w] && !fl ? '<div class="wc-a"><button class="yb go" data-page="yard">Chantier stellaire</button></div>' : ''}</div>`;
+  }
+  const tr = wd && wd.trait && traitOf(p.type, wd.trait), col = colonized(w), can = canColonizeType(p.type), tech = T[`x-${p.type}`];
+  const bs = BUILDINGS.filter((b) => b.planet === w);
+  return `<div class="wc">${head}<p>${T0.desc}</p>
+    <div class="wc-k">Propriétés</div>
+    <div class="wc-prop"><span>Richesse <b class="${wd && wd.rich < 1 ? 'red' : 'ok'}">×${String(wd ? wd.rich : 1).replace('.', ',')}</b></span>${wd && !wd.auto ? `<span>Exploration ${Math.round((wd.q || 0) * 100)} %</span>` : wd && wd.auto ? '<span>Exploration automatique</span>' : ''}</div>
+    ${tr ? `<div class="wc-trait"><b>✦ ${tr.name}</b><span>${tr.desc}</span></div>` : '<div class="wc-none">Aucun site remarquable trouvé.</div>'}
+    <div class="wc-k">Accepte</div><div class="wc-bs">${T0.kinds.map((k) => `<span><i>${k.icon}</i>${k.name}</span>`).join('')}</div>
+    <div class="wc-k">Contraintes</div><div class="wc-no">✗ ${p.no}</div>
+    ${col ? `<div class="wc-k">Colonie</div><div class="wc-big" data-live="wr:${w}"></div><div class="wc-bs">${bs.filter((b) => state.owned[b.id] > 0).map((b) => `<span><i>${b.icon}</i>${b.name} <em>${state.owned[b.id]}</em></span>`).join('') || '<em>aucune installation</em>'}</div>`
+      : `<div class="wc-k">Colonisation</div>${can ? `<button class="yb go" data-col="${w}">Coloniser · ${am(p.col)}</button>` : `<div class="wc-none">Recherche nécessaire : ${tech.name}</div>`}`}
+    <div class="wc-a"><button class="yb go" data-go3d="${w}">Voir en 3D</button></div></div>`;
+}
+function onSysClick(e) {
+  const g = (sel) => e.target.closest(sel);
+  let b;
+  if ((b = g('[data-sw]'))) { sysSel = b.dataset.sw; Sfx.tick(); }
+  else if ((b = g('[data-sv]'))) {
+    const r0 = surveyClick(sysSel, +b.dataset.sv);
+    if (r0 === 'h') Sfx.tick(); else if (r0 === 'd' || r0 === 's') Sfx.capture(); else if (r0) Sfx.tick();
+    save();
+  }
+  else if ((b = g('[data-svend]'))) { const sv = state.survey[b.dataset.svend]; if (sv && sv.scans && !confirm(`Terminer l'exploration ? Les ${sv.scans} balayages restants seront perdus.`)) return; endSurvey(b.dataset.svend); save(); }
+  else if ((b = g('[data-go3d]'))) { openPage(null); cb.onView(b.dataset.go3d); return; }
+  else if ((b = g('[data-col]'))) { if (colonize(b.dataset.col)) { Sfx.unlock(true); banner(PL[b.dataset.col].name, 'Colonie fondée'); save(); } }
+  else if ((b = g('[data-page]'))) { openPage(b.dataset.page); return; }
+  else return;
+  sysSig = ''; renderSys();
+}
+// La carte : les orbites vues de dessus, les mondes, les sondes en vol.
+function drawSys() {
+  const cv = $('#sy-map');
+  if (!cv || $('#syst').hidden || !cv.clientWidth) return;
+  const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
+  const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2, K = Math.min(W, H) * 0.46 / Math.sqrt(4.3), t = (state.playTime || 0);
+  const R = (au) => Math.sqrt(au) * K;
+  const pos = (au, i) => { const a = i * 1.7 + t * 0.02 / Math.pow(au, 1.5); return [cx + Math.cos(a) * R(au), cy + Math.sin(a) * R(au) * 0.92]; };
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, 34); g.addColorStop(0, '#fff6d8'); g.addColorStop(0.35, '#ffd27a'); g.addColorStop(1, 'rgba(255,156,58,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 34, 0, Math.PI * 2); x.fill();
+  const worlds = [{ id: 'planet', au: 1, i: 2.2, c: '#6fe8ff', n: 'Berceau' }, ...PLANETS.map((p, i) => ({ id: p.id, au: p.au, i, c: state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695', n: p.name, p }))];
+  sysHits = [];
+  x.lineWidth = 1;
+  for (const w of worlds) { x.strokeStyle = sysSel === w.id ? 'rgba(111,232,255,.45)' : 'rgba(140,190,255,.12)'; x.beginPath(); x.ellipse(cx, cy, R(w.au), R(w.au) * 0.92, 0, 0, Math.PI * 2); x.stroke(); }
+  const P0 = {};
+  for (const w of worlds) {
+    const [px, py] = pos(w.au, w.i); P0[w.id] = [px, py];
+    const r = w.id === 'colosse' ? 9 : w.id === 'glacis' ? 7 : 5;
+    x.fillStyle = w.c; x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
+    if (sysSel === w.id) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(px, py, r + 5, 0, Math.PI * 2); x.stroke(); x.lineWidth = 1; }
+    if (colonized(w.id) || w.id === 'planet') { x.strokeStyle = '#7fffd4'; x.beginPath(); x.arc(px, py, r + 2.5, 0, Math.PI * 2); x.stroke(); }
+    x.fillStyle = '#cfd6ea'; x.font = '700 12px Rajdhani'; x.fillText(w.n, px + r + 7, py + 4);
+    if (w.p) {
+      const ic = [w.p.temp > 300 ? 'brûlant' : w.p.temp < -120 ? 'glacé' : '', w.p.g > 2 ? 'lourd' : '', w.p.type === 'gazeuse' ? 'sans sol' : ''].filter(Boolean).join(' · ');
+      x.fillStyle = '#8f9abb'; x.font = '600 11px Rajdhani'; x.fillText(ic + (state.survey[w.id] ? ' à explorer' : !state.explored.includes(w.id) ? ' ?' : ''), px + r + 7, py + 17);
+    }
+    sysHits.push([px, py, w.id]);
+  }
+  // Sondes en vol : de Berceau vers leur cible.
+  for (const f of state.yard.flights) {
+    const a = P0.planet, b = f.k === 'dyson' ? [cx, cy] : P0[f.to]; if (!a || !b) continue;
+    const p = 1 - f.left / f.dur, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 30;
+    x.strokeStyle = 'rgba(143,216,232,.3)'; x.setLineDash([3, 5]); x.beginPath(); x.moveTo(a[0], a[1]); x.quadraticCurveTo(mx, my, b[0], b[1]); x.stroke(); x.setLineDash([]);
+    const q = 1 - p, px = q * q * a[0] + 2 * q * p * mx + p * p * b[0], py = q * q * a[1] + 2 * q * p * my + p * p * b[1];
+    x.fillStyle = f.k === 'dyson' ? '#ffe08c' : '#8fd8e8'; x.beginPath(); x.arc(px, py, 3, 0, Math.PI * 2); x.fill();
+  }
+}
+function sysMapClick(e) {
+  const cv = e.target.closest('#sy-map'); if (!cv) return;
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 26;
+  for (const [px, py, id] of sysHits) { const dd = Math.hypot(px - mx, py - my); if (dd < bd) { bd = dd; best = id; } }
+  if (best) { sysSel = best; sysSig = ''; Sfx.tick(); renderSys(); }
+}
+
 // ---------- Chantier stellaire ----------
 let yardSig = '', exploPick = null;
 const siteName = (loc) => (loc === 'planet' ? 'Berceau' : PL[loc].name);
@@ -1566,11 +1710,15 @@ function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
     if (ev.type === 'built' && !hasEffect('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
-    if (ev.type === 'arrived' && ev.k === 'explo') {
-      const p = PL[ev.to], T0 = PTYPES[p.type];
+    if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
+      Sfx.unlock(true); toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9);
+      sysSel = ev.to; sysSig = ''; listSig = '';
+    }
+    if (ev.type === 'surveyed') {
+      const p = PL[ev.to], w = state.worlds[ev.to], tr = w.trait && traitOf(p.type, w.trait);
       Sfx.unlock(true); banner(p.name, 'Monde exploré');
-      toast(`<b>${p.name} exploré</b><br>${T0.name} : ${T0.desc}`, 9);
-      listSig = '';
+      toast(`<b>${p.name} : ${PTYPES[p.type].name.toLowerCase()}</b><br>Richesse ×${String(w.rich).replace('.', ',')}${tr ? ` · site remarquable : ${tr.name}` : ''}`, 9);
+      sysSig = ''; listSig = '';
     }
   }
 }

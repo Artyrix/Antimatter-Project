@@ -1477,3 +1477,37 @@ canvas.atom { display: block; width: 40px; height: 40px; flex: none; }
 .ic-two .ic-rs { gap: 4px; } .ic-two .ic-r { padding: 6px 9px; }
 .ic-two p { margin-bottom: 8px !important; }
 .ic-cv.ring { height: 250px; }
+/* v0.28 : page Système et exploration */
+body.tree-open #syst { visibility: visible; }
+.sy-pend { font-style: normal; font-size: 11px; color: #061018; background: #7fffd4; padding: 0 5px; margin-left: 4px; }
+.sy-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; }
+#sy-left { min-height: 0; display: flex; flex-direction: column; background: linear-gradient(160deg, rgba(22, 28, 48, .6), rgba(9, 11, 22, .8)); box-shadow: inset 0 0 0 1px rgba(140, 190, 255, .12); }
+#sy-map { flex: 1; width: 100%; min-height: 0; display: block; cursor: pointer; }
+.sy-legend { font-size: 12px; color: #6d7695; padding: 6px 12px 9px; }
+#sy-card { min-height: 0; overflow: hidden; }
+.wc { height: 100%; padding: 16px 18px; display: flex; flex-direction: column; gap: 7px; background: linear-gradient(160deg, rgba(22, 28, 48, .84), rgba(9, 11, 22, .9)); box-shadow: inset 0 0 0 1px rgba(140, 190, 255, .14);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+.wc-h b { display: block; font-size: 22px; letter-spacing: .08em; color: #eef1ff; } .wc-h span { font-size: 13px; color: #8f9abb; }
+.wc p { margin: 0; font-size: 13px; color: #9aa4c4; line-height: 1.4; }
+.wc-k { font-size: 10.5px; font-weight: 700; letter-spacing: .24em; text-transform: uppercase; color: #a9b4d6; margin-top: 6px; }
+.wc-big { font-size: 20px; font-weight: 700; color: #7fffd4; }
+.wc-bs { display: flex; flex-wrap: wrap; gap: 5px; } .wc-bs span { font-size: 12.5px; color: #cfd6ea; background: rgba(255, 255, 255, .04); padding: 3px 8px; } .wc-bs i { font-style: normal; margin-right: 5px; color: var(--c, #6fe8ff); } .wc-bs em { font-style: normal; color: #7fffd4; margin-left: 4px; }
+.wc-prop { display: flex; gap: 18px; font-size: 14px; color: #cfd6ea; } .wc-prop b { font-size: 17px; }
+.wc-trait { padding: 8px 10px; background: rgba(255, 224, 140, .06); box-shadow: inset 2px 0 0 #ffe08c; } .wc-trait b { display: block; color: #ffe08c; font-size: 14px; } .wc-trait span { font-size: 12.5px; color: #cfd6ea; }
+.wc-none { font-size: 12.5px; color: #6d7695; } .wc-no { font-size: 13px; color: #ff9c9c; }
+.wc-a { margin-top: auto; display: flex; gap: 8px; }
+.sv { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+.sv-h { display: flex; justify-content: space-between; align-items: baseline; } .sv-h b { font-size: 17px; letter-spacing: .06em; color: #eef1ff; } .sv-h span { font-size: 13px; color: #9aa4c4; } .sv-h em { font-style: normal; color: #6fe8ff; font-weight: 700; font-size: 15px; }
+.sv-g { flex: 1; min-height: 0; display: grid; gap: 3px; grid-auto-rows: 1fr; }
+.sv-c { position: relative; border: 0; padding: 0; font: inherit; display: flex; align-items: center; justify-content: center; flex-direction: column; background: rgba(140, 160, 200, .14); cursor: pointer;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+button.sv-c:hover { background: rgba(111, 232, 255, .28); }
+.sv-c.op { background: rgba(0, 0, 0, .35); cursor: default; }
+.sv-c b { font-size: 20px; } .sv-c i { font-style: normal; color: #ff7a7a; font-size: 22px; line-height: .5; letter-spacing: 2px; }
+.sv-c.dep { background: rgba(255, 156, 122, .18); } .sv-c.dep b { color: #ff9c7a; } .sv-c.dep em { font-style: normal; font-size: 11px; color: #ffcdb8; }
+.sv-c.site { background: rgba(255, 224, 140, .25); } .sv-c.site b { color: #ffe08c; font-size: 22px; }
+.sv-c.haz { background: rgba(255, 90, 90, .22); } .sv-c.haz b { color: #ff7a7a; }
+.n1 { color: #8fd8e8; } .n2 { color: #7fffd4; } .n3 { color: #ffe08c; } .n4 { color: #ffb070; } .n5, .n6 { color: #ff7a7a; }
+.sv-l { display: flex; gap: 16px; align-items: center; font-size: 12px; color: #8f9abb; flex-wrap: wrap; } .sv-l i { font-style: normal; color: #ff7a7a; } .sv-l .g { color: #ff9c7a; } .sv-l .s { color: #ffe08c; } .sv-l .yb { margin-left: auto; }
+.sv-c.op.e i { display: flex; gap: 3px; margin-top: 4px; font-size: 0; } .sv-c.op.e i::before { content: none; }
+.sv-dot { display: inline-block; width: 7px; height: 7px; background: #ff5a5a; transform: rotate(45deg); }

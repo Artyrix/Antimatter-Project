@@ -86,7 +86,7 @@ export function freshSystems() {
     part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], accBoost: 0, accLock: 0, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
     yard: { lv: {}, queue: [], hangar: { explo: 0, dyson: 0 }, flights: [], autoBuild: null, autoLaunch: false },
-    explored: [],
+    explored: [], survey: {}, worlds: {},
   };
 }
 export function sanitizeSystems(s) {
@@ -210,7 +210,7 @@ export function probeAvail(s, k, hasTech) { const P = PROBES[k]; return !P.tech 
 // Exploration : chaque monde exploré (ou visé) rend la suivante dix fois plus chère.
 export function probeCost(s, k, dysonCost) {
   if (k === 'dyson') return { am: dysonCost, parts: PROBES.dyson.parts };
-  const n = s.explored.filter((p) => !(s.colonies || []).includes(p)).length + s.explored.filter((p) => (s.colonies || []).includes(p)).length
+  const n = s.explored.length + Object.keys(s.survey || {}).length
     + s.yard.queue.filter((q) => q.k === 'explo').length + s.yard.hangar.explo + s.yard.flights.filter((f) => f.k === 'explo').length;
   return { am: PROBES.explo.am * Math.pow(10, n), parts: { p: PROBES.explo.parts.p * (1 + n) } };
 }

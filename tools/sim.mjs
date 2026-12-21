@@ -74,6 +74,8 @@ function chores() {
   while (S.setCrew(state, 'theo', 1));
   while (S.setCargo(state, 'reg', 1, S.catSlots(state, G.hasEffect)));
   G.invalidate();
+  // Exploration : un joueur correct (richesse ×1,2, site trouvé une fois sur deux).
+  for (const pid of Object.keys(state.survey)) G.finishSurvey(pid, { rich: 1.2, trait: Math.random() < 0.5 ? state.survey[pid].trait : null, q: 0.7 });
   // Chantier et sondes.
   if (G.yardOpen()) {
     if (G.yardLv('planet') < 1 || G.yardUpCost('planet') < state.am * 0.05) G.upgradeYard('planet');

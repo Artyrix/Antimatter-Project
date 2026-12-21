@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.27.0';
+export const VERSION = '0.28.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -225,11 +225,11 @@ export const PTYPES = {
 };
 // Planètes colonisables. m : multiplicateur de prix et de production ; col : prix de la colonisation.
 export const PLANETS = [
-  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5, au: 0.39 },
-  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6, au: 0.72 },
-  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7, au: 1.52 },
-  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8, au: 2.9 },
-  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9, au: 4.3 },
+  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5, au: 0.39, temp: 430, g: 0.38, no: 'Trop chaud pour les pièges froids et les supraconducteurs.' },
+  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6, au: 0.72, temp: 460, g: 0.9, no: 'Une atmosphère acide écrasante : rien de fragile ne tient au sol.' },
+  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7, au: 1.52, temp: -60, g: 0.38, no: 'Sans air ni eau : aucune méthode liquide ou gazeuse.' },
+  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8, au: 2.9, temp: -150, g: 2.5, no: 'Pas de sol : tout flotte ou plonge dans l\'atmosphère.' },
+  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9, au: 4.3, temp: -200, g: 1.1, no: 'Trop froid pour les fours et les forges à plasma.' },
 ];
 const KIND_BASE = [{ cost: 4e5, prod: 150 }, { cost: 5e6, prod: 1100 }, { cost: 6e7, prod: 8000 }];
 const KIND_TIERS = [
@@ -467,6 +467,10 @@ export const SYS_TECHS = [
     name: 'Réseau interplanétaire', desc: "Les colonies s'échangent énergie et matériaux : toute la production +10 % par planète colonisée." },
   { id: 'g-calc', lane: 5, col: 1, off: 0.32, cost: 10000, req: ['g-obs'], effect: { mult: 'observ', x: 2 }, icon: '⌕', color: '#7fffd4',
     name: 'Calcul à la vitesse de la lumière', desc: "Les observatoires calculent ensemble. Recherche des observatoires ×2." },
+  { id: 'g-capteurs', lane: 5, cost: 250, req: ['g-obs'], effect: 'surveyplus', icon: '⌕', color: '#7fffd4',
+    name: 'Capteurs de sol', desc: "Les sondes d'exploration emportent de meilleurs capteurs : quatre balayages de plus pour explorer un monde." },
+  { id: 'g-carto', lane: 5, cost: 1500, req: ['g-capteurs'], effect: 'autosurvey', icon: '▦', color: '#7fffd4',
+    name: 'Cartographie automatique', desc: "Les sondes explorent seules les mondes où elles arrivent. Le résultat est moyen : explorer à la main fait mieux." },
   { id: 'g-mission', lane: 5, cost: 400, req: ['g-obs'], effect: 'autolaunch', icon: '➹', color: '#7fffd4',
     name: 'Contrôle de mission', desc: "Les sondes prêtes partent seules : celles de l'essaim vers l'étoile, celles d'exploration vers le monde inconnu le plus proche." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',
