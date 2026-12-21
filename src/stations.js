@@ -1,5 +1,5 @@
 // Installations visibles autour de la planète, une par méthode de production, chacune en action :
-// stations laser en orbite (faisceau continu + sursauts), pièges magnétiques dans la ceinture de radiation,
+// stations laser en orbite (faisceau continu + sursauts), lignes du champ magnétique et pièges au sol,
 // anneaux d'accélérateur au sol, plateformes d'extraction du vide. Modèles simples, faits de primitives.
 import * as THREE from 'three';
 import { LASER_COLORS } from './data.js';
@@ -14,7 +14,6 @@ const M = {
   dark: new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.5, roughness: 0.6 }),
   panel: new THREE.MeshStandardMaterial({ color: 0x14213d, metalness: 0.4, roughness: 0.3 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1.0, roughness: 0.35 }),
-  copper: new THREE.MeshStandardMaterial({ color: 0xb8673a, metalness: 1.0, roughness: 0.4 }),
   lens: new THREE.MeshStandardMaterial({ color: 0x223322, emissive: 0x6fe8ff, emissiveIntensity: 0.6, metalness: 0.2, roughness: 0.2 }),
   nav: new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.3, 0.2) }),
 };
@@ -85,39 +84,6 @@ function factoryModel() {
 }
 
 
-// Piège magnétique : corps cylindrique, bobines, entonnoir de capture à l'avant (+Z, sens du déplacement).
-function trapModel() {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 2.6, 12), M.hull);
-  body.rotation.x = Math.PI / 2;
-  g.add(body);
-  for (let i = 0; i < 4; i++) {
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.13, 8, 24), M.copper);
-    coil.position.z = -0.9 + i * 0.6;
-    g.add(coil);
-  }
-  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.36, 1.0, 20, 1, true), M.dark);
-  funnel.material = M.dark.clone();
-  funnel.material.side = THREE.DoubleSide;
-  funnel.rotation.x = Math.PI / 2;
-  funnel.position.z = 1.8;
-  g.add(funnel);
-  const field = new THREE.Mesh(new THREE.CircleGeometry(1.05, 24), new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0.25, 0.45, 1.6), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  field.position.z = 2.25;
-  field.userData.field = true;
-  g.add(field);
-  for (const sx of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.03, 0.8), M.panel);
-    p.position.set(sx * 1.6, 0, -0.6);
-    g.add(p);
-  }
-  const nav = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), M.nav);
-  nav.position.set(0, 0.45, -1.3);
-  g.add(nav);
-  return g;
-}
-
 function orbit(rMin, rMax, maxInc) {
   const inc = rand(-maxInc, maxInc), node = rand(0, TAU);
   const u = new THREE.Vector3(Math.cos(node), 0, Math.sin(node));
@@ -131,9 +97,7 @@ function orbitPos(o, t, out) {
 }
 
 const SCALE = 0.0065;
-const MAX_LASERS = 24, MAX_TRAPS = 10, MAX_RINGS = 16, MAX_PLATFORMS = 8;
-const TRAP_PARTS = 16; // antiprotons visibles par piège
-const BELT_N = 2600;
+const MAX_LASERS = 24, MAX_FIELD = 12, MAX_RINGS = 16, MAX_PLATFORMS = 8;
 
 // Enveloppe d'un sursaut de puissance : montée brève, retombée plus lente.
 const surge = (dt) => (dt < 0 ? 0 : dt < 0.06 ? dt / 0.06 : Math.exp(-(dt - 0.06) * 6));
@@ -182,34 +146,50 @@ export class Installations {
     }
     this.si = 0;
 
-    // --- Pièges magnétiques : satellites + ceinture de radiation + antiprotons aspirés ---
-    this.traps = [];
-    for (let i = 0; i < MAX_TRAPS; i++) {
-      const model = trapModel();
-      model.scale.setScalar(SCALE * 1.1);
-      model.visible = false;
-      parent.add(model);
-      this.traps.push({ model, o: orbit(1.38, 1.6, 0.35) });
+    // --- Pièges magnétiques : lignes du champ dipolaire, antiprotons guidés jusqu'aux pièges au sol ---
+    this.field = [];
+    const lineMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5,
+      blending: THREE.AdditiveBlending, depthWrite: false });
+    const trapMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.45, 0.7, 1.8), transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false });
+    for (let i = 0; i < MAX_FIELD; i++) {
+      const L = 1.28 + ((i * 0.618034) % 1) * 0.42;      // altitude de la ligne à l'équateur
+      const phi = i * 2.399963 + 0.3;                  // longitude (angle d'or)
+      const lam0 = Math.acos(Math.sqrt(1.003 / L));     // latitude où la ligne touche le sol
+      const at = (lam, out = new THREE.Vector3()) => {
+        const r = L * Math.cos(lam) ** 2;
+        return out.set(r * Math.cos(lam) * Math.cos(phi), r * Math.sin(lam), r * Math.cos(lam) * Math.sin(phi));
+      };
+      const pts = [];
+      for (let k = 0; k <= 90; k++) pts.push(at(-lam0 + (2 * lam0 * k) / 90));
+      // Ligne presque invisible au sommet, plus marquée près des pièges.
+      const col = [];
+      for (let k = 0; k <= 90; k++) { const q = 0.12 + 0.88 * Math.abs(k / 45 - 1) ** 2; col.push(0.25 * q, 0.42 * q, 1.1 * q); }
+      const lg = new THREE.BufferGeometry().setFromPoints(pts);
+      lg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const line = new THREE.Line(lg, lineMat);
+      line.visible = false;
+      geo.add(line);
+      // Un piège à chaque pied de la ligne : petit anneau posé au sol + lueur.
+      const traps = [-1, 1].map((sg) => {
+        const c = at(sg * lam0).normalize();
+        const u = new THREE.Vector3().crossVectors(c, Y).normalize();
+        const v = new THREE.Vector3().crossVectors(c, u);
+        const rp = [];
+        for (let k = 0; k < 24; k++) {
+          const th = (k / 24) * TAU;
+          rp.push(c.clone().multiplyScalar(1.0015).addScaledVector(u, Math.cos(th) * 0.012).addScaledVector(v, Math.sin(th) * 0.012));
+        }
+        const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rp), trapMat);
+        ring.visible = false;
+        geo.add(ring);
+        const glow = this.makeSprite(geo, new THREE.Color(0.8, 1.3, 3.0));
+        glow.position.copy(c).multiplyScalar(1.002);
+        return { ring, glow, at: -10 };
+      });
+      const pulse = this.makeSprite(geo, new THREE.Color(1.0, 1.5, 3.2));
+      this.field.push({ line, traps, pulse, at, lam0, period: rand(2.2, 3.6), ph: rand(0, 10), last: -1 });
     }
-    const pm = (color, size) => new THREE.PointsMaterial({ color, size, map: glowTex, sizeAttenuation: false,
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.partGeo = new THREE.BufferGeometry();
-    this.partGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_TRAPS * TRAP_PARTS * 3), 3));
-    this.parts = new THREE.Points(this.partGeo, pm(new THREE.Color(0.7, 1.1, 3.0), 5));
-    this.parts.frustumCulled = false;
-    parent.add(this.parts);
-    const bp = new Float32Array(BELT_N * 3);
-    for (let i = 0; i < BELT_N; i++) {
-      const r = 1.33 + Math.pow(Math.random(), 0.7) * 0.42;
-      const a = Math.random() * TAU;
-      const h = (Math.random() - 0.5) * 0.5 * (r - 1.15) * (0.4 + Math.random());
-      bp.set([Math.cos(a) * r, h, Math.sin(a) * r], i * 3);
-    }
-    const bg = new THREE.BufferGeometry();
-    bg.setAttribute('position', new THREE.BufferAttribute(bp, 3));
-    this.belt = new THREE.Points(bg, pm(new THREE.Color(0.3, 0.42, 1.2), 3));
-    this.belt.visible = false;
-    tilt.add(this.belt);
 
     // --- Accélérateurs : anneaux au sol, deux paquets en sens contraire, collision au détecteur ---
     this.accel = [];
@@ -369,36 +349,26 @@ export class Installations {
       }
     }
 
-    // Pièges : l'entonnoir avance dans le sens de l'orbite, les antiprotons y spiralent.
-    const nT = counts.magneto > 0 ? Math.min(MAX_TRAPS, 1 + Math.floor(counts.magneto / 5)) : 0;
-    const pos = this.partGeo.attributes.position.array;
-    let np = 0;
-    this.traps.forEach((T, i) => {
-      T.model.visible = i < nT;
-      if (!T.model.visible) return;
-      orbitPos(T.o, t, T.model.position);
-      orbitPos(T.o, t + 0.05, v);
-      T.model.lookAt(v.add(worldCenter));
-      const fwd = w.copy(Z).applyQuaternion(T.model.quaternion);
-      const side = new THREE.Vector3().crossVectors(fwd, T.model.position).normalize();
-      const up = new THREE.Vector3().crossVectors(side, fwd);
-      const mouth = T.model.position.clone().addScaledVector(fwd, SCALE * 1.1 * 2.2);
-      T.model.children.forEach((c) => { if (c.userData.field) c.material.opacity = 0.35 + 0.2 * Math.sin(t * 5 + i); });
-      for (let j = 0; j < TRAP_PARTS; j++) {
-        const f = (t * 0.7 + j / TRAP_PARTS + i * 0.37) % 1; // 0 = loin devant, 1 = avalé
-        const d = (1 - f) * 0.07, rr = (1 - f) * 0.014, a = f * 14 + j * 2.1;
-        pos[np * 3] = mouth.x + fwd.x * d + (side.x * Math.cos(a) + up.x * Math.sin(a)) * rr;
-        pos[np * 3 + 1] = mouth.y + fwd.y * d + (side.y * Math.cos(a) + up.y * Math.sin(a)) * rr;
-        pos[np * 3 + 2] = mouth.z + fwd.z * d + (side.z * Math.cos(a) + up.z * Math.sin(a)) * rr;
-        np++;
-      }
+    // Pièges : chaque antiproton part du sommet de la ligne de champ et accélère jusqu'au piège.
+    const nF = counts.magneto > 0 ? Math.min(MAX_FIELD, 2 + Math.floor(counts.magneto / 4)) : 0;
+    this.field.forEach((F, i) => {
+      const on = i < nF;
+      F.line.visible = F.pulse.visible = on;
+      F.traps.forEach((T) => { T.ring.visible = T.glow.visible = on; });
+      if (!on) return;
+      const cyc = (t + F.ph) / F.period;
+      const n = Math.floor(cyc), f = cyc - n;
+      const sg = n % 2 ? 1 : -1;                         // alterne nord / sud
+      F.at(sg * F.lam0 * Math.pow(f, 1.6), F.pulse.position);
+      F.pulse.scale.setScalar(0.012 + 0.008 * f);
+      F.pulse.material.opacity = Math.min(1, f * 6);
+      if (n !== F.last) { if (F.last >= 0) F.traps[(n - 1) % 2 ? 1 : 0].at = t; F.last = n; }
+      F.traps.forEach((T) => {
+        const e = surge(t - T.at);
+        T.glow.scale.setScalar(0.014 * (1 + 2.5 * e));
+        T.glow.material.opacity = 0.45 + 0.55 * e;
+      });
     });
-    this.partGeo.setDrawRange(0, np);
-    this.partGeo.attributes.position.needsUpdate = true;
-    this.parts.visible = np > 0;
-    this.belt.visible = counts.magneto > 0;
-    this.belt.geometry.setDrawRange(0, Math.min(BELT_N, 500 + counts.magneto * 60));
-    this.belt.rotation.y += dt * 0.05;
 
     // Accélérateurs au sol.
     const nA = counts.accel > 0 ? Math.min(MAX_RINGS, 1 + Math.floor(counts.accel / 4)) : 0;
