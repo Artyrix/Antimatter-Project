@@ -56,7 +56,7 @@ const VIEWS = {
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
   sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
-  galaxie: { dist: GAL_R * 2.6, min: GAL_R * 0.3, max: GAL_R * 4.5 },
+  galaxie: { dist: GAL_R * 3.3, min: GAL_R * 0.3, max: GAL_R * 4.5 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {
