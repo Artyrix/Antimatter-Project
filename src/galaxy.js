@@ -6,6 +6,8 @@ import * as THREE from 'three';
 export const GAL_POS = new THREE.Vector3(0, -90000, 0); // loin de tout le reste
 export const GAL_R = 5000;
 const N_SYS = 5000;
+// Forme elliptique : un ovale allongé (grand axe x), deux fois moins large (z), aplati mais épais (y).
+const EZ = 0.5, EY = 0.16;
 
 function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 
@@ -28,17 +30,17 @@ export class Galaxy {
     parent.add(this.group);
     // Systèmes : ellipsoïde épais (axes 1 : 0,62 : 0,85), densité qui décroît depuis le centre, quelques amas.
     const pos = [];
-    const clumps = [...Array(40)].map(() => new THREE.Vector3(gauss(), gauss() * 0.62, gauss() * 0.85).multiplyScalar(GAL_R * 0.4));
+    const clumps = [...Array(40)].map(() => new THREE.Vector3(gauss(), gauss() * EY, gauss() * EZ).multiplyScalar(GAL_R * 0.4));
     for (let i = 0; i < N_SYS; i++) {
       let v;
       if (Math.random() < 0.18) { // amas
         const c = clumps[(Math.random() * clumps.length) | 0];
-        v = c.clone().add(new THREE.Vector3(gauss(), gauss(), gauss()).multiplyScalar(GAL_R * 0.06));
+        v = c.clone().add(new THREE.Vector3(gauss(), gauss() * 0.4, gauss()).multiplyScalar(GAL_R * 0.06));
       } else {
         const r = GAL_R * Math.pow(Math.random(), 0.55); // remplit le volume, un peu plus dense au centre
         v = new THREE.Vector3().randomDirection().multiplyScalar(r);
       }
-      v.y *= 0.62; v.z *= 0.85;
+      v.y *= EY; v.z *= EZ;
       // espacement minimal : pas deux systèmes collés
       pos.push(v);
     }
@@ -98,7 +100,7 @@ export class Galaxy {
     const NH = 2600, HP = new Float32Array(NH * 3), HC = new Float32Array(NH * 3), HS = new Float32Array(NH);
     for (let i = 0; i < NH; i++) {
       const r = GAL_R * Math.pow(Math.random(), 1.3) * 1.1;
-      const v = new THREE.Vector3().randomDirection().multiplyScalar(r); v.y *= 0.62; v.z *= 0.85;
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(r); v.y *= EY; v.z *= EZ;
       HP.set([v.x, v.y, v.z], i * 3);
       const warm = 1 - r / (GAL_R * 1.1), t = Math.random();
       const c = t < 0.12 ? [0.9, 0.35, 0.55] : t < 0.3 ? [0.35, 0.5, 0.95] : [0.95, 0.75 + 0.1 * warm, 0.5 + 0.2 * (1 - warm)];
@@ -109,8 +111,8 @@ export class Galaxy {
     const haze = new THREE.Points(hg, ptMat(200000, 16, 260, 0.0045));
     haze.frustumCulled = false; this.group.add(haze);
     // Cœur lumineux.
-    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(1.0, 0.82, 0.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.22 }));
-    core.scale.set(GAL_R * 1.6, GAL_R * 1.6, 1); this.group.add(core);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: new THREE.Color(1.0, 0.82, 0.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.16 }));
+    core.scale.set(GAL_R * 0.9, GAL_R * 0.9, 1); this.group.add(core);
 
     // Notre système : un système à mi-rayon, repéré.
     let best = 0, bd = Infinity;

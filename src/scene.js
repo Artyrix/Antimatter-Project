@@ -522,6 +522,7 @@ function focusPos(v, out = new THREE.Vector3()) {
 }
 
 function dirFor(v) {
+  if (v === 'galaxie') return new THREE.Vector3(0.25, 0.75, 0.62).normalize(); // trois quarts au-dessus : l'ovale se lit
   const h = home.group.position.clone().normalize();
   const toSun = h.clone().negate();
   const tangent = new THREE.Vector3().crossVectors(UP, toSun).normalize();
