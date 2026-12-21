@@ -58,6 +58,7 @@ export function init(callbacks) {
   $('#inst').addEventListener('click', onInstClick);
   startAtoms();
   $('#yard').addEventListener('click', onYardClick);
+  $('#toppart').addEventListener('click', (e) => { if (e.target.closest('[data-page]')) { e.stopPropagation(); openPage('inst'); } });
   $('#forge').addEventListener('click', onForgeClick);
   $('#skyhit').addEventListener('click', clickEvent);
   $('#ob-list').addEventListener('click', (e) => { const b = e.target.closest('[data-ob]'); if (b) goObjective(objShown[+b.dataset.ob]); });
@@ -1024,6 +1025,7 @@ export function refresh() {
   renderFeats();
   renderForge();
   renderObjectives();
+  renderTopParts();
   renderInst();
   renderYard();
   drainGameEvents();
@@ -1385,6 +1387,22 @@ function renderInst() {
     else if (k === 'heattxt') el.innerHTML = state.cat.cool > 0 ? `<span class="red">Refroidissement · ${Math.ceil(state.cat.cool)} s</span>` : `Chaleur <b>${Math.round(state.cat.heat)} %</b> · rendement ${x2(state.cat.over ? 1.6 : 1)}`;
     else if (k === 'sup') { const r = recipeOf(state, v); el.innerHTML = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
     else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) el.textContent = `${fmt(pr0[v])}/s produits`; }
+  }
+}
+// Barre du haut, à gauche : chaque particule apparaît en petit quand elle est débloquée.
+function renderTopParts() {
+  const box = $('#toppart');
+  const pr0 = partRates(state, hasTech), use = partUse(state);
+  const ids = PART_IDS.filter((k) => (!PARTS[k].tech || hasTech(PARTS[k].tech)) && (pr0[k] > 0 || state.part[k] > 0));
+  const sig = ids.join(',');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><b data-tp="${k}"></b></button>`).join('');
+  }
+  for (const k of ids) {
+    const net = pr0[k] - use[k], el = box.querySelector(`[data-tp="${k}"]`);
+    el.textContent = fmt(state.part[k]);
+    el.classList.toggle('red', net < 0 && state.part[k] < Math.max(1, use[k]) * 30);
   }
 }
 function onInstClick(e) {
