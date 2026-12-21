@@ -43,7 +43,7 @@ const VIEWS = {
   planet: { dist: 4.9, min: 1.12, max: 100 },
   moon: { dist: 1.5, min: 0.31, max: 40 },
   system: { dist: 2600, min: 120, max: 5200 },
-  porte: { dist: 420, min: 140, max: 1600 },
+  porte: { dist: 620, min: 160, max: 1800 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
 for (const d of DEFS) {

@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.11.0';
+export const VERSION = '0.11.1';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -119,7 +119,7 @@ export const BUILDINGS = [
     ] },
   { id: 'gate', phase: 2, icon: '◯', color: '#9fd8ff', cost: 5e9, prod: 2e6,
     name: 'Segments de la porte', unit: 'segment', units: 'segments',
-    desc: "La porte se bâtit anneau par anneau, au-delà de Ferrum : six anneaux coaxiaux, comme un accélérateur géant. Chaque segment posé produit déjà en accélérant le vent solaire.",
+    desc: "La porte se bâtit de la culasse à la bouche, au-delà de Ferrum : un canon accélérateur de douze anneaux, porté par une poutre en treillis. Chaque segment posé produit déjà en accélérant le vent solaire.",
     tiers: [
       ['Chantiers orbitaux', 'Les segments sont assemblés sur place.'],
       ['Aimants de la porte', 'Des champs que rien ne peut traverser.'],
