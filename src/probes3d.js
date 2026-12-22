@@ -1,8 +1,10 @@
-// Sondes en vol, visibles sur la carte du système : un point lumineux et sa traînée,
-// de Berceau vers un monde (exploration) ou vers l'essaim de Dyson autour de l'étoile.
+// Sondes en vol, visibles sur la carte du système : un point lumineux et sa traînée.
+// Chaque sonde a son couloir (hauteur et écart de son arc selon son numéro) : deux trajets ne se superposent jamais.
+// Exploration : du chantier vers un monde ; minage : du chantier vers le secteur de la ceinture de son minerai ;
+// construction : du chantier vers la case exacte de la sphère où elle assemble sa plaque.
 import * as THREE from 'three';
 
-const MAX = 24, TRAIL = 18;
+const MAX = 40, TRAIL = 16, ROUTE = 32;
 function glowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -10,12 +12,10 @@ function glowTex() {
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
-const COL = { explo: new THREE.Color('#8fd8e8'), dyson: new THREE.Color('#ffe08c') };
-const hash = (s) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0) / 4294967296; };
+const COL = { explo: new THREE.Color('#8fd8e8'), mine: new THREE.Color('#d8c39a'), dyson: new THREE.Color('#ffe08c') };
 
 export class ProbeFlights {
-  constructor(scene, sunR) {
-    this.sunR = sunR;
+  constructor(scene) {
     this.group = new THREE.Group(); scene.add(this.group);
     const tex = glowTex();
     this.items = [];
@@ -26,43 +26,49 @@ export class ProbeFlights {
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const ln = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       ln.frustumCulled = false; sp.visible = ln.visible = false;
-      this.group.add(sp, ln); this.items.push({ sp, ln });
+      // Le couloir entier, très discret : on voit où va chaque sonde, et que deux trajets ne se confondent pas.
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ROUTE * 3), 3));
+      const route = new THREE.Line(rg, new THREE.LineBasicMaterial({ transparent: true, opacity: 0.18, depthWrite: false }));
+      route.frustumCulled = false; route.visible = false;
+      this.group.add(sp, ln, route); this.items.push({ sp, ln, route });
     }
   }
-  // Point de la trajectoire à l'avancement p (0 → 1) : un arc qui part de Berceau.
+  // Point de l'arc à l'avancement p (0 → 1). Le couloir : un écart propre à la sonde, en hauteur et sur le côté.
   path(f, p, from, to, out) {
-    const mid = vM.copy(from).add(to).multiplyScalar(0.5);
     const d = from.distanceTo(to);
-    mid.y += d * 0.18 * (hash(f.id) > 0.5 ? 1 : -1);
+    const mid = vM.copy(from).add(to).multiplyScalar(0.5);
+    const side = vS.subVectors(to, from).cross(UPV).normalize();
+    const L = f.lane || 0, sg = L % 2 ? 1 : -1, k = 1 + Math.floor(L / 2);
+    mid.y += d * (0.06 + 0.035 * k) * sg;
+    mid.addScaledVector(side, d * 0.03 * k * (L % 3 - 1));
     const q = 1 - p;
     return out.copy(from).multiplyScalar(q * q).addScaledVector(mid, 2 * q * p).addScaledVector(to, p * p);
   }
-  // flights : [{k, to, left, dur}] ; posOf(id) donne la position d'un monde ; visible : carte du système affichée.
-  update(flights, home, sunPos, posOf, pixel, visible) {
+  // flights : [{ k, lane, p (0 au départ, 1 à l'arrivée), from, to (Vector3) }] ; pixel(p) : taille d'un pixel à p.
+  update(flights, pixel, visible, time) {
     for (let i = 0; i < MAX; i++) {
       const it = this.items[i], f = flights[i];
-      if (!visible || !f) { it.sp.visible = it.ln.visible = false; continue; }
-      const key = f.id || (f.id = `${f.k}${f.to}${Math.random()}`);
-      let to;
-      if (f.k === 'dyson') {
-        // Une place dans l'essaim : un point de la sphère de Dyson propre à chaque sonde.
-        const a = hash(key) * Math.PI * 2, b = Math.acos(2 * hash(key + 'b') - 1);
-        to = vT.set(Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)).multiplyScalar(this.sunR * 3.2).add(sunPos);
-      } else to = posOf(f.to, vT);
-      const p = THREE.MathUtils.clamp(1 - f.left / f.dur, 0, 1);
+      if (!visible || !f) { it.sp.visible = it.ln.visible = it.route.visible = false; continue; }
       const c = COL[f.k] || COL.explo;
-      this.path(f, p, home, to, it.sp.position);
-      it.sp.scale.setScalar(Math.max(1.2, pixel(it.sp.position) * 14));
+      const p = THREE.MathUtils.clamp(f.p, 0, 1), dir = f.back ? -1 : 1;
+      this.path(f, p, f.from, f.to, it.sp.position);
+      // Sur place (forage, assemblage) : la sonde clignote doucement à son poste.
+      const hold = f.hold ? 0.7 + 0.3 * Math.sin(time * 6 + i) : 1;
+      it.sp.scale.setScalar(Math.max(0.6, pixel(it.sp.position) * 18) * hold);
       it.sp.material.color.copy(c);
       const pos = it.ln.geometry.attributes.position.array, col = it.ln.geometry.attributes.color.array;
       for (let k = 0; k < TRAIL; k++) {
-        const pk = Math.max(0, p - k * 0.012);
-        this.path(f, pk, home, to, vP); pos[k * 3] = vP.x; pos[k * 3 + 1] = vP.y; pos[k * 3 + 2] = vP.z;
-        const a = (1 - k / TRAIL) * 0.8; col[k * 3] = c.r * a; col[k * 3 + 1] = c.g * a; col[k * 3 + 2] = c.b * a;
+        const pk = THREE.MathUtils.clamp(p - dir * k * 0.02, 0, 1);
+        this.path(f, pk, f.from, f.to, vP); pos[k * 3] = vP.x; pos[k * 3 + 1] = vP.y; pos[k * 3 + 2] = vP.z;
+        const a = f.hold ? 0 : (1 - k / TRAIL) * 0.8; col[k * 3] = c.r * a; col[k * 3 + 1] = c.g * a; col[k * 3 + 2] = c.b * a;
       }
       it.ln.geometry.attributes.position.needsUpdate = it.ln.geometry.attributes.color.needsUpdate = true;
-      it.sp.visible = it.ln.visible = true;
+      const rp = it.route.geometry.attributes.position.array;
+      for (let k = 0; k < ROUTE; k++) { this.path(f, k / (ROUTE - 1), f.from, f.to, vP); rp[k * 3] = vP.x; rp[k * 3 + 1] = vP.y; rp[k * 3 + 2] = vP.z; }
+      it.route.geometry.attributes.position.needsUpdate = true;
+      it.route.material.color.copy(c);
+      it.sp.visible = it.ln.visible = it.route.visible = true;
     }
   }
 }
-const vM = new THREE.Vector3(), vT = new THREE.Vector3(), vP = new THREE.Vector3();
+const vM = new THREE.Vector3(), vP = new THREE.Vector3(), vS = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);

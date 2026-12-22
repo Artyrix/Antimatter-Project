@@ -53,7 +53,8 @@ export function neigh(i) {
 }
 
 // ---------- Flottes ----------
-export const MINE_CAP = 12, MINE_T = 30, LEG_MINE = 80, LEG_BUILD = 120;
+// Sondes rapides à petite soute : beaucoup d'allers-retours, bien visibles sur la carte.
+export const MINE_CAP = 2, MINE_T = 5, LEG_MINE = 12, LEG_BUILD = 7, BUILD_T = 45; // BUILD_T : assemblage d'une plaque sur place
 export const PROBE_COST = { mine: env('PM', 2e10), build: env('PB', 1e11) }; // le premier ; ×1,35 par sonde
 export const fleetMax = (k, has) => (k === 'mine' ? 6 + (has('minefleet') ? 4 : 0) : 6 + (has('buildfleet') ? 4 : 0));
 const legK = (has) => (has('fastleg') ? 0.65 : 1);
@@ -199,9 +200,10 @@ export function tickSpace(s, dt, has) {
     }
     b.left -= dt;
     if (b.left > 0) continue;
-    if (b.st === 'go') {
+    if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind.some(Boolean) ? BUILD_T : 6; } // la plaque s'assemble sur place, en trois étapes
+    else if (b.st === 'build') {
       b.cells.forEach((i, j) => { sp.built[i] = b.kind[j]; if (b.kind[j]) sp.made++; });
-      b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = [];
+      b.last = b.cells[0]; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = [];
     } else b.st = 'dock';
     changed = true;
   }
@@ -217,6 +219,12 @@ export function tickSpace(s, dt, has) {
   sp.histAcc = (sp.histAcc || 0) + dt;
   if (sp.histAcc >= 2) { sp.histAcc = 0; sp.hist.push(+sp.E.toFixed(2)); if (sp.hist.length > 90) sp.hist.shift(); }
   return changed;
+}
+// Plaques en cours d'assemblage : case → avancement (0 à 1).
+export function cellProg(s) {
+  const m = new Map();
+  for (const b of s.sp.builders) if (b.st === 'build' && b.dur) b.cells.forEach((i, j) => { if (b.kind[j]) m.set(i, 1 - b.left / b.dur); });
+  return m;
 }
 export const builtCount = (s) => s.sp.built.filter(Boolean).length;
 export const plannedCount = (s) => s.sp.plan.filter(Boolean).length;

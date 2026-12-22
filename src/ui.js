@@ -12,7 +12,7 @@ import { worldXY, shot, shotFactor } from './orbits.js';
 import { GUIDE_STEPS, PAGE_NAME } from './guide.js';
 import { TASKS, crewTotal, crewFree, toggleCrew, addCrew, removeCrew, PLUS } from './automation.js';
 import { chamber, spectrum, waveFreqs, vacShares } from './vacuum.js';
-import { ORE, ORE_IDS, SP_LV, SP_MAX, DW, DH, NCELL, PLATES, PLATE_IDS, ORDER, MEGA, MEGA_IDS, INJ_GOAL, EXT_AM, FL_LEN, P_CONT, P_FLARE, MINE_T, LEG_MINE, LEG_BUILD, fleetMax, fleetCount, megaCost, buyMega, paint, pending, oreNeed, energyOf, powerSplit, extRate, flareEvery, activity, builtCount, plannedCount, bottleneck, hasOre, mineCap } from './space.js';
+import { ORE, ORE_IDS, SP_LV, SP_MAX, DW, DH, NCELL, PLATES, PLATE_IDS, ORDER, MEGA, MEGA_IDS, INJ_GOAL, EXT_AM, FL_LEN, P_CONT, P_FLARE, MINE_T, LEG_MINE, LEG_BUILD, fleetMax, fleetCount, megaCost, buyMega, paint, pending, oreNeed, energyOf, powerSplit, extRate, flareEvery, activity, builtCount, plannedCount, bottleneck, hasOre, mineCap, cellProg } from './space.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
 import { partCap, sysMult, nAll } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_QMAX, flightTime,
@@ -472,7 +472,7 @@ let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'inst', 'sys', 'yard', 'belt'.
 let page = null;
 const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], star: ['#star', '#star-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
-function openPage(p) {
+export function openPage(p) {
   if (p === page) return;
   page = p;
   if (p) state.guide.v[p] = 1;
@@ -2530,7 +2530,7 @@ function drawYard() {
     if (st.innerHTML !== html) st.innerHTML = html;
   }
 }
-const MST = { dock: 'au quai', go: 'vers la ceinture', mine: 'forage', back: 'retour' }, BST = { dock: 'au quai', go: 'vers l\'étoile', back: 'retour' };
+const MST = { dock: 'au quai', go: 'vers la ceinture', mine: 'forage', back: 'retour' }, BST = { dock: 'au quai', go: 'vers l\'étoile', build: 'assemblage', back: 'retour' };
 function fleetHtml() {
   const sp = state.sp, lv = spLv(state);
   if (lv < 2) return `<div class="yk">Flottes</div><p class="yd-p">Les flottes arrivent avec le niveau 2 du chantier (sondes de minage), puis le niveau 3 (sondes de construction). Elles travaillent seules : vous réglez seulement combien il y en a.</p>`;
@@ -2580,7 +2580,7 @@ function renderYard() {
       <div class="sh-s"><label>Angle<input type="range" class="ic-rg" data-shot="a" min="0" max="1" step="0.001" value="${shotA}"></label><label>Poussée<input type="range" class="ic-rg" data-shot="p" min="0" max="1" step="0.001" value="${shotP}"></label><label>Courbure<input type="range" class="ic-rg" data-shot="c" min="-1" max="1" step="0.01" value="${shotC}"></label></div>
       <div class="ic-st" id="shot-st"></div><button class="yb go" data-launch="explo">Lancer vers ${PL[exploPick].name}</button></div>` : '<div class="yl"><span>Tous les mondes sont explorés ou visés.</span></div>') : '';
     $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Le chantier spatial ouvre avec la phase II.</div>' : `
-      <div class="yc"><div class="yk">Chantier spatial <em>niveau ${lv} / ${SP_MAX}</em></div><div class="sls">${lvs}</div>
+      <div class="yc"><div class="yk">Chantier spatial <em>niveau ${lv} / ${SP_MAX}${lv ? ' · <button class="ab-t" data-go3d="chantier">Voir en 3D</button>' : ''}</em></div><div class="sls">${lvs}</div>
         <div class="yk">Commandes <em>${y.queue.length}/${YARD_QMAX}</em></div>${lv ? '' : '<p class="yd-p red">Posez d\'abord le chantier.</p>'}${plans}${autoBlock('autolaunch')}</div>
       <div class="yc"><div class="yk">Chaîne d'assemblage <em data-live="speed"></em></div>
         <div class="lns">${line}</div><div class="yk">En attente</div>${q}
@@ -2612,6 +2612,7 @@ function onYardClick(e) {
   else if ((b = g('[data-autob]'))) { state.yard.autoBuild = state.yard.autoBuild === b.dataset.autob ? null : b.dataset.autob; if (!state.yard.autoBuild) b.checked = false; Sfx.tick(); }
   else if ((b = g('[data-mord]'))) { state.sp.order = state.sp.order === b.dataset.mord ? null : b.dataset.mord; Sfx.tick(); starSig = ''; }
   else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
+  else if ((b = g('[data-go3d]'))) { openPage(null); cb.onView(b.dataset.go3d); return; }
   else return;
   yardSig = ''; save(); renderYard();
 }
@@ -2725,7 +2726,7 @@ function drawStar() {
   const sp = state.sp, t = performance.now() / 1000;
   let cv = $('#st-cv');
   if (cv && cv.clientWidth) {
-    const [x, W, H] = fit(cv), g = dyGeom(W, H), busy = new Set(sp.builders.flatMap((b) => b.cells || [])), next = pending(state)[0], fl = sp.fl.left > 0;
+    const [x, W, H] = fit(cv), g = dyGeom(W, H), busy = new Set(sp.builders.flatMap((b) => b.cells || [])), next = pending(state)[0], fl = sp.fl.left > 0, prog = cellProg(state);
     const hexP = (cx, cy, s) => { x.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const px = cx + Math.cos(a) * s, py = cy + Math.sin(a) * s; k ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
     const col = { c: [143, 216, 255], e: [255, 176, 112] };
     for (let i = 0; i < NCELL; i++) {
@@ -2733,6 +2734,8 @@ function drawStar() {
       hexP(cx, cy, g.s * 0.92);
       if (bu) { const c = col[bu], lit = bu === 'c' ? (fl ? 0.18 : 0.5 + 0.1 * Math.sin(t * 1.5 + i)) : (fl ? 0.85 + 0.15 * Math.sin(t * 9 + i) : 0.22); x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${lit})`; x.fill(); }
       else if (pl) { const c = col[pl]; x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.07)`; x.fill(); }
+      const pg = prog.get(i);
+      if (pg !== undefined && pl) { const c = col[pl], st = Math.min(2, Math.floor(pg * 3)); x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.12 + 0.13 * st})`; x.fill(); }
       const c2 = pl ? col[pl] : [110, 120, 150];
       x.setLineDash(pl && pl !== bu ? [3, 3] : []);
       x.strokeStyle = i === planHover ? '#ffffff' : busy.has(i) ? `rgba(255,255,255,${0.5 + 0.4 * Math.sin(t * 6)})` : pl ? `rgba(${c2[0]},${c2[1]},${c2[2]},${bu === pl ? 0.75 : 0.55})` : 'rgba(110,120,150,.18)';

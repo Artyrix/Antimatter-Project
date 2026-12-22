@@ -16,7 +16,8 @@ import { LunarWorks } from './lune.js';
 import { Galaxy, GAL_POS, GAL_R } from './galaxy.js';
 import { Asteroids } from './asteroid.js';
 import { SkyEvents } from './events3d.js';
-import { DysonSwarm, GasHarvest, Wormhole } from './megastructures.js';
+import { GasHarvest, Wormhole } from './megastructures.js';
+import { DysonSphere, Shipyard } from './sphere3d.js';
 import { ProbeFlights } from './probes3d.js';
 
 const TAU = Math.PI * 2;
@@ -58,6 +59,7 @@ const VIEWS = {
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
   sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
+  chantier: { dist: 16, min: 7, max: 90 }, // le chantier spatial, de près
   galaxie: { dist: GAL_R * 3.3, min: GAL_R * 0.3, max: GAL_R * 4.5 },
 };
 // Vue rapprochée de chaque autre planète (phase II) : distances proportionnelles à sa taille à l'écran.
@@ -78,7 +80,8 @@ const orbitLines = [];
 let beltPts = null;
 let orbitTime = 0;
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
-let onClickCb = () => {};
+let onClickCb = () => {}, onPageCb = () => {};
+let yard, yardMk; // chantier spatial : station en orbite inclinée, repère et étiquette
 let lunar, asteroids, astroCb = null, onViewCb = () => {};
 let sky3d, farR = 1;
 const raycaster = new THREE.Raycaster();
@@ -301,8 +304,13 @@ function buildFx() {
   geo.add(aurora); // l'ovale auroral tourne avec la planète, comme les lignes de champ
   curtains = new Aurora(geo, sunPos, home.group.position);
   inst = new Installations(home.group, geo, home.tilt, GLOW);
-  dyson = new DysonSwarm(scene, SUN_R);
-  probes = new ProbeFlights(scene, SUN_R);
+  dyson = new DysonSphere(scene, SUN_R * 3.2);
+  probes = new ProbeFlights(scene);
+  yard = new Shipyard(scene, SUN_R * 6.5, 5);
+  yardMk = { group: yard.group, def: { id: 'chantier', name: 'Chantier spatial', orbit: 0 } };
+  makeMarker(yardMk, false);
+  yardMk.label.innerHTML = 'Chantier spatial<span>orbite solaire · cliquer pour ouvrir</span>';
+  yardMk.label.classList.add('yard');
   gasHarvest = new GasHarvest(bodies.colosse.tilt, bodies.colosse.def.r, sunPos, GLOW);
   gate = new Wormhole(scene, GATE_POS, GLOW);
   gate.group.visible = false;
@@ -337,8 +345,9 @@ function buildFx() {
 }
 const COLONY_COL = { hephaistos: '#ff8a5a', cendre: '#ff8a5a', ferrum: '#ffb27a', colosse: '#ffd59c', glacis: '#bfe6ff' };
 
-export function init(container, { onClick, asteroid, onView }) {
+export function init(container, { onClick, asteroid, onView, onPage }) {
   astroCb = asteroid;
+  if (onPage) onPageCb = onPage;
   onViewCb = onView;
   el = container;
   onClickCb = onClick;
@@ -544,6 +553,7 @@ function bindPointer() {
     if (moved >= 6 || trans) return;
     const t = target(e.clientX, e.clientY);
     if (!t) return;
+    if (t.page) { onPageCb(t.page); return; } // repère du chantier spatial : sa page
     // Vue du système stellaire : un clic choisit le système dans la fenêtre Production, un double-clic y emmène.
     if (t.go && view === 'system' && selectCb) {
       const now = performance.now();
@@ -565,12 +575,17 @@ function bindPointer() {
     if (now - last < 50 || e.buttons) return;
     last = now;
     const t = trans ? null : target(e.clientX, e.clientY);
-    cv.style.cursor = !t ? 'grab' : t.go ? 'pointer' : 'crosshair';
+    cv.style.cursor = !t ? 'grab' : t.go || t.page ? 'pointer' : 'crosshair';
   });
 }
 
 // Que vise le pointeur ? { hit } : l'astre suivi (production) ; { go } : un autre astre (déplacement).
 function target(x, y) {
+  if ((view === 'system' || view === 'sun' || view === 'chantier') && yard && yard.lv > 0) {
+    const r = renderer.domElement.getBoundingClientRect(), p = yard.pos.clone().project(camera);
+    const sx = r.left + ((p.x + 1) / 2) * r.width, sy = r.top + ((1 - p.y) / 2) * r.height;
+    if (p.z < 1 && Math.hypot(x - sx, y - sy) < 26) return { page: 'yard' };
+  }
   if (view === 'system') {
     // Le repère d'une planète y emmène (Berceau : la planète d'origine).
     const r = renderer.domElement.getBoundingClientRect();
@@ -592,6 +607,7 @@ function target(x, y) {
   if (isBody(view)) return hit.object === bodies[view].mesh ? { hit } : null;
   if (view === 'porte') return null;
   if (view === 'sun') return { hit };
+  if (view === 'chantier') return null;
   if (view === 'galaxie') return null;
   const mine = view === 'moon' ? moon.mesh : home.mesh;
   if (hit.object !== mine) return { go: hit.object === moon.mesh ? 'moon' : 'planet' };
@@ -620,6 +636,7 @@ function focusPos(v, out = new THREE.Vector3()) {
   if (isBody(v)) return out.copy(bodies[v].group.position);
   if (v === 'porte') return out.copy(GATE_POS);
   if (v === 'sun') return out.set(0, 0, 0);
+  if (v === 'chantier') return out.copy(yard.pos);
   if (v === 'galaxie') return out.copy(GAL_POS);
   return v === 'planet' ? out.copy(home.group.position) : out.set(0, 0, 0);
 }
@@ -636,6 +653,12 @@ function dirFor(v) {
     const sd = new THREE.Vector3().crossVectors(UP, ax).normalize();
     // Depuis l'extérieur du système : l'étoile et les orbites passent derrière la gorge, la lentille les courbe.
     return ax.multiplyScalar(0.95).addScaledVector(sd, 0.11).addScaledVector(UP, 0.04).normalize();
+  }
+  if (v === 'chantier') {
+    // De trois quarts, l'étoile et la sphère en arrière-plan.
+    const p = yard.pos.clone().normalize();
+    const t = new THREE.Vector3().crossVectors(UP, p).normalize();
+    return p.multiplyScalar(0.7).addScaledVector(t, 0.55).addScaledVector(UP, 0.45).normalize();
   }
   if (isBody(v)) {
     // Comme pour Berceau : de biais, le terminateur visible, un peu au-dessus de l'écliptique.
@@ -682,7 +705,7 @@ export function setView(v, instant = false) {
 }
 
 export const currentView = () => view;
-export const _debug = () => ({ camera, controls, inst, home, moon, asteroids, lunar, THREE });
+export const _debug = () => ({ camera, controls, inst, home, moon, asteroids, lunar, THREE, yard });
 export function _follow(obj, dist = 0.05) {
   follow = obj;
   controls.minDistance = 0.005;
@@ -779,7 +802,8 @@ export function update(dt, vis, extra = {}) {
   lunar.update(dt, o, extra.tiers || {}, pixAt(camera.position.distanceTo(moon.group.getWorldPosition(vB))), camera.position);
   // Sur la carte du système, les installations locales disparaissent : la planète n'est qu'un repère.
   geo.visible = moon.group.visible = local;
-  dyson.update(dt, time, o.dyson || 0);
+  dyson.update(dt, time, extra.sphere, sunPos);
+  yard.update(dt, orbitTime, extra.spLv || 0, viewBlend);
   // L'essaim couvre l'étoile : sa lueur et la lumière qu'elle donne baissent peu à peu.
   const cov = dyson.coverage;
   LIGHT.copy(LIGHT_BASE).multiplyScalar(1 - 0.45 * cov);
@@ -819,9 +843,19 @@ export function update(dt, vis, extra = {}) {
   // Deux échelles. Carte du système : le Soleil et l'essaim à leur place.
   // Sur un astre (ou au trou de ver) : échelle quasi réelle — le Soleil est un petit disque à l'infini,
   // dans sa vraie direction, qui ne bouge pas quand on tourne ; l'essaim et les autres astres sont trop loin pour se voir.
-  const isLocal = viewBlend < 0.06 && view !== 'sun' && !(trans && trans.from === 'sun');
-  probes.update(extra.flights || [], home.group.position, sunPos, (id, out) => out.copy(bodies[id].group.position),
-    (p) => pixAt(camera.position.distanceTo(p)), !isLocal);
+  const isLocal = viewBlend < 0.06 && view !== 'sun' && view !== 'chantier' && !(trans && (trans.from === 'sun' || trans.from === 'chantier'));
+  // Sondes : départ d'un quai du chantier (ou de Berceau avant lui), arrivée sur un monde, un secteur de la ceinture ou une case de la sphère.
+  const fl3 = [];
+  for (const f of extra.flights || []) {
+    const from = f.from === 'yard' && yard.lv > 0 ? yard.port(f.lane || 0, new THREE.Vector3()) : home.group.position.clone();
+    let to;
+    if (f.belt !== undefined) { const a = f.belt - orbitTime * 0.0012; to = new THREE.Vector3(Math.cos(a) * 2.05 * AU, ((f.lane || 0) % 5 - 2) * 3, Math.sin(a) * 2.05 * AU); }
+    else if (f.cell !== undefined) to = dyson.cellPos(f.cell, new THREE.Vector3());
+    else if (bodies[f.to]) to = bodies[f.to].group.position.clone();
+    else continue;
+    fl3.push({ ...f, from, to });
+  }
+  probes.update(fl3, (p) => pixAt(camera.position.distanceTo(p)), !isLocal, time);
   const atSun = view === 'sun' || (trans && trans.from === 'sun');
   // Phénomènes du ciel (comète, éruption, lueurs).
   {
@@ -847,7 +881,7 @@ export function update(dt, vis, extra = {}) {
   }
   sunGlow.scale.setScalar(SUN_R * (atSun ? 3.2 : 6));
   sun.visible = sunGlow.visible = !isLocal;
-  if (isLocal) dyson.mesh.visible = false;
+  if (isLocal) { dyson.mesh.visible = false; yard.pivot.visible = false; }
   farSun.visible = isLocal;
   if (isLocal) {
     // direction du Soleil depuis l'astre principal (la Lune prend celle de sa planète : pas de parallaxe)
@@ -874,6 +908,14 @@ export function update(dt, vis, extra = {}) {
     b.label.style.opacity = show ? viewBlend : 0;
     if (show) b.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 10}px)`;
   }
+  {
+    const on = yard.lv > 0 && !isLocal && (viewBlend > 0.05 || view === 'sun'), k = view === 'sun' ? 1 : viewBlend;
+    yardMk.marker.material.opacity = on ? 0.85 * k : 0;
+    tmp.copy(yard.pos).project(camera);
+    const ys = on && tmp.z < 1;
+    yardMk.label.style.opacity = ys ? k : 0;
+    if (ys) yardMk.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 40}px)`; // au-dessus : ne chevauche pas l'étiquette d'Héphaïstos
+  }
   moon.group.getWorldPosition(tmp).project(camera);
   const mshow = localBlend > 0.05 && tmp.z < 1 && (view === 'planet' || view === 'moon');
   moon.label.style.opacity = mshow ? localBlend : 0;
@@ -899,7 +941,7 @@ export function update(dt, vis, extra = {}) {
   const atGal = view === 'galaxie' || (trans && trans.from === 'galaxie');
   galaxy.update(dt, time, atGal, camera.position.distanceTo(GAL_POS));
   if (atGal) {
-    sky.visible = false; sun.visible = sunGlow.visible = farSun.visible = corona.visible = false; dyson.mesh.visible = false;
+    sky.visible = false; sun.visible = sunGlow.visible = farSun.visible = corona.visible = false; dyson.mesh.visible = false; yard.pivot.visible = false;
     gate.group.visible = false; home.group.visible = false; moon.group.visible = false;
     camera.far = 200000; camera.updateProjectionMatrix();
   } else { sky.visible = true; camera.far = 20000; }

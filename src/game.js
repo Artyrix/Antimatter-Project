@@ -526,6 +526,7 @@ export function load() {
   // Alpha : la galaxie est retirée ; une partie qui l'avait atteinte revient au trou de ver ouvert.
   if (state.phase > MAX_PHASE) { state.phase = MAX_PHASE; state.wormOpen = true; state.alphaDone = true; }
   if (state.view === 'galaxie') state.view = 'porte';
+  if (state.view === 'chantier') state.view = 'sun'; // la station n'est placée qu'à la première image
   if (!Array.isArray(state.rq)) state.rq = [];
   if (!state.auto || typeof state.auto !== 'object') state.auto = {};
   if (!Array.isArray(state.ach)) state.ach = [];

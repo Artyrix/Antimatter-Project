@@ -6,6 +6,7 @@ import * as UI from './ui.js';
 import * as Sfx from './audio.js';
 import * as Music from './music.js';
 import { initMobile } from './mobile.js';
+import { cellProg } from './space.js';
 
 Sfx.init();
 Music.init(Sfx.getPrefs());
@@ -29,6 +30,7 @@ function planetCounts() {
 let astSeen = 0;
 Scene.init(document.getElementById('scene'), {
   onView: (v) => changeView(v),
+  onPage: (p) => UI.openPage(p),
   onClick: (x, y) => { Sfx.click(); UI.floatText(x, y, doClick()); },
   asteroid: {
     alert: (secs, km) => {
@@ -83,6 +85,30 @@ if (state.arrive === 1) { delete state.arrive; setTimeout(arriveP2, 600); }
 UI.offlineReport(offline);
 if (refunded) setTimeout(() => UI.toast(`<b>La forge est retirée</b><br>Vos matières et artefacts sont remboursés en minerais raffinés : ${refunded.metal} t de métal, ${refunded.rare} t de terres rares, ${refunded.glace} t de glace.`, 12), 2500);
 
+// Sondes pour la scène : chacune a son couloir (lane) ; p va de 0 (au chantier) à 1 (à destination).
+const ORE_ANG = { metal: 0.3, sil: 1.9, rare: 3.5, glace: 5.0 }; // un secteur de la ceinture par minerai
+function flights3d() {
+  const out = state.yard.flights.map((f, i) => ({ k: 'explo', from: 'yard', to: f.to, p: 1 - f.left / f.dur, lane: 30 + i }));
+  if (!state.sp) return out;
+  const prog = (o) => (o.dur ? 1 - o.left / o.dur : 1);
+  state.sp.miners.forEach((m, i) => {
+    if (m.st === 'dock' || !m.ore) return;
+    const f = { k: 'mine', from: 'yard', belt: ORE_ANG[m.ore] + (i % 6) * 0.07, lane: i };
+    if (m.st === 'go') out.push({ ...f, p: prog(m) });
+    else if (m.st === 'mine') out.push({ ...f, p: 1, hold: true });
+    else out.push({ ...f, p: 1 - prog(m), back: true });
+  });
+  state.sp.builders.forEach((b, i) => {
+    const cell = b.st === 'back' ? b.last : b.cells && b.cells[0];
+    if (b.st === 'dock' || cell == null) return;
+    const f = { k: 'dyson', from: 'yard', cell, lane: 12 + i };
+    if (b.st === 'go') out.push({ ...f, p: prog(b) });
+    else if (b.st === 'build') out.push({ ...f, p: 1, hold: true });
+    else out.push({ ...f, p: 1 - prog(b), back: true });
+  });
+  return out;
+}
+
 let last = performance.now();
 let lastUi = 0, lastSave = Date.now();
 function frame(now) {
@@ -99,7 +125,7 @@ function step(now) {
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), lfreq: state.lfreq, accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 1 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },
-    moisson: state.owned['colosse-moisson'], flights: state.sp ? state.yard.flights.concat(state.sp.builders.filter((b) => b.st === 'go').map((b, i) => ({ k: 'dyson', to: 'sun', left: b.left, dur: b.dur, id: 'b' + i + ':' + (b.cells[0] ?? 0) }))) : state.yard.flights });
+    moisson: state.owned['colosse-moisson'], flights: flights3d(), sphere: state.sp ? { plan: state.sp.plan, built: state.sp.built, prog: cellProg(state), flare: state.sp.fl.left > 0 } : null, spLv: state.sp ? state.sp.lv : 0 });
   UI.skyFrame(Scene.skyInfo());
   const sa = Scene.sunAudio();
   Sfx.sunRoar(sa.near);
