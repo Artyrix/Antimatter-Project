@@ -8,7 +8,7 @@ const { state, tick, rate, rpRate, costOf, buy, prodEach, available, nextTier, b
   phaseInfo, expand, clickValue, doClick, hasTech, canColonizeType, colonized, T, researchSpeed } = G;
 const { BUILDINGS, ALL_TECHS, PLANETS } = D;
 const S = await import('../src/systems.js');
-const BE = await import('../src/belt.js');
+const SP = await import('../src/space.js');
 const AU = await import('../src/automation.js');
 G.setSimAll(true);
 
@@ -85,22 +85,25 @@ function chores() {
   G.invalidate();
   // Exploration : un joueur correct (richesse ×1,2, site trouvé une fois sur deux).
   for (const pid of Object.keys(state.survey)) G.finishSurvey(pid, { rich: 1.2, trait: Math.random() < 0.5 ? state.survey[pid].trait : null, q: 0.7 });
-  // Chantier et sondes.
-  if (G.yardOpen() && (state.phase >= 1 || !process.env.DUMP)) { // partie d'essai : rien de la phase II avant l'arrivée
-    if (G.yardLv('planet') < 1 || G.yardUpCost('planet') < state.am * 0.05) G.upgradeYard('planet');
+  // Chantier spatial, flottes, plan de la sphère, mégastructures.
+  if (G.yardOpen() && state.phase >= 1) {
+    const lv = SP.spLv(state), L = SP.SP_LV[lv + 1];
+    if (L && state.am >= L.am && state.explored.length >= L.explored && SP.hasOre(state, L.ore) && (lv === 0 || L.am < state.am * 0.6)) { G.upgradeSp(state); mark(`  chantier spatial niveau ${SP.spLv(state)}`); }
+    if (lv >= 2 && L && L.ore && !SP.hasOre(state, L.ore)) {} // les mineurs le ramènent (oreNeed)
     if (G.probeOpen('explo') && G.exploreTargets().length && !state.yard.queue.some((q) => q.k === 'explo') && state.yard.hangar.explo === 0) G.buildProbe('explo');
     while (state.yard.hangar.explo > 0 && G.exploreTargets().length) G.launchProbe('explo', G.exploreTargets().sort((a, b) => a.col - b.col)[0].id);
-    // Ceinture : flotte complète, envoyée sur le meilleur gisement (forage, grue et séparateur joués « moyen »).
-    if (G.probeOpen('mine') && S.minesOwned(state) < S.mineFleet(state, G.hasEffect) && G.probeCostOf('mine').am < state.am * 0.2) G.buildProbe('mine');
-    while (state.yard.hangar.mine > 0 && G.beltOpen()) BE.launchMine(state, BE.bestDeposit(state).id);
-    if (state.fond) state.fond.lines[0].on = state.owned.dyson >= 12 && state.fond.parts.col < 3; // collecteurs : juste pour les cases d'éruption
-    if (G.probeOpen('cargo') && S.cargosOwned(state) < S.cargoFleet(G.hasEffect) && G.probeCostOf('cargo').am < state.am * 0.2) G.buildProbe('cargo');
-    if (G.probeOpen('dyson')) {
-      const c = G.probeCostOf('dyson');
-      const pb = c.am / Math.max(1e-12, prodEach('dyson'));
-      if (c.am < state.am * 0.5 && (pb < 900 || state.phase === 1)) G.buildProbe('dyson'); // phase II : la sphère est le but
-      while (state.yard.hangar.dyson > 0) G.launchProbe('dyson', 'sun');
+    for (const k of ['mine', 'build']) if (G.probeOpen(k) && !G.fleetFull(k) && G.probeCostOf(k).am < state.am * 0.3) G.buildProbe(k);
+    // Plan : l'équateur en panneaux à éruption, le reste en continus (dessiné une fois la recherche faite).
+    if (hasTech('t-dys') && !SP.plannedCount(state)) for (let i = 0; i < SP.NCELL; i++) SP.paint(state, i, Math.floor(i / SP.DW) === 3 ? 'e' : 'c');
+    for (const k of ['inj', 'pole', 'ext']) {
+      const M = SP.MEGA[k]; if (!hasTech(M.tech) || state.sp.mega[k] >= M.max) continue;
+      const c = SP.megaCost(state, k);
+      if (k !== 'inj' && c.am > state.am * 0.5) continue;
+      if (!SP.hasOre(state, c.ore)) { if (!state.sp.order) state.sp.order = k; continue; }
+      if (state.am >= c.am && SP.buyMega(state, k, G.hasEffect)) { G.invalidate(); if (state.sp.mega[k] === 1 || k === 'pole') mark(`  ${M.name} n° ${state.sp.mega[k]}`); }
     }
+    for (const k of [8, 16, 32, 64, 112]) if (SP.builtCount(state) >= k && !seen.has('pl' + k)) { seen.add('pl' + k); mark(`  ${k} panneaux posés · ${state.sp.E.toFixed(0)} TW`); }
+    if (state.sp.injE >= SP.INJ_GOAL && !seen.has('inj')) { seen.add('inj'); mark('  germe plein d\'énergie'); }
   }
 }
 const seen = new Set();
@@ -112,7 +115,6 @@ while (t < HMAX * 3600) {
   pickResearch(); buyTiers(); chores(); doColonize(); buyBuildings();
   for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !seen.has(b.id)) { seen.add(b.id); mark(`1re ${b.name}${b.planet ? ` (${b.planet})` : ''}`); }
   for (const x of ALL_TECHS) if (hasTech(x.id) && !seen.has(x.id)) { seen.add(x.id); if (process.env.ALLT || x.unlock || x.id === 'w-germe' || x.effect === 'auto0' || x.effect === 'auto1') mark(`  recherche ${x.name}`); }
-  if (G.placeSeed()) mark('  germe de trou de ver posé (sphère achevée)');
   const info = phaseInfo();
   if (info.ready) {
     const ph = state.phase;
@@ -121,8 +123,9 @@ while (t < HMAX * 3600) {
     if (state.wormOpen) break;
   }
   if (state.explored.length && !seen.has('ex' + state.explored.length)) { seen.add('ex' + state.explored.length); mark(`  exploré ${state.explored[state.explored.length - 1]}`); }
-  if (t - lastLog >= (process.env.P1 ? 600 : 1800)) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}, chantier ${JSON.stringify(state.yard.lv)}, fond ${JSON.stringify(state.fond.parts)} perdus ${state.fond.lost} raffiné ${JSON.stringify(Object.fromEntries(Object.entries(state.oreMade||{}).map(([k,v])=>[k,Math.round(v)])))} minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
+  if (t - lastLog >= (process.env.P1 ? 600 : 1800)) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, sphère ${state.owned.dyson}, chantier ${state.sp.lv}, E ${state.sp.E.toFixed(0)} TW, méga ${JSON.stringify(state.sp.mega)}, germe ${Math.round(state.sp.injE)}, mineurs ${state.sp.miners.length} constr ${state.sp.builders.length}, minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
 }
+if (process.env.DBG) console.log(["t-dys","e-ext","e-pole","e-relais","w-germe","au-systeme"].map((id) => id + ":" + techStatus(T[id])).join(" "), JSON.stringify(state.res), state.rq, state.sp.order, JSON.stringify(state.ore), JSON.stringify(state.sp.mega), state.am.toExponential(2), state.sp.miners.map((m) => m.st).join(","));
 console.log(`\nFin à ${fmtT(t)} · recherches ${state.techs.length}/${ALL_TECHS.length} · paliers ${state.ups.length}`);
 
 // DUMP=fichier.json : enregistre l'état de fin comme une sauvegarde (partie d'essai, voir tools/instance.sh).

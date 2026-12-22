@@ -7,6 +7,7 @@ import { laserMult, coilCenter, crewUsed } from './systems.js';
 
 const own = (id) => state.owned[id] || 0;
 const y = () => state.yard;
+const sp = () => state.sp;
 // Annonce d'un module débloqué : « vous avez débloqué ça », sur le bouton de construction.
 const unlocked = (b, tech, t, x) => ({ id: `new-${b}`, page: null, sel: `#pr-list [data-buy="${b}"]`, when: () => hasTech(tech) && own(b) === 0, t: `Débloqué : ${t}`, x, until: () => own(b) >= 1 });
 
@@ -80,54 +81,39 @@ export const GUIDE_STEPS = [
     x: 'Voilà la catapulte, vue du dessus : les cargos partent de la Lune. <b>Tirez la poignée blanche</b> pour que la trajectoire passe dans le <b>couloir vert</b>, puis <b>Calculer</b>. Le calcul ne reste bon qu\'un temps : il faudra le refaire. Les soutes, dessous, choisissent ce que portent les cargos.', until: () => state.traj.n >= 1 },
   { id: 'coll', page: 'inst', tab: 'collune', sel: '#in-cards [data-tool] .pin-ch', when: () => own('collune') >= 1, lead: true, t: 'Les campagnes', ok: true,
     x: 'Choisissez une recette et <b>gardez-la</b> : le rendement monte avec la durée de la campagne. En changer repart de zéro.' },
-  { id: 'pinx', page: null, sel: '#pins .fw', when: () => (state.pins || []).some((id) => state.crews.includes({ laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' }[id])), t: 'Plus besoin du raccourci', ok: true,
+  { id: 'pinx', page: null, sel: '#pins .fw', when: () => (state.pins || []).some((id) => state.crews.includes({ laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe' }[id])), t: 'Plus besoin du raccourci', ok: true,
     x: 'Ce module tourne maintenant seul : vous pouvez fermer son raccourci avec <b>✕</b>. L\'épingle reste disponible sur la page Modules.' },
   { id: 'crew', page: 'inst', sel: '.ab:not(.lock) [data-crew-t]', t: 'Une équipe pour automatiser',
     x: 'Cette automatisation est recherchée : <b>affectez une équipe</b> pour qu\'elle tourne seule. Les équipes sont peu nombreuses : mettez-les où elles servent le plus.', until: () => state.crews.length >= 1 },
 
   // ---------- Système solaire ----------
-  { id: 'yard', page: '*', sel: '#yard-btn:not([hidden])', when: () => yardOpen(), lead: true, t: 'Le chantier stellaire',
-    x: 'Le système s\'ouvre : le <b>chantier stellaire</b> fabrique les sondes. Ouvrez-le.', until: (c) => c.page === 'yard' || !!state.guide.v.yard },
-  { id: 'yup', page: 'yard', sel: '#yd-body [data-yup]', t: 'Bâtir le chantier',
-    x: 'Bâtissez le chantier de Berceau. Chaque niveau le rend plus rapide.', until: () => Object.values(y().lv).some((v) => v > 0) },
-  { id: 'ybuild', page: 'yard', sel: '#yd-body [data-build]', when: () => Object.values(y().lv).some((v) => v > 0), t: 'Commander une sonde',
+  { id: 'sysauto', page: 'inst', sel: '#in-cards .ab', when: () => hasTech('au-systeme'), t: 'Débloqué : l\'automatisation du système', ok: true,
+    x: 'Tous les modules de Berceau et de la Lune tournent maintenant <b>seuls, sans équipe</b>. En phase II, on ne règle plus les machines : on dirige des <b>flottes</b>.' },
+  { id: 'yard', page: '*', sel: '#yard-btn:not([hidden])', when: () => yardOpen(), lead: true, t: 'Débloqué : le chantier spatial',
+    x: 'Le système s\'ouvre : posez le <b>chantier spatial</b>, une mégastructure en orbite de l\'étoile. Ouvrez la page <b>Chantier</b>.', until: (c) => c.page === 'yard' || !!state.guide.v.yard },
+  { id: 'yup', page: 'yard', sel: '#yd-body [data-spup]', t: 'Poser le chantier',
+    x: 'Posez le chantier : il ne coûte pas cher. Il fabrique d\'abord des <b>sondes d\'exploration</b> ; ses niveaux suivants ouvriront le minage, puis la construction de la sphère.', until: () => sp().lv >= 1 },
+  { id: 'ybuild', page: 'yard', sel: '#yd-body [data-build="explo"]', when: () => sp().lv >= 1, t: 'Commander une sonde',
     x: 'Commandez une <b>sonde d\'exploration</b>. Elle passe ensuite par la chaîne d\'assemblage.', until: () => y().queue.length + y().line.filter(Boolean).length + y().hangar.explo + y().flights.length > 0 || state.explored.length > 0 },
   { id: 'yline', page: 'yard', sel: '#yd-body .ln', when: () => y().line.some(Boolean), t: 'La chaîne d\'assemblage',
-    x: 'Sur chaque poste, un curseur balaie la jauge : cliquez <b>Poser</b> quand il est dans la <b>zone verte</b>. Trois ratés et la pièce est perdue.', until: () => y().hangar.explo + y().hangar.dyson + y().hangar.mine + y().flights.length > 0 || state.explored.length > 0 },
+    x: 'Sur chaque poste, un curseur balaie la jauge : cliquez <b>Poser</b> quand il est dans la <b>zone verte</b> pour finir l\'étape d\'un coup.', until: () => y().hangar.explo + y().flights.length > 0 || state.explored.length > 0 },
   { id: 'yshot', page: 'yard', sel: '#shot-cv', when: () => y().hangar.explo > 0, t: 'Le calcul de tir',
-    x: 'Choisissez une cible, puis réglez <b>angle</b>, <b>poussée</b> et <b>correction</b> pour que la trajectoire touche le monde. Meilleur est le tir, plus vite la sonde arrive et mieux elle explore.', until: () => y().flights.length > 0 || state.explored.length > 0 },
+    x: 'Choisissez une cible, puis réglez <b>angle</b>, <b>poussée</b> et <b>correction</b> pour que la trajectoire touche le monde. Meilleur est le tir, plus vite la sonde arrive.', until: () => y().flights.length > 0 || state.explored.length > 0 },
   { id: 'surv', page: '*', sel: '#sys-btn:not([hidden])', when: () => Object.keys(state.survey).length > 0, lead: true, t: 'La sonde est arrivée',
     x: 'Une sonde est en orbite : ouvrez la page <b>Système</b> pour explorer le monde.', until: (c) => c.page === 'sys' || state.explored.length > 0 },
   { id: 'grid', page: 'sys', sel: '#sy-card .sv-g', t: 'Explorer un monde',
     x: 'Chaque case dévoile une part de la richesse cachée ; un chiffre dit ce que valent les <b>cases voisines</b>, comme un démineur. Les balayages sont comptés : suivez les chiffres élevés.', until: () => state.explored.length > 0 },
   { id: 'colo', page: null, sel: '#pr-sys', when: () => state.explored.length > 0 && !state.colonies.length, t: 'Débloqué : un nouveau système', ok: true,
-    x: 'Un système découvert se bâtit <b>directement d\'ici</b> : choisissez-le en haut de la fenêtre Production (ou d\'un clic sur la vue du système stellaire), puis construisez comme à Berceau. Sa fiche montre les méthodes que son monde <b>favorise</b> ou pénalise, et sa <b>richesse</b>.' },
-
-  { id: 'autocharge', page: 'inst', sel: '#in-cards .ab', when: () => state.colonies.length > 0, t: 'Débloqué : la charge des automates', ok: true,
-    x: 'Les modules restent <b>communs à tous les systèmes</b>. Mais chaque système où une méthode est bâtie <b>alourdit</b> son automate : une équipe en suit 2 (3, puis 4 avec les améliorations). Ajoutez des équipes avec <b>+ équipe</b> pour suivre la cadence ; s\'il en manque, l\'automate décroche et le module rend moins.' },
-
-  // ---------- Ceinture ----------
-  { id: 'belt', page: '*', sel: '#belt-btn:not([hidden])', when: () => hasTech('g-minage'), lead: true, t: 'La ceinture d\'astéroïdes',
-    x: 'Métal, terres rares et glace attendent entre Ferrum et Colosse. Ouvrez la page <b>Ceinture</b>.', until: (c) => c.page === 'belt' || !!state.guide.v.belt },
-  { id: 'deps', page: 'belt', sel: '#bt-body .bds', t: 'Les gisements', ok: true,
-    x: 'Choisissez un gisement selon sa <b>pureté</b> et ce qu\'il contient. Il faut une <b>sonde de minage</b>, fabriquée au chantier stellaire.' },
-  { id: 'drill', page: 'belt', sel: '#bt-body [data-drill]', t: 'Forer',
-    x: 'Maintenez <b>Forer</b> (ou Espace) et gardez la puissance dans la <b>zone verte</b> : trop fort, le minerai est sale et la tête chauffe ; trop faible, c\'est lent.', until: () => state.belt.cont.length > 0 || state.belt.probes.some((p) => p.phase === 'back') },
-  { id: 'cont', page: 'belt', sel: '#bt-body .cts', when: () => state.belt.cont.length > 0, t: 'Les conteneurs',
-    x: '<b>Glissez</b> un conteneur sur une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.', until: () => state.belt.ref.some((r) => r.q.length || r.cur) },
-  { id: 'fond', page: '*', sel: '#fond-btn:not([hidden])', when: () => hasTech('g-fonderie'), lead: true, t: 'Débloqué : la fonderie orbitale',
-    x: 'Le minerai raffiné devient les <b>pièces de l\'essaim de Dyson</b> : panneaux, structures, collecteurs. Ouvrez la page <b>Fonderie</b>.', until: (c) => c.page === 'fond' || !!state.guide.v.fond },
-  { id: 'fcargo', page: 'fond', sel: '#fd-ships', t: 'Les navettes', ok: true,
-    x: 'Fabriquez des <b>navettes de fret</b> au chantier stellaire : elles portent seules à la fonderie le minerai qui manque aux creusets allumés.' },
-  { id: 'four', page: 'fond', sel: '#fd-cv', t: 'Le four', ok: true,
-    x: 'Un creuset ne fond que quand la température est dans <b>sa plage</b> (bande colorée). Réglez la <b>puissance</b> : le four suit avec retard. La <b>trempe</b> le refroidit d\'un coup avec de la glace.' },
-  { id: 'pour', page: 'fond', sel: '#fd-body [data-pour]', when: () => state.fond.lines.some((L) => L.st === 'ready'), t: 'Couler',
-    x: 'Un creuset est fondu : <b>Coulez</b> vite. Trop tard, la charge fige et le minerai est perdu.', until: () => state.fond.poured > 0 },
-  { id: 'sep', page: 'belt', sel: '#bt-body .rf', when: () => state.belt.ref.some((r) => r.cur), t: 'Le séparateur', ok: true,
-    x: 'Minerai et roche n\'ont pas la même densité. Placez la <b>coupure</b> entre les deux bosses et gardez le côté du minerai (en couleur) ; le reste part en scories.' },
-
-  // ---------- Dyson ----------
-  { id: 'dys', page: 'inst', tab: 'dyson', sel: '#in-cards #md-cv', when: () => state.dyson.pend > 0, lead: true, t: 'Poser un panneau',
-    x: 'Cliquez une case de la sphère pour poser la sonde. Chaque voisin <b>+10 %</b> ; les cases <b>☀</b> rapportent ×1,8 mais une éruption peut les endommager. La meilleure case est surlignée en vert.', until: () => own('dyson') >= 1 },
+    x: 'Un système découvert se bâtit <b>directement d\'ici</b> : choisissez-le en haut de la fenêtre Production (ou d\'un clic sur la vue du système stellaire), puis construisez comme à Berceau. Tout ce qui y est bâti est <b>automatisé</b>.' },
+  { id: 'mine', page: 'yard', sel: '#yd-fleet', when: () => sp().lv >= 2, lead: true, t: 'Débloqué : la flotte minière', ok: true,
+    x: 'Les <b>sondes de minage</b> vont seules dans la ceinture. Elles ne rapportent que ce qui manque : le minerai des prochaines plaques du plan, du prochain niveau du chantier ou de la mégastructure que vous <b>préparez</b>. Rien ne manque, elles attendent au quai.' },
+  { id: 'build', page: 'yard', sel: '#yd-fleet', when: () => sp().lv >= 3, lead: true, t: 'Débloqué : la flotte d\'assemblage', ok: true,
+    x: 'Les <b>sondes de construction</b> prennent les minerais d\'une plaque au chantier et vont la poser sur la sphère, dans l\'ordre du plan. Le <b>voyant</b> dit où ça coince : trop peu de mineurs, ou trop peu de constructeurs.' },
+  { id: 'star', page: '*', sel: '#star-btn:not([hidden])', when: () => hasTech('t-dys'), lead: true, t: 'Débloqué : le plan de la sphère',
+    x: 'Ouvrez la page <b>Étoile</b> : vous y dessinez la sphère de Dyson.', until: (c) => c.page === 'star' || !!state.guide.v.star },
+  { id: 'plan', page: 'star', sel: '#st-cv', t: 'Dessiner la sphère', ok: true,
+    x: 'Choisissez un outil puis <b>peignez les cases</b> (cliquer-glisser). Un <b>panneau continu</b> capte tout le temps sauf pendant les éruptions ; un <b>panneau à éruption</b> ne capte que les éruptions, mais beaucoup. La <b>gomme</b> fait retirer un panneau. Les sondes suivent le plan, de l\'équateur vers les pôles.' },
+  { id: 'mega', page: 'star', sel: '#st-mega', when: () => hasTech('e-ext'), t: 'Débloqué : les mégastructures', ok: true,
+    x: 'L\'énergie de la sphère <b>ne se stocke pas</b> : elle alimente à chaque instant les mégastructures. Réglez la <b>puissance</b> de chacune ; si la sphère ne suffit pas, toutes reçoivent la même part. <b>Préparer</b> fait miner d\'avance le minerai de la prochaine.' },
 ];
-export const PAGE_NAME = { tree: 'Recherche', inst: 'Modules', yard: 'Chantier', sys: 'Système', belt: 'Ceinture', feats: 'Hauts faits' };
+export const PAGE_NAME = { tree: 'Recherche', inst: 'Modules', yard: 'Chantier', sys: 'Système', star: 'Étoile', feats: 'Hauts faits' };

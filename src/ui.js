@@ -5,26 +5,24 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, autoOn, rateBase, fondOpen, placeSeed, MOD_EFFS, PER_CREW, autoLevel, crewsOn, autoLoad, autoNeed, autoQ, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, autoOn, sysAuto, rateBase, placeSeed, MOD_EFFS, events as gameEvents, surveyClick, endSurvey, yardOpen, spLv, upgradeSp, probeCostOf, probeOpen, buildProbe, fleetFull, PROBE_LV, exploreTargets, launchProbe, spAm,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
 import { GUIDE_STEPS, PAGE_NAME } from './guide.js';
 import { TASKS, crewTotal, crewFree, toggleCrew, addCrew, removeCrew, PLUS } from './automation.js';
 import { chamber, spectrum, waveFreqs, vacShares } from './vacuum.js';
-import { PIECES, PIECE_IDS, T_ROOM, T_MAX, POUR_WIN, SET_T, QUENCH_ICE, QUENCH_DT, CARGO_LEG, inBand, targetT, pour, quench } from './foundry.js';
-import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
+import { ORE, ORE_IDS, SP_LV, SP_MAX, DW, DH, NCELL, PLATES, PLATE_IDS, ORDER, MEGA, MEGA_IDS, INJ_GOAL, EXT_AM, FL_LEN, P_CONT, P_FLARE, MINE_T, LEG_MINE, LEG_BUILD, fleetMax, fleetCount, megaCost, buyMega, paint, pending, oreNeed, energyOf, powerSplit, extRate, flareEvery, activity, builtCount, plannedCount, bottleneck, hasOre, mineCap } from './space.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
-import { partCap, sysMult, nAll, cargoFleet, cargosOwned } from './systems.js';
-import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
+import { partCap, sysMult, nAll } from './systems.js';
+import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, coilQ, coilCenter, COIL_OK, accPhi, accW, accMult, ACC_ZW, ACC_W0, ACC_MISS, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
-  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, labSpeed, TRAJ, moonAng, zoneAng, trajOrbit, trajQuality, trajMult, trajCompute, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
+  CREW, crewMax, crewUsed, setCrew, obsMult, campMult, labSpeed, TRAJ, moonAng, zoneAng, trajOrbit, trajQuality, trajMult, trajCompute, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
 import { FEATS, FEAT_CATS, checkFeats } from './feats.js';
 import { currentObjectives } from './objectives.js';
-import { ORE, ORE_IDS, BAY, CONT, YARD_SLOTS, REF_Q, REF_T, BELT_FLIGHT, GANGUE, W_GANGUE, RARE_USE, ICE_USE, greenOf, launchMine, recallMine, sepYield, bestCut, feedRefinery, yardMetal } from './belt.js';
 import * as Music from './music.js';
 
 const $ = (s) => document.querySelector(s);
@@ -62,8 +60,7 @@ export function init(callbacks) {
   // Pages entières : un bouton du menu de gauche ouvre sa page ; « Scène » (ou Échap) revient à la 3D.
   $('#scene-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(null); });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'feats' ? null : 'feats'); });
-  $('#belt-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'belt' ? null : 'belt'); });
-  $('#fond-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'fond' ? null : 'fond'); });
+  $('#star-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'star' ? null : 'star'); });
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
   $('#inst').addEventListener('click', onInstClick);
@@ -100,22 +97,11 @@ export function init(callbacks) {
   $('#sys-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'sys' ? null : 'sys'); });
   $('#syst').addEventListener('click', onSysClick);
   $('#syst').addEventListener('pointerdown', sysMapClick);
-  $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage(beltOpen() ? 'belt' : 'inst'); });
+  $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage('yard'); });
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
-  initBelt();
-  initFond();
+  initStar();
   document.addEventListener('click', onAutoBlockClick, true);
   initGuide();
-  $('#inst').addEventListener('pointermove', (e) => { const cv = instTab === 'dyson' && e.target.closest('#md-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
-  $('#inst').addEventListener('pointerdown', (e) => {
-    const cv = instTab === 'dyson' && e.target.closest('#md-cv'); if (!cv) return;
-    const i = dyPick(cv, e); if (i == null) return;
-    const c = state.dyson.cells[i];
-    if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3, 'error'); return; } if (!dyPlace(state, i)) { toast(`Une case d'éruption ne tient qu'avec un <b>collecteur</b> ${PIECES.col.icon} de la fonderie orbitale.`, 4, 'error'); return; } Sfx.buy(3); }
-    else if (c === CELL.DMG) { if (!dyRepair(state, i)) { toast(`Il faut ${REPAIR_METAL} t de métal pour réparer (ceinture d'astéroïdes).`, 3, 'error'); return; } Sfx.upgrade(); }
-    else return;
-    invalidate(); instSig = ''; save();
-  });
   $('#skyhit').addEventListener('click', clickEvent);
   $('#ob-list').addEventListener('click', (e) => { const b = e.target.closest('[data-ob]'); if (b) goObjective(objShown[+b.dataset.ob]); });
   $('#skyedge').addEventListener('click', clickEvent);
@@ -281,12 +267,12 @@ function prodHtml(loc, rows) {
       else { const need = TIERS_N[tier]; tierBox = `<div class="tier off"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit}.</div></div></div>`; }
       const auto = canAuto(b) ? `<label class="auto"><input type="checkbox" data-auto="${b.id}" ${state.auto[b.id] ? 'checked' : ''}><span></span>Achat automatique <em>${hasEffect('autotier') ? 'méthode et paliers · ' : ''}au plus 10 % du stock</em></label>` : '';
       const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst" data-b="${b.id}">⚙ Module : ${cmdSummary(b.id)} ›</button>` : '';
-      more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${cmd}${tierBox}${b.id === 'dyson' ? '' : auto}</div>`;
+      more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${cmd}${tierBox}${auto}</div>`;
     }
     return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
       <div class="ico">${b.icon}<em></em></div>
       <div class="mid"><div class="nm">${b.name}${state.auto[b.id] && canAuto(b) ? ' <i class="ab" title="Achat automatique">⚙</i>' : ''}</div><div class="sb"><span class="pr"></span></div><div class="shr">${pips(tier)}<s><i></i></s><em></em></div></div>
-      ${b.id === 'dyson' ? '<button class="buy yardbtn" data-page="yard"><span>Par sondes</span><b>Au chantier</b></button>' : `<button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>`}${more}</div>`;
+      <button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>${more}</div>`;
   }).join('');
   return html;
 }
@@ -482,7 +468,7 @@ let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'inst', 'sys', 'yard', 'belt'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], fond: ['#fond', '#fond-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], star: ['#star', '#star-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -493,7 +479,7 @@ function openPage(p) {
   if (cb.onTree) cb.onTree(!!p); // la scène 3D n'est plus dessinée sous une page
   Sfx.tick();
   hideTip();
-  treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; instSig = ''; yardSig = '';
+  treeSig = ''; cardSig = ''; featSig = null; starSig = ''; instSig = ''; yardSig = '';
   if (p === 'tree') { treeView = null; if (treeIdx !== (state.phase >= 1 ? 1 : 0)) setTree(state.phase >= 1 ? 1 : 0); renderTree(); }
   refresh(true);
 }
@@ -1067,7 +1053,7 @@ function renderCard(st) {
     if (s0 === 'done') act = '<div class="rc-done">✓ Recherche acquise</div>';
     else if (s0 === 'run') act = `<div class="rc-run"><div class="rc-bar"><i></i></div><div class="rc-left"></div><button data-act="cancel">Annuler (points rendus)</button></div>`;
     else if (phaseLock) act = `<div class="rc-lock">Disponible en phase ${PHASES[gatePhase(t)].num}</div>`;
-    else if (t.grant) act = `<div class="rc-lock">Ne se recherche pas : achevez la sphère de Dyson (${state.owned.dyson || 0} / ${NCELL} panneaux), puis posez le germe.</div>`;
+    else if (t.spLv && spLv(state) < t.spLv) act = `<div class="rc-lock">Il faut d'abord le chantier spatial au niveau ${t.spLv} (${SP_LV[t.spLv].name.toLowerCase()}).</div>`;
     else if (seen) act = '<div class="rc-lock">Prérequis manquant</div>';
     else if (runOther && state.rq.includes(t.id)) act = `<div class="rc-run"><div class="rc-left">Dans la file d'attente (${state.rq.indexOf(t.id) + 1}/${queueMax()})</div><button data-act="unqueue">Retirer de la file</button></div>`;
     else if (runOther && queueMax() && state.rq.length < queueMax()) act = `<button class="rc-go" data-act="queue"><span>Ajouter à la file (${state.rq.length}/${queueMax()})</span><b></b></button>`;
@@ -1181,19 +1167,20 @@ function renderHud() {
     $('#expand').textContent = 'Revoir le message de fin';
   } else {
     boss.classList.remove('end');
-    const gateT = p.gate && (T[p.gate] || p.gate === 'dyson');
-    const seedGate = p.gate === 'seed';
+    const gateT = p.gate && T[p.gate];
+    const seedGate = p.gate === 'inject';
     const net = netRate(), eta = net > 0 ? Math.max(0, (p.mass - state.am) / net) : 0;
     const etaS = eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : (eta / 3600).toFixed(1).replace('.', ',') + ' h';
     // Pas de jauge tant que la recherche de passage n'est pas faite (Navigation interplanétaire, puis germe de trou de ver).
     boss.hidden = !!gateT;
     boss.classList.remove('gated');
     if (seedGate) {
-      $('#boss-title').textContent = 'Sphère de Dyson achevée · un germe de trou de ver est né';
-      $('#boss-num').textContent = '';
-      $('#boss-fill').style.width = '0%';
-      $('#boss-sub').textContent = 'Posez-le près de l\'étoile : la jauge de masse critique apparaîtra.';
-      boss.classList.add('ready');
+      const ij = state.sp.injE, on = state.sp.mega.inj > 0, got = on ? powerSplit(state, state.sp.E).got.inj : 0;
+      $('#boss-title').textContent = on ? 'Germe de trou de ver · énergie injectée' : 'Phase II · le germe de trou de ver';
+      $('#boss-num').textContent = on ? `${fmt(ij)} / ${fmt(INJ_GOAL)} TW·s` : '';
+      $('#boss-fill').style.width = `${(ij / INJ_GOAL * 100).toFixed(3)}%`;
+      $('#boss-sub').textContent = on ? (got > 0 ? `Il reçoit ${fmt(got)} TW · plein dans ${dur((INJ_GOAL - ij) / got)} à ce rythme` : 'L\'injecteur ne reçoit pas d\'énergie (page Étoile)') : 'Sphère de Dyson, mégastructures, puis l\'injecteur du germe (page Étoile). Ensuite, la masse critique d\'antimatière.';
+      boss.classList.remove('ready');
     } else if (!gateT) {
       $('#boss-title').textContent = p.lastPlayable ? `Phase ${p.num} · masse critique du germe` : state.phase === 0 ? 'Expédition vers le système solaire · carburant' : `Phase ${p.num} · masse critique vers ${p.next}`;
       $('#boss-num').textContent = `${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM`;
@@ -1201,8 +1188,8 @@ function renderHud() {
       $('#boss-sub').textContent = p.ready ? `Prête : le passage consommera ${fmt(p.mass)} AM du stock` : net > 0 ? `Atteinte dans ${etaS} au rythme actuel` : 'Production à l\'arrêt';
       boss.classList.toggle('ready', p.ready);
     }
-    $('#expand').hidden = !p.ready && !seedGate;
-    $('#expand').textContent = seedGate ? 'Poser le germe près de l\'étoile' : `${p.cta} · −${fmt(p.mass)} AM`;
+    $('#expand').hidden = !p.ready || seedGate;
+    $('#expand').textContent = `${p.cta} · −${fmt(p.mass)} AM`;
   }
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -1217,8 +1204,7 @@ export function refresh() {
   tickEvents();
   tickFeats();
   renderFeats();
-  renderBelt();
-  renderFond();
+  renderStar();
   renderObjectives();
   renderTopParts();
   renderInst();
@@ -1712,36 +1698,6 @@ function dyPick(cv, e) {
   for (let i = 0; i < NCELL; i++) { const [cx, cy] = dyCenter(g, i), d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; best = i; } }
   return bd < g.s * 0.95 ? best : null;
 }
-function drawDyson(fit) {
-  const cv = $('#md-cv');
-  if (!cv || !cv.clientWidth) return;
-  const [x, W, H] = fit(cv), g = dyGeom(W, H), d = state.dyson, t = performance.now() / 1000;
-  const hexP = (cx, cy, s) => { x.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const px = cx + Math.cos(a) * s, py = cy + Math.sin(a) * s; k ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
-  const best = d.pend ? bestCell(d, 0) : -1;
-  for (let i = 0; i < NCELL; i++) {
-    const [cx, cy] = dyCenter(g, i), c = d.cells[i], fl = isFlare(d, i);
-    hexP(cx, cy, g.s * 0.93);
-    if (c === CELL.OK) { const v = cellValue(d, i), sh = 0.08 * Math.sin(t * 2.2 + i * 0.7); x.fillStyle = fl ? `rgba(255,176,112,${0.45 + 0.1 * v + sh})` : `rgba(255,224,140,${0.25 + 0.12 * v + sh})`; x.fill(); }
-    else if (c === CELL.DMG) { x.fillStyle = `rgba(255,90,90,${0.25 + 0.15 * Math.sin(t * 4)})`; x.fill(); }
-    else if (d.pend && i === best) { x.fillStyle = 'rgba(127,255,212,.14)'; x.fill(); }
-    x.strokeStyle = i === dyHover ? '#6fe8ff' : fl ? 'rgba(255,156,122,.7)' : 'rgba(255,224,140,.3)'; x.lineWidth = i === dyHover ? 2 : 1; x.stroke();
-    if (fl && c === CELL.EMPTY) { x.fillStyle = 'rgba(255,156,122,.7)'; x.font = `${Math.round(g.s * 0.6)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('☀', cx, cy); }
-    if (c === CELL.DMG) { x.fillStyle = '#ff7a7a'; x.font = `${Math.round(g.s * 0.7)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('✕', cx, cy); }
-  }
-  // Liens du réseau entre panneaux voisins en service.
-  x.strokeStyle = 'rgba(255,224,140,.35)'; x.lineWidth = 1;
-  for (let i = 0; i < NCELL; i++) if (d.cells[i] === CELL.OK) for (const j of neigh(i)) if (j > i && d.cells[j] === CELL.OK) {
-    const [ax, ay] = dyCenter(g, i), [bx, by] = dyCenter(g, j);
-    if (Math.abs(ax - bx) > g.w * 2) continue; // lien qui fait le tour de la sphère
-    x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke();
-  }
-  // L'énergie captée remonte vers la Lune : un trait de lumière par panneau, plus dense avec le réseau.
-  const okc = []; for (let i = 0; i < NCELL; i++) if (d.cells[i] === CELL.OK) okc.push(i);
-  for (let k = 0; k < Math.min(40, okc.length); k++) { const i = okc[(k * 7 + Math.floor(t * 3)) % okc.length], [cx, cy] = dyCenter(g, i), u = (t * 0.7 + k * 0.137) % 1;
-    x.fillStyle = `rgba(255,236,170,${0.8 * (1 - u)})`; x.fillRect(cx - 1, cy - u * g.s * 3, 2, 5); }
-  x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-  label(x, `${state.owned.dyson} panneau${state.owned.dyson > 1 ? 'x' : ''} sur ${NCELL} · ${am(modProd('dyson'))}/s · réseau ${x2(dysonMult(state))}`, 12, 20, '#eef1ff');
-}
 function drawSpectrum(f) {
   const [x, W, H] = f, pk = laserPeak(state), b = H - 18;
     x.strokeStyle = 'rgba(140,190,255,.15)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
@@ -1899,10 +1855,9 @@ function drawInst() {
   const now = performance.now();
   if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); const m = multHist[id] || (multHist[id] = []); m.push(sysMult(state, id)); if (m.length > 120) m.shift(); } }
   accWatch(); logWatch();
-  if (!page) drawPins(); else if (page === 'inst' && instTab !== 'dyson') drawPins('#in-cards canvas[data-pcv]');
+  if (!page) drawPins(); else if (page === 'inst') drawPins('#in-cards canvas[data-pcv]');
   if ($('#inst').hidden) return;
   const mdt = Math.min(0.1, (now - (drawInst.last || now)) / 1000); drawInst.last = now;
-  if (instTab === 'dyson') drawDyson(fit);
 
   drawHist($('#md-spark'), modHist[instTab], B[instTab].color, (m) => `max ${B[instTab].res === 'rp' ? pr(m) : am(m)}/s`);
   drawHist($('#md-mult'), multHist[instTab], '#7fffd4', (m) => `max ${x2(m)}`);
@@ -1922,8 +1877,7 @@ export function skyFrame(info) {
   drawInst();
   drawSys();
   drawYard();
-  drawBelt();
-  drawFond();
+  drawStar();
   const hit = $('#skyhit'), edge = $('#skyedge');
   if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
   if (info.inView) {
@@ -1979,9 +1933,9 @@ function tickEvents() {
 }
 
 // ---------- Installations : les commandes de chaque méthode (Berceau, Lune) ----------
-const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune', 'dyson'];
+const CMD_IDS = ['laser', 'magneto', 'accel', 'vide', 'labo', 'catapulte', 'collune'];
 let instSig = '', instTab = 'laser', instDrag = null;
-const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur', dyson: 'Dyson' };
+const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur' };
 const x2 = (v) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
 function cmdSummary(id) {
   if (id === 'laser') return `fréquence ${x2(laserMult(state))}`;
@@ -1991,12 +1945,11 @@ function cmdSummary(id) {
   if (id === 'vide') { const { sh } = vacNow(); const k = vIds().reduce((a0, q) => (sh[q] > sh[a0] ? q : a0), vIds()[0]); return `${PARTS[k].name.toLowerCase()} ${Math.round(sh[k] * 100)} %`; }
   if (id === 'labo') return `${crewUsed(state)} / ${crewMax(state)} chercheurs`;
   if (id === 'catapulte') return state.traj.valid > 0 ? `trajectoire ${Math.round(state.traj.q * 100)} % · ${Math.ceil(state.traj.valid)} s` : 'trajectoire à calculer';
-  if (id === 'dyson') return `réseau ${x2(dysonMult(state))}${state.dyson.pend ? ` · ${state.dyson.pend} à poser` : ''}`;
   return '';
 }
 // ---------- Épingles : le réglage d'un module dans une petite fenêtre sur la vue 3D ----------
 // Rien d'autre que le réglage et le rendement : on règle sans quitter la scène, on ferme une fois automatisé.
-const PIN_AUTO = { catapulte: 'autocat', laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' };
+const PIN_AUTO = { catapulte: 'autocat', laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe' };
 let pinSig = '';
 // Contrôles soignés des épingles : grands curseurs dessinés (piste, zone à viser, poignée), boutons pleine largeur,
 // et en bas des pastilles de chiffres comme dans la Production.
@@ -2012,7 +1965,6 @@ function pinBody(id) {
   if (id === 'labo') return `${cv}${Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('')}`;
   if (id === 'catapulte') return `<div class="pin-scr"><canvas class="pin-cv cat" data-pcv="catapulte" title="Tirez la trajectoire jusqu'au couloir vert"></canvas></div><button class="pin-go" data-ccalc="1">Calculer la trajectoire</button>${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
   if (id === 'collune') return `${cv}<div class="pin-lab"><span>Recette de la campagne</span></div><div class="pin-ch col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.collune === r.id ? 'on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
-  if (id === 'dyson') return `${cv}<button class="pin-go" data-dbest="1">Poser sur la meilleure case</button>`;
   return cv;
 }
 const chip = (k, v, cls = '') => `<span><i>${k}</i><b class="${cls}">${v}</b></span>`;
@@ -2024,7 +1976,6 @@ function pinLive(id) {
   if (id === 'magneto') return chip('Rendement', x2(coilMult(state)), coilMult(state) >= 1.05 ? 'ok' : coilMult(state) < 0.9 ? 'red' : '') + chip('Centrage', `${Math.round(coilCenter(state) * 100)} %`) + prod + auto;
   if (id === 'accel') return chip('Combo', `×${state.acc.combo}`, state.acc.combo ? 'ok' : '') + chip('Record', `×${state.acc.best || 0}`) + prod + auto;
   if (id === 'collune') return chip('Campagne', dur(state.camp || 0)) + chip('Rendement', x2(campMult(state))) + prod + auto;
-  if (id === 'dyson') return chip('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + chip('Réseau', x2(dysonMult(state))) + prod + auto;
   if (id === 'labo') return chip('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + prod;
   if (id === 'catapulte') { const t = state.traj; return chip('Trajectoire', t.comp ? `calcul ${t.comp.toFixed(1)} s` : t.valid > 0 ? `${Math.round(t.q * 100)} % · ${Math.ceil(t.valid)} s` : 'à calculer', t.valid > 0 ? 'ok' : 'red') + chip('Rendement', x2(trajMult(state))) + prod + (PIN_AUTO.catapulte && autoOn('autocat') ? chip('Mode', 'automatique', 'ok') : ''); }
   return prod + auto;
@@ -2080,10 +2031,9 @@ function togglePin(id) {
   pinSig = ''; instSig = ''; save(); renderPins();
 }
 function onPinClick(e) {
-  const b = e.target.closest('[data-pinx], [data-pingo], [data-dbest]');
+  const b = e.target.closest('[data-pinx], [data-pingo]');
   if (b && b.dataset.pinx) { togglePin(b.dataset.pinx); Sfx.tick(); renderInst(); return; }
   if (b && b.dataset.pingo) { instTab = b.dataset.pingo; instSig = ''; openPage('inst'); return; }
-  if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0, state.fond.parts.col >= 1); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2, 'error'); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
   onInstClick(e); pinSig = '';
 }
 // Réglages épinglés : mi-oscilloscope (tracé à persistance, graduations, valeurs en tête), mi-scène vivante,
@@ -2135,11 +2085,6 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
       for (let i = 0; i <= W; i += 2) { const yy = yv(i / W * T0); i ? x.lineTo(i, yy) : x.moveTo(i, yy); } x.stroke(); x.shadowBlur = 0;
       const c0 = Math.min(1, (state.camp || 0) / T0) * W; x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(c0, yv(Math.min(T0, state.camp || 0)), 3.5, 0, 7); x.fill(); x.shadowBlur = 0;
       L = `CAMPAGNE ${dur(state.camp || 0)}`; R = x2(campMult(state));
-    } else if (id === 'dyson') {
-      const g = dyGeom(W, H - 14), dd = state.dyson;
-      for (let i = 0; i < NCELL; i++) { const [cx, cy] = dyCenter(g, i), c = dd.cells[i]; x.fillStyle = c === CELL.OK ? rc(0.55 + 0.15 * Math.sin(performance.now() / 400 + i)) : c === CELL.DMG ? 'rgba(255,90,90,.6)' : isFlare(dd, i) ? 'rgba(255,156,122,.18)' : rc(0.08);
-        x.beginPath(); x.arc(cx, cy + 14, g.s * 0.55, 0, 7); x.fill(); }
-      L = `${state.owned.dyson} / ${NCELL} PANNEAUX`; R = `RÉSEAU ${x2(dysonMult(state))}`;
     } else {
       // Mini-scène : la même animation que le module, en petit, avec des traînées.
       x.save(); x.beginPath(); x.rect(0, 14, W, H - 14); x.clip(); x.translate(0, 7);
@@ -2160,17 +2105,11 @@ const TECH_OF = (eff) => ALL_TECHS.find((t) => t.effect === eff);
 function autoBlock(eff) {
   const task = TASKS.find((x) => x.eff === eff), t = TECH_OF(eff), pe = PLUS[eff], tp = pe && TECH_OF(pe);
   if (!task || !t) return '';
-  if (!hasEffect(eff)) return `<div class="ab lock"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name}</em></div>
+  if (!hasEffect(eff) && !(sysAuto() && MOD_EFFS.includes(eff))) return `<div class="ab lock"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name}</em></div>
     <div class="ab-r">À débloquer dans l'arbre, ligne Automatisation : <button class="ab-t" data-tech="${t.id}">${t.name} · ${pr(t.cost)} ›</button></div></div>`;
+  if (sysAuto() && (MOD_EFFS.includes(eff) || hasEffect(eff))) return `<div class="ab on"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name}</em></div>
+    <div class="ab-r"><b class="ok">En service</b><span>· automatisation du système, sans équipe</span></div></div>`;
   const on = state.crews.includes(eff), free = crewFree(state, hasEffect), tot = crewTotal(state, hasEffect), lv2 = pe && hasEffect(pe);
-  if (MOD_EFFS.includes(eff)) {
-    // Module commun à tous les systèmes : ses équipes doivent suivre chaque système où la méthode est bâtie.
-    const lv = autoLevel(), k = crewsOn(eff), load = autoLoad(eff), need = autoNeed(eff), q = autoQ(eff), nxt = lv < 3 ? T[lv === 1 ? 'au-fin' : 'au-flotte'] : null;
-    return `<div class="ab${k ? ' on' : ''}"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name} · niveau ${lv}</em></div>
-      <div class="ab-r ab-q">À suivre : <b>${load}</b> système${load > 1 ? 's' : ''} · une équipe en suit <b>${PER_CREW[lv]}</b> · il en faut <b>${need}</b>${k ? ` · cadence suivie <b class="${q < 1 ? 'red' : 'ok'}">${Math.round(q * 100)} %</b>` : ''}</div>
-      <div class="ab-r"><button class="yb" data-crew-rm="${eff}" ${k ? '' : 'disabled'}>−</button><b class="ab-n${k && q < 1 ? ' red' : ''}">⚇ ${k} / ${need}</b><button class="yb${k < need && free > 0 ? ' go' : ''}" data-crew-add="${eff}" ${free > 0 && k < need ? '' : 'disabled'}>+ équipe</button><span>équipes libres <b>${free}</b> / ${tot}</span></div>
-      ${nxt && !hasTech(nxt.id) ? `<div class="ab-r">Amélioration : <button class="ab-t" data-tech="${nxt.id}">${nxt.name} : ${PER_CREW[lv + 1]} systèmes par équipe · ${pr(nxt.cost)} ›</button></div>` : ''}</div>`;
-  }
   return `<div class="ab${on ? ' on' : ''}"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name} · niveau ${lv2 ? 2 : 1}</em></div>
     <div class="ab-r"><button class="yb${on ? ' go' : ''}" data-crew-t="${eff}">${on ? '⚇ En marche · retirer l\'équipe' : free > 0 ? '⚇ Affecter une équipe' : 'Aucune équipe libre'}</button><span>équipes libres <b>${free}</b> / ${tot}</span></div>
     ${tp && !lv2 ? `<div class="ab-r">Amélioration : <button class="ab-t" data-tech="${tp.id}">${tp.name} · ${pr(tp.cost)} ›</button></div>` : ''}</div>`;
@@ -2183,7 +2122,7 @@ function onAutoBlockClick(e) {
   if (b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
   if (b.dataset.crewRm) { removeCrew(state, b.dataset.crewRm); Sfx.tick(); invalidate(); instSig = ''; pinSig = ''; save(); refresh(true); return; }
   if (b.dataset.crewAdd ? !addCrew(state, b.dataset.crewAdd, hasEffect) : !toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4, 'warn'); return; }
-  Sfx.tick(); invalidate(); instSig = ''; yardSig = ''; beltSig = ''; sysSig = ''; save(); refresh(true);
+  Sfx.tick(); invalidate(); instSig = ''; yardSig = ''; starSig = ''; sysSig = ''; save(); refresh(true);
 }
 const bOpen = (id) => state.owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
 function recipeBody(id) {
@@ -2223,7 +2162,6 @@ function logWatch() {
     if (P.cn !== undefined && t.n > P.cn) logPush('catapulte', `Calcul enregistré · précision ${Math.round(t.q * 100)} % · bon ${Math.round(t.vmax)} s`, t.q > 0.5 ? 'ok' : t.q > 0 ? '' : 'red');
     if (P.cv && !(t.valid > 0) && !t.comp) logPush('catapulte', 'Calcul expiré : la Lune et le couloir ont bougé', 'red');
     P.cn = t.n; P.cv = t.valid > 0; }
-  if (state.owned.dyson > 0) { if (P.dy !== undefined && state.owned.dyson > P.dy) logPush('dyson', `Panneau posé · ${state.owned.dyson} / ${NCELL}`, 'ok'); P.dy = state.owned.dyson; }
 }
 const ck = (k, v, c = '') => `<span><i>${k}</i><b class="${c}">${v}</b></span>`;
 function modStats(id) {
@@ -2238,7 +2176,6 @@ function modStats(id) {
   if (id === 'labo') h += ck('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + ck('Vitesse', x2(labSpeed(state))) + ck('Recherche', state.res ? `${Math.floor(researchProgress() * 100)} %` : 'aucune', state.res ? '' : 'red');
   if (id === 'catapulte') h += ck('Précision', state.traj.valid > 0 ? `${Math.round(state.traj.q * 100)} %` : '—') + ck('Validité', state.traj.valid > 0 ? `${Math.ceil(state.traj.valid)} s` : 'expiré', state.traj.valid > 0 ? '' : 'red') + ck('Cargos arrivés', fmt(state.traj.arr)) + ck('Cargos perdus', fmt(state.traj.lost)) + ck('Calculs', fmt(state.traj.n)) + ck('Soutes', `${state.cargo.reg + state.cargo.he3 + state.cargo.ice} / ${catSlots(state, hasEffect)}`) + ck('Bonus accél.', x2(1 + 0.1 * state.cargo.he3));
   if (id === 'collune') h += ck('Campagne', dur(state.camp || 0)) + ck('Rendement', x2(campMult(state)));
-  if (id === 'dyson') h += ck('Panneaux', `${state.owned.dyson} / ${NCELL}`) + ck('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + ck('Réseau', x2(dysonMult(state)));
   return h + ck('Nombre', String(n));
 }
 const multHist = {};
@@ -2299,8 +2236,6 @@ function renderInst() {
        ${autoBlock('autocat')}${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
     else if (id === 'collune') h = modCard(id, `Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.`,
       `<div class="ic-st" data-live="camp"></div><div class="ic-st" data-live="sup:collune"></div>${autoBlock('autorecipe')}`);
-    else if (id === 'dyson') h = modCard(id, `Posez chaque sonde arrivée sur la sphère dépliée (le bord gauche touche le droit). <b>+10 % par voisin</b> ; les cases <b class="or">☀</b> rapportent <b>×1,8</b> mais une éruption peut y endommager le panneau (réparation ${REPAIR_METAL} ${ORE.metal.icon}) et la case demande un <b>collecteur</b> ${PIECES.col.icon} de la fonderie.`,
-      `<div class="ic-st" data-live="dy"></div><div class="ic-st" data-live="dyh"></div>${autoBlock('autodyson')}${autoBlock('autorepair')}`);
     $('#in-cards').innerHTML = h;
   }
   { const tot = crewTotal(state, hasEffect), el = $('#in-crew'), h = tot && hasEffect('autoaim') + hasEffect('autocoil') + state.crews.length ? `⚇ Équipes d'automatisation <b>${crewFree(state, hasEffect)}</b> libres / ${tot}` : '';
@@ -2337,19 +2272,15 @@ function renderInst() {
     else if (k === 'coil') { const q = coilQ(state, v); el.textContent = `${q < 0.97 ? (state.coils[v] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; el.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; continue; }
     else if (k === 'coils') html = `Confinement <b>${Math.round(coilCenter(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
     else if (k === 'acc') html = `Combo <b class="${state.acc.combo ? 'ok' : ''}">×${state.acc.combo}</b> · faisceau ${x2(accW(state) / ACC_W0)} · production <b>${x2(accMult(state))}</b> · record ×${state.acc.best || 0} · ratés ${state.acc.miss} / ${ACC_MISS}`;
-    else if (k === 'dy') { const d = state.dyson, dm = d.cells.filter((c) => c === CELL.DMG).length;
-      html = `<b class="${d.pend ? 'ok' : ''}">${d.pend}</b> sonde${d.pend > 1 ? 's' : ''} à poser · ${state.owned.dyson} panneaux sur ${NCELL}${dm ? ` · <b class="red">${dm} endommagé${dm > 1 ? 's' : ''}</b>` : ''}<br>Réseau : chaque panneau rend en moyenne <b>${x2(dysonMult(state))}</b> · prochaine éruption dans ${dur(Math.max(0, d.nextFl))} environ`; }
-    else if (k === 'dyh') { const i = dyHover, d = state.dyson;
-      html = i == null ? 'Survolez une case de la sphère.' : `Case ${Math.floor(i / DW) + 1}·${(i % DW) + 1}${isFlare(d, i) ? ' · <b class="or">éruption</b>' : ''} : ${d.cells[i] === CELL.EMPTY ? `poser ici rapporte <b>${x2(gainAt(d, i))}</b> d'un panneau` : d.cells[i] === CELL.DMG ? `<b class="red">endommagé</b> : cliquez pour réparer (${REPAIR_METAL} métal)` : `panneau en service : ${x2(cellValue(d, i))}`}`; }
     else if (k === 'camp') html = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`
-      + (beltOpen() || state.ore.rare > 0 ? `<br>Cible exotique (terres rares) : ${state.oreOn && state.oreOn.rare ? '<b class="ok">×1,5 active</b>' : '<b class="red">plus de terres rares</b>'}` : '');
+;
     else if (k === 'sup') { const r = recipeOf(state, v); html = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
     else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) html = `${fmt(pr0[v])}/s produits`; }
     if (html != null && el.innerHTML !== html) el.innerHTML = html;
   }
 }
 // Quelles automatisations appartiennent à quel module (pour l'icône ⚙ de l'onglet).
-const MOD_AUTO = { catapulte: ['autocat'], laser: ['autoaim'], magneto: ['autocoil'], accel: ['autosync', 'autorecipe'], vide: ['autofocus'], collune: ['autorecipe'], dyson: ['autodyson', 'autorepair'] };
+const MOD_AUTO = { catapulte: ['autocat'], laser: ['autoaim'], magneto: ['autocoil'], accel: ['autosync', 'autorecipe'], vide: ['autofocus'], collune: ['autorecipe'] };
 // Chiffres en direct de l'en-tête d'un module.
 function modProd(id) { let p = (prodEach(id) || 0) * (state.owned[id] || 0); for (const P of PLANETS) { const c = `${P.id}-${id}`; if (B[c]) p += (prodEach(c) || 0) * (state.owned[c] || 0); } return p; }
 function modHead(id) {
@@ -2363,20 +2294,21 @@ function renderTopParts() {
   const box = $('#toppart');
   const pr0 = partRates(state, hasTech), use = partUse(state);
   const ids = PART_IDS.filter((k) => (!PARTS[k].tech || hasTech(PARTS[k].tech)) && (pr0[k] > 0 || state.part[k] > 0));
-  const oids = ORE_IDS.filter((k) => beltOpen() || state.ore[k] >= 1);
+  const oids = ORE_IDS.filter((k) => spLv(state) >= 2 || state.ore[k] >= 1);
   const sig = ids.join(',') + '|' + oids.join(',');
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
     box.innerHTML = ids.map((k, i) => `<button class="tp" data-page="inst" style="--pc:${PARTS[k].c}" title="${PARTS[k].name}"><canvas class="atom" data-k="${k}" data-ph="${i}"></canvas><div><b data-tp="${k}"></b><s class="tpg"><s data-tg="${k}"></s></s><em data-tr="${k}"></em></div></button>`).join('')
       ;
-    $('#topore').innerHTML = oids.map((k) => `<div class="to" style="--pc:${ORE[k].c}" title="${ORE[k].name} : ${ORE[k].use}"><i>${ORE[k].icon}</i><b data-to="${k}"></b><em data-tor="${k}"></em></div>`).join('');
+    $('#topore').innerHTML = oids.map((k) => `<div class="to" style="--pc:${ORE[k].c}" title="${ORE[k].name} : minerai de la ceinture, rapporté par les sondes de minage"><i>${ORE[k].icon}</i><b data-to="${k}"></b><em data-tor="${k}"></em></div>`).join('');
     $('#topore').hidden = !oids.length;
   }
-  const on = state.oreOn || {};
+  const need = spLv(state) >= 2 ? oreNeed(state) : null;
   for (const k of oids) {
     $(`#topore [data-to="${k}"]`).textContent = fmt(Math.floor(state.ore[k]));
     const e = $(`#topore [data-tor="${k}"]`);
-    e.textContent = on[k] ? `−${String(+(k === 'rare' ? RARE_USE : ICE_USE * state.colonies.length).toFixed(3)).replace('.', ',')}/s` : ORE[k].name.toLowerCase();
+    e.textContent = need && need[k] > 0.5 ? `−${Math.ceil(need[k])} t` : ORE[k].name.toLowerCase();
+    e.classList.toggle('red', !!(need && need[k] > 0.5));
   }
   for (const k of ids) {
     const net = pr0[k] - use[k], el = box.querySelector(`[data-tp="${k}"]`);
@@ -2456,7 +2388,7 @@ function worldCard(w) {
     return `<div class="wc"><div class="wc-h"><b>${worldName(w)}</b><span>${w === 'planet' ? 'Monde d\'origine · 1 UA' : 'Satellite de Berceau'}</span></div>
       ${w === 'planet' ? `<div class="wc-k">Production</div><div class="wc-big" data-live="wr:planet"></div>` : ''}
       <div class="wc-k">Installations</div><div class="wc-bs">${bs.map((b) => `<span style="--c:${b.color}"><i>${b.icon}</i>${b.name} <em>${state.owned[b.id]}</em></span>`).join('') || '<em>aucune</em>'}</div>
-      ${w === 'planet' && yardOpen() ? `<div class="wc-k">Chantier stellaire</div><div>Niveau ${yardLv('planet')} / ${YARD_MAX}</div>` : ''}
+      ${w === 'planet' && yardOpen() ? `<div class="wc-k">Chantier spatial</div><div>Niveau ${spLv(state)} / ${SP_MAX}</div>` : ''}
       <div class="wc-a"><button class="yb" data-page="inst">Modules</button>${yardOpen() ? '<button class="yb" data-page="yard">Chantier</button>' : ''}<button class="yb go" data-go3d="${w}">Voir en 3D</button></div></div>`;
   }
   const p = PL[w], ex = state.explored.includes(w), T0 = PTYPES[p.type], wd = state.worlds[w];
@@ -2548,15 +2480,16 @@ function sysMapClick(e) {
   if (best) { sysSel = best; sysSig = ''; Sfx.tick(); renderSys(); }
 }
 
-// ---------- Chantier stellaire ----------
+// ---------- Chantier spatial ----------
 let yardSig = '', exploPick = null, shotA = 0.5, shotP = 0.4, shotC = 0;
 // Calcul de tir courant (vers la cible choisie), et dessin animé de la chaîne et de la carte de tir.
 const curShot = () => shot(state.playTime || 0, exploPick, shotA, shotP, shotC);
+const oreTxt = (ore, red = true) => Object.entries(ore || {}).map(([o, n]) => `<span class="${red && state.ore[o] < n - 1e-9 ? 'red' : ''}" style="--oc:${ORE[o].c}">${n} ${ORE[o].icon}</span>`).join(' ');
 function drawYard() {
   if ($('#yard').hidden) return;
   const y = state.yard;
   for (let i = 0; i < 4; i++) {
-    const it = y.line[i], c = $(`[data-lnc="${i}"]`); if (!c) return;
+    const it = y.line[i], c = $(`[data-lnc="${i}"]`); if (!c) break;
     c.style.left = `${(stageCursor(state, i) * 100).toFixed(1)}%`;
     const pe = $(`[data-lnp="${i}"]`), be = $(`[data-lnb="${i}"]`), bt = $(`[data-place="${i}"]`);
     const txt = it ? `${PROBES[it.k].icon} ${PROBES[it.k].name}${it.left <= 0 ? ' · prête, attend le poste suivant' : ''}` : 'libre';
@@ -2564,6 +2497,11 @@ function drawYard() {
     be.style.width = it ? `${((1 - it.left / it.dur) * 100).toFixed(1)}%` : '0';
     bt.disabled = !it || it.left <= 0;
     c.parentElement.classList.toggle('on', !!it && it.left > 0);
+  }
+  // Flottes : barres d'avancement.
+  for (const el of document.querySelectorAll('#yd-fleet [data-fb]')) {
+    const [k, i] = el.dataset.fb.split(':'), f = (k === 'm' ? state.sp.miners : state.sp.builders)[+i];
+    el.style.width = f && f.st !== 'dock' && f.dur ? `${((1 - f.left / f.dur) * 100).toFixed(1)}%` : '0';
   }
   const cv = $('#shot-cv');
   if (cv && cv.clientWidth && exploPick) {
@@ -2588,25 +2526,43 @@ function drawYard() {
     if (st.innerHTML !== html) st.innerHTML = html;
   }
 }
-const siteName = (loc) => (loc === 'planet' ? 'Berceau' : PL[loc].name);
+const MST = { dock: 'au quai', go: 'vers la ceinture', mine: 'forage', back: 'retour' }, BST = { dock: 'au quai', go: 'vers l\'étoile', back: 'retour' };
+function fleetHtml() {
+  const sp = state.sp, lv = spLv(state);
+  if (lv < 2) return `<div class="yk">Flottes</div><p class="yd-p">Les flottes arrivent avec le niveau 2 du chantier (sondes de minage), puis le niveau 3 (sondes de construction). Elles travaillent seules : vous réglez seulement combien il y en a.</p>`;
+  const bn = bottleneck(state), need = oreNeed(state);
+  const road = {}; for (const m of sp.miners) if (m.st !== 'dock' && m.ore) road[m.ore] = (road[m.ore] || 0) + m.load;
+  const ores = ORE_IDS.map((o) => `<div class="fz" style="--oc:${ORE[o].c}"><i>${ORE[o].icon}</i><b>${fmt(Math.floor(state.ore[o]))}</b><span>${ORE[o].name}</span>
+    <em class="${need[o] > 0.5 ? 'red' : ''}">${need[o] > 0.5 ? `manque ${Math.ceil(need[o])}` : 'couvert'}</em><em>${road[o] ? `+${Math.round(road[o])} en route` : ''}</em></div>`).join('');
+  const tile = (f, i, k) => { const st = k === 'm' ? MST[f.st] : BST[f.st], what = k === 'm' ? (f.ore ? `${ORE[f.ore].icon} ${Math.round(f.load)} t` : '') : (f.cells && f.cells.length ? `${f.kind.map((v) => (v ? PLATES[v].icon : '✕')).join(' ')}` : '');
+    return `<div class="fq ${f.st}"><b>${k === 'm' ? '⛏' : '⬡'} ${i + 1}</b><span>${st}</span><em>${what}</em><div class="ic-bar"><s data-fb="${k}:${i}"></s></div></div>`; };
+  const ord = sp.order ? `<div class="yd-p">En préparation : <b>${MEGA[sp.order].name}</b> (${oreTxt(MEGA[sp.order].ore, false)}) <button class="ab-t" data-mord="${sp.order}">annuler</button></div>` : '';
+  return `<div class="yk">Voyant</div><div class="fv ${bn.k}">${bn.t}</div>
+    <div class="yk">Minerais <em>besoin des ${6} prochaines plaques${lv === 2 ? ' et du dock' : ''}</em></div><div class="fzs">${ores}</div>${ord}
+    <div class="yk">Flotte minière <em>${sp.miners.length} / ${fleetMax('mine', hasEffect)} · ${fmt(Math.round(mineCap(hasEffect)))} t par voyage</em></div>
+    <div class="fqs">${sp.miners.map((f, i) => tile(f, i, 'm')).join('') || '<div class="yq none">Aucune sonde de minage.</div>'}</div>
+    ${lv >= 3 ? `<div class="yk">Flotte d'assemblage <em>${sp.builders.length} / ${fleetMax('build', hasEffect)} · ${builtCount(state)} / ${plannedCount(state)} posées</em></div>
+    <div class="fqs">${sp.builders.map((f, i) => tile(f, i, 'b')).join('') || '<div class="yq none">Aucune sonde de construction.</div>'}</div>` : ''}`;
+}
 function renderYard() {
   $('#yard-btn').hidden = !yardOpen();
   const w = $('#yard');
   if (w.hidden) return;
-  const y = state.yard, built = Object.values(y.lv).some((v) => v > 0);
-  const sig = JSON.stringify([yardSites(), y.lv, y.hangar, y.queue.length, y.flights.length, exploPick, minesOwned(state), state.crews, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored]);
+  const y = state.yard, sp = state.sp, lv = spLv(state);
+  const fsig = JSON.stringify([sp.miners.map((m) => m.st + m.ore), sp.builders.map((b) => b.st + (b.cells || []).length), sp.order, bottleneck(state).k, ORE_IDS.map((o) => Math.floor(state.ore[o])), oreNeed(state), builtCount(state), plannedCount(state)]);
+  const sig = JSON.stringify([lv, y.hangar, y.queue.length, y.flights.length, exploPick, fleetCount(state, 'mine'), fleetCount(state, 'build'), state.crews, y.autoBuild, state.techs.length, exploreTargets().map((p) => p.id), state.explored, fsig]);
   if (sig !== yardSig) {
     yardSig = sig;
-    const sites = yardSites().map((loc) => {
-      const lv = yardLv(loc);
-      return `<div class="ys"><div><b>${siteName(loc)}</b><span class="pips">${Array.from({ length: YARD_MAX }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</span></div>
-        ${lv >= YARD_MAX ? '<em>niveau maximal</em>' : `<button class="yb" data-yup="${loc}"><span>${lv ? `Agrandir au niveau ${lv + 1}` : 'Bâtir le chantier'}</span><b data-live="yc:${loc}"></b></button>`}</div>`;
-      /* le métal est affiché dans la valeur vivante yc */
+    const lvs = [1, 2, 3].map((n) => {
+      const L = SP_LV[n], done = lv >= n, next = lv + 1 === n;
+      const req = L.explored ? `<span class="${state.explored.length < L.explored ? 'red' : ''}">${state.explored.length} / ${L.explored} mondes explorés</span>` : '';
+      return `<div class="sl${done ? ' done' : next ? ' next' : ''}"><div class="sl-h"><b>${n}. ${L.name}</b><em>${L.what}${done ? ' · <span class="ok">en service</span>' : ''}</em></div>
+        ${done ? '' : next ? `<p>${L.desc}</p><div class="sl-c">${req}</div><button class="yb" data-spup="1"><span>${n === 1 ? 'Poser le chantier' : 'Agrandir'}</span><b data-live="spc"></b></button>` : `<p>${L.desc}</p>`}</div>`;
     }).join('');
     const plans = Object.entries(PROBES).map(([k, P]) => {
-      if (!probeOpen(k)) return `<div class="yp lock"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b></div><p>À débloquer : recherche « ${T[P.tech].name} ».</p></div>`;
-      const autoB = autoOn('autobuild') ? `<label class="yauto"><input type="radio" name="yauto" data-autob="${k}" ${y.autoBuild === k ? 'checked' : ''}><span></span>Fabriquer en continu</label>` : '';
-      return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${k === 'mine' ? `flotte ${minesOwned(state)}/${mineFleet(state, hasEffect)}` : `${y.hangar[k] || 0} au hangar`}</em></div><p>${P.desc}</p>
+      if (!probeOpen(k)) return `<div class="yp lock"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>niveau ${PROBE_LV[k]}</em></div></div>`;
+      const autoB = k === 'explo' && autoOn('autobuild') ? `<label class="yauto"><input type="radio" name="yauto" data-autob="${k}" ${y.autoBuild === k ? 'checked' : ''}><span></span>En continu</label>` : '';
+      return `<div class="yp" style="--c:${P.c}"><div class="yp-h"><i>${P.icon}</i><b>${P.name}</b><em>${k === 'explo' ? `${y.hangar[k] || 0} au hangar` : `flotte ${fleetCount(state, k)} / ${fleetMax(k, hasEffect)}`}</em></div><p>${P.desc}</p>
         <div class="yp-c" data-live="pc:${k}"></div><div class="yp-a"><button class="yb go" data-build="${k}">Fabriquer</button>${autoB}</div></div>`;
     }).join('');
     const q = y.queue.length ? `<div class="yw">${y.queue.map((it) => `<span title="${PROBES[it.k].name}">${PROBES[it.k].icon}</span>`).join('')}</div>` : '<div class="yq none">Aucune commande en attente.</div>';
@@ -2619,45 +2575,38 @@ function renderYard() {
       <canvas id="shot-cv"></canvas>
       <div class="sh-s"><label>Angle<input type="range" class="ic-rg" data-shot="a" min="0" max="1" step="0.001" value="${shotA}"></label><label>Poussée<input type="range" class="ic-rg" data-shot="p" min="0" max="1" step="0.001" value="${shotP}"></label><label>Courbure<input type="range" class="ic-rg" data-shot="c" min="-1" max="1" step="0.01" value="${shotC}"></label></div>
       <div class="ic-st" id="shot-st"></div><button class="yb go" data-launch="explo">Lancer vers ${PL[exploPick].name}</button></div>` : '<div class="yl"><span>Tous les mondes sont explorés ou visés.</span></div>') : '';
-    const launchD = (y.hangar.dyson || 0) > 0 ? `<div class="yl"><span>${y.hangar.dyson} sonde${y.hangar.dyson > 1 ? 's' : ''} de l'essaim prête${y.hangar.dyson > 1 ? 's' : ''}</span><button class="yb go" data-launch="dyson">Lancer vers l'étoile</button>${y.hangar.dyson > 1 ? '<button class="yb" data-launch="dyson-all">Tout lancer</button>' : ''}</div>` : '';
-    const launchM = (y.hangar.mine || 0) > 0 ? `<div class="yl"><span>${y.hangar.mine} sonde${y.hangar.mine > 1 ? 's' : ''} de minage prête${y.hangar.mine > 1 ? 's' : ''}</span><button class="yb go" data-page="belt">Choisir un gisement (page Ceinture)</button></div>` : '';
-    $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Recherchez « Navigation interplanétaire » pour ouvrir le chantier stellaire.</div>' : `
-      <div class="yc"><div class="yk">Chantiers <em data-live="speed"></em></div>${autoBlock('autobuild')}<p class="yd-p">Un chantier par monde ; leurs niveaux s'additionnent pour la vitesse de la chaîne.</p>${sites}
-        <div class="yk">Commandes <em>${y.queue.length}/${YARD_QMAX}</em></div>${built ? '' : '<p class="yd-p red">Bâtissez d\'abord un chantier.</p>'}${plans}</div>
-      <div class="yc"><div class="yk">Chaîne d'assemblage</div><p class="yd-p">Quatre postes travaillent en même temps. Cliquez <b>Poser</b> quand le curseur est dans la <b>zone verte</b> : l'étape se termine d'un coup. À côté, le poste perd ${STAGE_MISS} s.</p>
-        <div class="lns">${line}</div><div class="yk">En attente</div>${q}</div>
-      <div class="yc"><div class="yk">Hangar et lancements</div>${launchE}${launchD}${launchM}${!launchE && !launchD && !launchM ? '<p class="yd-p">Les sondes fabriquées attendent ici qu\'on les lance.</p>' : ''}
-        ${autoBlock('autolaunch')}
-        <div class="yk">En vol</div><div id="yd-fl"></div></div>`;
+    $('#yd-body').innerHTML = !yardOpen() ? '<div class="yd-lock">Le chantier spatial ouvre avec la phase II.</div>' : `
+      <div class="yc"><div class="yk">Chantier spatial <em>niveau ${lv} / ${SP_MAX}</em></div><div class="sls">${lvs}</div>
+        <div class="yk">Commandes <em>${y.queue.length}/${YARD_QMAX}</em></div>${lv ? '' : '<p class="yd-p red">Posez d\'abord le chantier.</p>'}${plans}${autoBlock('autolaunch')}</div>
+      <div class="yc"><div class="yk">Chaîne d'assemblage <em data-live="speed"></em></div>
+        <div class="lns">${line}</div><div class="yk">En attente</div>${q}
+        <div class="yk">Hangar et lancements</div>${launchE || '<p class="yd-p">Les sondes d\'exploration attendent ici qu\'on les lance ; les autres rejoignent seules leur flotte.</p>'}
+</div>
+      <div class="yc"><div id="yd-fleet">${fleetHtml()}</div><div class="yk">Sondes d'exploration en vol</div><div id="yd-fl"></div></div>`;
   }
   // Valeurs vivantes.
   for (const el of $('#yd-body').querySelectorAll('[data-live]')) {
     const [k, v] = el.dataset.live.split(':');
-    if (k === 'yc') { const c = yardUpCost(v), m = yardMetal(yardLv(v)); el.innerHTML = am(c) + (m ? ` + <span class="${state.ore.metal < m ? 'red' : ''}">${m} ${ORE.metal.icon}</span>` : ''); el.parentElement.classList.toggle('no', state.am < c || state.ore.metal < m); }
+    if (k === 'spc') { const L = SP_LV[lv + 1]; if (!L) continue; el.innerHTML = am(L.am) + (L.ore ? ` + ${oreTxt(L.ore)}` : ''); el.parentElement.classList.toggle('no', state.am < L.am || state.explored.length < L.explored || !hasOre(state, L.ore)); }
     else if (k === 'speed') el.textContent = `vitesse ×${yardSpeed(state)}`;
-    else if (k === 'pc') { const c = probeCostOf(v); const ok = state.am >= c.am && Object.entries(c.parts).every(([p, n]) => state.part[p] >= n) && Object.entries(c.pieces || {}).every(([p, n]) => state.fond.parts[p] >= n);
-      el.innerHTML = `${am(c.am)} ${Object.entries(c.parts).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')}${Object.entries(c.pieces || {}).map(([p, n]) => ` + <span class="${state.fond.parts[p] < n ? 'red' : ''}">${n} ${PIECES[p].icon}</span>`).join('')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}`;
-      const bt = el.parentElement.querySelector('[data-build]'); if (bt) bt.classList.toggle('no', !ok || !built || y.queue.length >= YARD_QMAX); }
-
+    else if (k === 'pc') { const c = probeCostOf(v); const ok = canPayP(c) && !fleetFull(v);
+      el.innerHTML = `${am(c.am)} ${Object.entries(c.parts || {}).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}${fleetFull(v) ? ' · <b class="red">flotte complète</b>' : ''}`;
+      const bt = el.parentElement.querySelector('[data-build]'); if (bt) bt.classList.toggle('no', !ok || y.queue.length >= YARD_QMAX); }
   }
   const fl = $('#yd-fl');
-  if (fl) fl.innerHTML = y.flights.length ? y.flights.map((f) => `<div class="yq"><i>${PROBES[f.k].icon}</i><b>${f.k === 'dyson' ? 'Vers l\'étoile' : `Vers ${PL[f.to].name}`}</b><div class="ic-bar"><s style="width:${((1 - f.left / f.dur) * 100).toFixed(1)}%"></s></div><em>${dur(f.left)}</em></div>`).join('') : '<div class="yq none">Aucune sonde en vol.</div>';
+  if (fl) fl.innerHTML = y.flights.length ? y.flights.map((f) => `<div class="yq"><i>${PROBES[f.k].icon}</i><b>Vers ${PL[f.to].name}</b><div class="ic-bar"><s style="width:${((1 - f.left / f.dur) * 100).toFixed(1)}%"></s></div><em>${dur(f.left)}</em></div>`).join('') : '<div class="yq none">Aucune sonde en vol.</div>';
 }
+const canPayP = (c) => state.am >= c.am && Object.entries(c.parts || {}).every(([p, n]) => state.part[p] >= n);
 function onYardClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
-  if ((b = g('[data-yup]'))) { if (!upgradeYard(b.dataset.yup)) return; Sfx.upgrade(); }
-  else if ((b = g('[data-build]'))) { if (!buildProbe(b.dataset.build)) { toast('Il manque de l\'antimatière, des particules, un chantier, ou la file est pleine.', 3, 'error'); return; } Sfx.buy(2); }
+  if ((b = g('[data-spup]'))) { if (!upgradeSp(state)) { toast('Il manque de l\'antimatière, des mondes explorés ou du minerai.', 3, 'error'); return; } Sfx.upgrade(); toast(`<b>${SP_LV[spLv(state)].name}</b><br>Le chantier spatial fabrique maintenant : ${SP_LV[spLv(state)].what.toLowerCase()}.`, 6, 'unlock'); }
+  else if ((b = g('[data-build]'))) { if (!buildProbe(b.dataset.build)) { toast(fleetFull(b.dataset.build) ? 'Cette flotte est complète.' : 'Il manque de l\'antimatière ou des particules, ou la file est pleine.', 3, 'error'); return; } Sfx.buy(2); }
   else if ((b = g('[data-tgt]'))) { exploPick = b.dataset.tgt; Sfx.tick(); }
   else if ((b = g('[data-place]'))) { const r0 = placeStage(state, +b.dataset.place); if (r0 === 'hit') Sfx.capture(); else if (r0 === 'miss') Sfx.tick(); else return; drawYard(); save(); return; }
-  else if ((b = g('[data-launch]'))) {
-    const k = b.dataset.launch;
-    if (k === 'dyson-all') { while (state.yard.hangar.dyson > 0) launchProbe('dyson', 'sun'); }
-    else if (k === 'explo') { const S0 = curShot(); if (!launchProbe(k, exploPick, { score: S0.score, assist: S0.assist })) return; }
-    else if (!launchProbe(k, exploPick)) return;
-    Sfx.capture();
-  }
+  else if ((b = g('[data-launch]'))) { const S0 = curShot(); if (!launchProbe('explo', exploPick, { score: S0.score, assist: S0.assist })) return; Sfx.capture(); }
   else if ((b = g('[data-autob]'))) { state.yard.autoBuild = state.yard.autoBuild === b.dataset.autob ? null : b.dataset.autob; if (!state.yard.autoBuild) b.checked = false; Sfx.tick(); }
+  else if ((b = g('[data-mord]'))) { state.sp.order = state.sp.order === b.dataset.mord ? null : b.dataset.mord; Sfx.tick(); starSig = ''; }
   else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
   else return;
   yardSig = ''; save(); renderYard();
@@ -2666,9 +2615,8 @@ function onYardClick(e) {
 function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
-    if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Modules › Dyson.`, 4, 'system');
-    if (ev.type === 'flare' && !autoOn('autorepair')) toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Modules › Dyson, ${REPAIR_METAL} métal).`}`, 5, 'warn');
-    if (ev.type === 'built' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4, 'system');
+    if (ev.type === 'built' && ev.k === 'explo' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier spatial.`, 4, 'system');
+    if (ev.type === 'flare' && (state.sp.fl.n || 0) <= 1 && builtCount(state)) toast('<b>Éruption solaire</b><br>Les panneaux continus se mettent à l\'abri ; les panneaux à éruption encaissent le pic.', 6, 'event');
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
       toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9, 'system');
       sysSel = ev.to; sysSig = ''; listSig = '';
@@ -2679,6 +2627,115 @@ function drainGameEvents() {
       toast(`<b>${p.name} : ${PTYPES[p.type].name.toLowerCase()}</b><br>Richesse ×${String(w.rich).replace('.', ',')}${tr ? ` · site remarquable : ${tr.name}` : ''}`, 9, 'system');
       sysSig = ''; listSig = '';
     }
+  }
+}
+
+// ---------- Étoile : plan de la sphère, énergie, mégastructures ----------
+let starSig = '', tool = 'c', painting = false, planHover = null;
+const starOpen = () => state.phase >= 1 && hasTech('t-dys');
+function initStar() {
+  const w = $('#star');
+  w.addEventListener('click', (e) => {
+    const g = (sel) => e.target.closest(sel); let b;
+    if ((b = g('[data-tool]'))) { tool = b.dataset.tool; Sfx.tick(); }
+    else if ((b = g('[data-fill]'))) { const v = b.dataset.fill === '0' ? 0 : tool === '0' ? 0 : tool; for (let i = 0; i < NCELL; i++) if (b.dataset.fill === 'empty' ? !state.sp.plan[i] : true) paint(state, i, b.dataset.fill === 'empty' ? v : 0); Sfx.tick(); save(); }
+    else if ((b = g('[data-stripe]'))) { for (let i = 0; i < NCELL; i++) { const r = Math.floor(i / DW); paint(state, i, r === 3 || r === 0 || r === 6 ? 'e' : 'c'); } Sfx.tick(); save(); }
+    else if ((b = g('[data-mbuy]'))) { const k = b.dataset.mbuy; if (!buyMega(state, k, hasEffect)) { toast('Il manque de l\'antimatière ou du minerai (Préparer : les mineurs vont le chercher).', 3, 'error'); return; } Sfx.upgrade(); invalidate(); if (k === 'inj') { banner('Germe de trou de ver', 'Il naît près de l\'étoile'); } save(); }
+    else if ((b = g('[data-mord]'))) { state.sp.order = state.sp.order === b.dataset.mord ? null : b.dataset.mord; Sfx.tick(); save(); }
+    else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
+    else return;
+    starSig = ''; yardSig = ''; renderStar();
+  });
+  w.addEventListener('input', (e) => { const k = e.target.dataset.mpow; if (k) { state.sp.pow[k] = +e.target.value / 100; invalidate(); starSig = ''; } });
+  w.addEventListener('change', () => save());
+  const at = (e) => { const cv = $('#st-cv'); return cv ? dyPick(cv, e) : null; };
+  w.addEventListener('pointerdown', (e) => { if (!e.target.closest('#st-cv')) return; painting = true; e.target.setPointerCapture(e.pointerId); const i = at(e); if (i != null && paint(state, i, tool === '0' ? 0 : tool)) Sfx.tick(); });
+  w.addEventListener('pointermove', (e) => { if (!e.target.closest('#st-cv')) { planHover = null; return; } const i = at(e); planHover = i; if (painting && i != null) paint(state, i, tool === '0' ? 0 : tool); });
+  addEventListener('pointerup', () => { if (painting) { painting = false; save(); starSig = ''; } });
+}
+function megaCard(k) {
+  const M = MEGA[k], n = state.sp.mega[k], c = megaCost(state, k), tech = TECH_OF(M.tech === 'w-germe' ? null : M.tech) || T[M.tech];
+  if (!hasTech(M.tech)) return `<div class="mg lock" style="--c:${M.c}"><div class="mg-h"><i>${M.icon}</i><b>${M.name}</b></div><div class="ab-r">Recherche : <button class="ab-t" data-tech="${M.tech}">${T[M.tech].name} · ${pr(T[M.tech].cost)} ›</button></div></div>`;
+  const full = n >= M.max;
+  return `<div class="mg" style="--c:${M.c}"><div class="mg-h"><i>${M.icon}</i><b>${M.name}</b><em>${M.max > 1 ? `${n} / ${M.max}` : n ? 'en service' : ''}</em></div>
+    <p>${M.desc}</p>
+    ${full ? '' : `<div class="mg-c"><button class="yb${state.am >= c.am && hasOre(state, c.ore) ? ' go' : ' no'}" data-mbuy="${k}">${n ? 'Construire' : 'Construire'}</button><span>${am(c.am)} + ${oreTxt(c.ore)}</span>
+      <button class="yb${state.sp.order === k ? ' go' : ''}" data-mord="${k}" title="Les sondes de minage vont chercher son minerai d'avance">${state.sp.order === k ? 'En préparation' : 'Préparer'}</button></div>`}
+    ${n ? `<div class="mg-p"><span>Puissance</span><input type="range" class="ic-rg" data-mpow="${k}" min="0" max="100" step="1" value="${Math.round(state.sp.pow[k] * 100)}"><b data-sl="pow:${k}"></b></div>
+    <div class="ic-st" data-sl="out:${k}"></div>` : ''}</div>`;
+}
+function renderStar() {
+  $('#star-btn').hidden = !starOpen();
+  const w = $('#star');
+  if (w.hidden) return;
+  const sp = state.sp;
+  const sig = JSON.stringify([state.techs.length, sp.mega, sp.order, tool, Math.floor(state.am / Math.max(1, megaCost(state, 'ext').am) * 4), ORE_IDS.map((o) => Math.floor(state.ore[o]))]);
+  if (sig !== starSig) {
+    starSig = sig;
+    const tl = (k, ic, n, c) => `<button class="stl${tool === k ? ' on' : ''}" data-tool="${k}" style="--c:${c}"><i>${ic}</i>${n}</button>`;
+    $('#st-body').innerHTML = `
+      <div class="yc st-l"><div class="yk">Plan de la sphère <em data-sl="plan"></em></div>
+        <div class="st-tools">${tl('c', PLATES.c.icon, 'Continu', PLATES.c.c)}${tl('e', PLATES.e.icon, 'Éruption', PLATES.e.c)}${tl('0', '✕', 'Gomme', '#ff7a7a')}
+          <span class="sp"></span><button class="yb" data-fill="empty">Remplir le vide</button><button class="yb" data-stripe="1">Bandes</button><button class="yb" data-fill="0">Tout effacer</button></div>
+        <div class="st-cvw"><canvas id="st-cv"></canvas></div>
+        <div class="st-leg">${PLATE_IDS.map((k) => `<span style="--c:${PLATES[k].c}"><i>${PLATES[k].icon}</i><b>${PLATES[k].name}</b> ${oreTxt(PLATES[k].ore, false)} · ${PLATES[k].desc}</span>`).join('')}</div>
+        <div class="ic-st" data-sl="hover"></div>
+        <div class="yk">Énergie solaire <em data-sl="en"></em></div>
+        <div class="st-enw"><canvas id="st-en"></canvas></div><div class="ic-st" data-sl="fl"></div></div>
+      <div class="yc st-r" id="st-mega"><div class="yk">Mégastructures <em data-sl="dem"></em></div>${MEGA_IDS.map(megaCard).join('')}</div>`;
+  }
+  // Valeurs vivantes.
+  const en = energyOf(state, hasEffect), ps = powerSplit(state, sp.E);
+  for (const el of w.querySelectorAll('[data-sl]')) {
+    const [k, v] = el.dataset.sl.split(':'); let html = null;
+    if (k === 'plan') { const pc = sp.plan.filter((x) => x === 'c').length, pe = sp.plan.filter((x) => x === 'e').length; html = `${pc} ${PLATES.c.icon} · ${pe} ${PLATES.e.icon} prévus · ${builtCount(state)} posés · ${pending(state).length} à faire`; }
+    else if (k === 'en') html = `${fmt(sp.E)} TW`;
+    else if (k === 'fl') html = sp.fl.left > 0 ? `<b class="or">Éruption en cours</b> · encore ${Math.ceil(sp.fl.left)} s · ${en.ne} panneau${en.ne > 1 ? 'x' : ''} à éruption en charge`
+      : `Activité de l'étoile <b>${Math.round(activity(state) * 100)} %</b> · prochaine éruption dans <b>${Math.ceil(sp.fl.next)} s</b> (une toutes les ${Math.round(flareEvery(state, sp.E))} s) · ${en.nc} panneau${en.nc > 1 ? 'x' : ''} continu${en.nc > 1 ? 's' : ''}`;
+    else if (k === 'dem') html = ps.D > 0 ? `demande ${fmt(ps.D)} TW · <b class="${ps.f < 1 ? 'red' : 'ok'}">${Math.round(ps.f * 100)} % servie</b>` : '';
+    else if (k === 'pow') html = `${Math.round(sp.pow[v] * 100)} % · reçoit ${fmt(ps.got[v])} / ${fmt(ps.want[v] || 0)} TW`;
+    else if (k === 'out') html = v === 'ext' ? `Antimatière : <b>${am(extRate(state, hasEffect, sp.E))}/s</b> (${am(EXT_AM * (hasEffect('relais') ? 2 : 1))}/s par extracteur à pleine puissance)`
+      : v === 'pole' ? `Une éruption toutes les <b>${Math.round(flareEvery(state, sp.E))} s</b> au lieu de 110 s`
+      : `Germe : <b>${fmt(sp.injE)} / ${fmt(INJ_GOAL)} TW·s</b> · ${Math.floor(sp.injE / INJ_GOAL * 100)} %${sp.injE >= INJ_GOAL ? ' · <b class="ok">plein : réunissez la masse critique</b>' : ''}`;
+    else if (k === 'hover') { const i = planHover; html = i == null ? 'Peignez les cases avec l\'outil choisi. Les sondes posent le plan de l\'équateur vers les pôles.' : `Case ${Math.floor(i / DW) + 1}·${(i % DW) + 1} · prévu : <b>${sp.plan[i] ? PLATES[sp.plan[i]].name.toLowerCase() : 'rien'}</b> · posé : <b>${sp.built[i] ? PLATES[sp.built[i]].name.toLowerCase() : 'rien'}</b> · ordre ${ORDER.indexOf(i) + 1}`; }
+    if (html != null && el.innerHTML !== html) el.innerHTML = html;
+  }
+}
+function drawStar() {
+  const w = $('#star'); if (!w || w.hidden) return;
+  const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
+  const sp = state.sp, t = performance.now() / 1000;
+  let cv = $('#st-cv');
+  if (cv && cv.clientWidth) {
+    const [x, W, H] = fit(cv), g = dyGeom(W, H), busy = new Set(sp.builders.flatMap((b) => b.cells || [])), next = pending(state)[0], fl = sp.fl.left > 0;
+    const hexP = (cx, cy, s) => { x.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; const px = cx + Math.cos(a) * s, py = cy + Math.sin(a) * s; k ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
+    const col = { c: [143, 216, 255], e: [255, 176, 112] };
+    for (let i = 0; i < NCELL; i++) {
+      const [cx, cy] = dyCenter(g, i), pl = sp.plan[i], bu = sp.built[i];
+      hexP(cx, cy, g.s * 0.92);
+      if (bu) { const c = col[bu], lit = bu === 'c' ? (fl ? 0.18 : 0.5 + 0.1 * Math.sin(t * 1.5 + i)) : (fl ? 0.85 + 0.15 * Math.sin(t * 9 + i) : 0.22); x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${lit})`; x.fill(); }
+      else if (pl) { const c = col[pl]; x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.07)`; x.fill(); }
+      const c2 = pl ? col[pl] : [110, 120, 150];
+      x.setLineDash(pl && pl !== bu ? [3, 3] : []);
+      x.strokeStyle = i === planHover ? '#ffffff' : busy.has(i) ? `rgba(255,255,255,${0.5 + 0.4 * Math.sin(t * 6)})` : pl ? `rgba(${c2[0]},${c2[1]},${c2[2]},${bu === pl ? 0.75 : 0.55})` : 'rgba(110,120,150,.18)';
+      x.lineWidth = i === planHover || busy.has(i) ? 2 : 1; x.stroke(); x.setLineDash([]);
+      if (bu && pl !== bu) { x.strokeStyle = '#ff7a7a'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(cx - g.s * 0.3, cy - g.s * 0.3); x.lineTo(cx + g.s * 0.3, cy + g.s * 0.3); x.moveTo(cx + g.s * 0.3, cy - g.s * 0.3); x.lineTo(cx - g.s * 0.3, cy + g.s * 0.3); x.stroke(); }
+      if (i === next && !busy.has(i)) { x.fillStyle = '#7fffd4'; x.beginPath(); x.arc(cx, cy, 2.5, 0, 7); x.fill(); }
+    }
+    x.lineWidth = 1;
+  }
+  cv = $('#st-en');
+  if (cv && cv.clientWidth) {
+    const [x, W, H] = fit(cv), h = sp.hist, mx = Math.max(10, ...h, powerSplit(state, sp.E).D) * 1.1, b = H - 14;
+    x.strokeStyle = 'rgba(140,190,255,.12)'; x.beginPath(); for (let k = 1; k < 4; k++) { const yy = b - b * k / 4; x.moveTo(0, yy); x.lineTo(W, yy); } x.stroke();
+    const D = powerSplit(state, sp.E).D;
+    if (D > 0) { const yy = b - D / mx * (b - 6); x.strokeStyle = 'rgba(255,122,122,.6)'; x.setLineDash([4, 4]); x.beginPath(); x.moveTo(0, yy); x.lineTo(W, yy); x.stroke(); x.setLineDash([]);
+      x.fillStyle = '#ff9c9c'; x.font = '600 10px Rajdhani'; x.fillText(`demande ${fmt(D)} TW`, 4, yy - 3); }
+    if (h.length > 1) {
+      x.strokeStyle = '#ffe08c'; x.lineWidth = 1.6; x.beginPath();
+      h.forEach((v, i) => { const px = W - (h.length - 1 - i) * (W / 89), py = b - v / mx * (b - 6); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); x.lineWidth = 1;
+    }
+    x.fillStyle = '#6d7695'; x.font = '600 10px Rajdhani'; x.fillText('3 min', 4, H - 2); x.textAlign = 'right'; x.fillText(`max ${fmt(mx / 1.1)} TW`, W - 4, 10); x.fillText('maintenant', W - 4, H - 2); x.textAlign = 'left';
   }
 }
 
@@ -2719,264 +2776,6 @@ function goObjective(o) {
   if (o.go.page) { if (o.go.b) { instTab = o.go.b; instSig = ''; } openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
   if (o.go.sys) { openPage(null); selectSystem(o.go.sys); }
-}
-
-// ---------- Ceinture d'astéroïdes ----------
-let beltSig = '', beltDep = null, beltProbe = null, dragIds = null;
-const contSel = new Set();
-const pctF = (x) => `${Math.round(x * 100)} %`;
-const tons = (x) => `${fmt(Math.round(x))} t`;
-function beltDrilling() { return state.belt.probes.filter((p) => p.phase === 'drill'); }
-function renderBelt() {
-  const open = beltOpen();
-  $('#belt-btn').hidden = !open;
-  if (!open) return;
-  const b = state.belt, dr = beltDrilling();
-  $('#belt-n').textContent = dr.length && !autoOn('autodrill') ? '!' : b.cont.length && !autoOn('autocrane') ? String(b.cont.length) : '';
-  const w = $('#belt');
-  if (w.hidden) return;
-  if (!b.deps.some((d) => d.id === beltDep)) beltDep = b.deps[0].id;
-  if (!dr.some((p) => p.id === beltProbe)) beltProbe = dr.length ? dr[0].id : null;
-  for (const id of [...contSel]) if (!b.cont.some((c) => c.id === id)) contSel.delete(id);
-  const sig = JSON.stringify([b.deps.map((d) => [d.id, d.ore]), b.probes.map((p) => [p.id, p.phase]), b.cont.map((c) => c.id), [...contSel], b.ref.map((r) => [r.ore, r.q.length, !!r.cur, r.keep]),
-    state.yard.hangar.mine, beltDep, beltProbe, state.techs.length, state.crews]);
-  if (sig !== beltSig) {
-    beltSig = sig;
-    const deps = b.deps.map((d) => `<button class="bd${d.id === beltDep ? ' on' : ''}" data-dep="${d.id}" style="--c:${ORE[d.ore].c}"><i>${ORE[d.ore].icon}</i><div><b>${d.name}</b><span>${ORE[d.ore].name}</span></div>
-      <em>pureté <b>${pctF(d.q)}</b><br><span data-bl="dep:${d.id}"></span></em></button>`).join('');
-    const nm = state.yard.hangar.mine || 0, D = b.deps.find((d) => d.id === beltDep);
-    const fleet = `<div class="yl"><span>${nm ? `${nm} sonde${nm > 1 ? 's' : ''} de minage au hangar` : 'Aucune sonde de minage au hangar.'}</span>
-      ${nm ? `<button class="yb go" data-mlaunch>Envoyer vers ${D.name}</button>` : '<button class="yb" data-page="yard">Fabriquer au chantier stellaire</button>'}</div>`;
-    const tabs = dr.map((p) => { const d = b.deps.find((x) => x.id === p.dep); return `<button class="${p.id === beltProbe ? 'on' : ''}" data-bp="${p.id}">⛏ ${d ? d.name : '?'}</button>`; }).join('');
-    const drill = beltProbe == null ? '<p class="yd-p">Aucune sonde sur un gisement. Envoyez-en une : à son arrivée, maintenez <b>Forer</b> pour remplir sa soute.</p>' : `
-      <div class="dr-tabs">${tabs}</div>
-      <div class="dr-k">Puissance <em>restez dans la zone verte</em></div><div class="dr-g"><i data-dg></i><s data-dp></s></div>
-      <div class="dr-k">Chaleur <em data-dj></em></div><div class="dr-g hot"><s data-dh></s></div>
-      <div class="dr-k">Soute <em data-ds></em></div><div class="dr-g bay"><s data-db></s></div>
-      <div class="dr-a"><button class="yb go dr-btn" data-drill>Forer · maintenir (ou Espace)</button><button class="yb" data-recall>Remonter</button></div>
-      <p class="yd-p">Au-dessus de la zone verte : minerai sale et la tête chauffe ; en dessous : propre mais lent.${autoOn('autodrill') ? ' Lâché, la foreuse autonome reprend.' : ''}</p>`;
-    const slots = Array.from({ length: YARD_SLOTS }, (_, i) => {
-      const c = b.cont[i];
-      if (!c) return '<div class="ct none"></div>';
-      return `<div class="ct${contSel.has(c.id) ? ' sel' : ''}" draggable="true" data-cid="${c.id}" style="--c:${ORE[c.ore].c}" title="${ORE[c.ore].name} brut · ${c.n} t · pureté ${pctF(c.q)}"><i>${ORE[c.ore].icon}</i><b>${c.n} t</b><span>${pctF(c.q)}</span></div>`;
-    }).join('');
-    const ins = b.ref.map((r, i) => `<div class="rf" data-in="${i}">
-      <div class="rf-h"><b>Entrée ${'AB'[i]}</b><span>${r.ore ? `${ORE[r.ore].icon} ${ORE[r.ore].name}` : 'libre : déposez des conteneurs'}</span><em>${r.q.length}/${REF_Q} en attente</em></div>
-      <div class="ic-bar"><s data-rp="${i}"></s></div>
-      <canvas class="rf-cv" data-rc="${i}"></canvas>
-      <div class="rf-s"><label>Coupure<input type="range" class="ic-rg" data-cut="${i}" min="0.05" max="0.95" step="0.005" value="${r.cut}"></label>
-        <div class="rf-k"><button class="${r.keep === 'heavy' ? 'on' : ''}" data-keep="${i}:heavy">Garder le lourd</button><button class="${r.keep === 'light' ? 'on' : ''}" data-keep="${i}:light">Garder le léger</button></div></div>
-      <div class="ic-st" data-ry="${i}"></div></div>`).join('');
-    $('#bt-body').innerHTML = `
-      <div class="yc"><div class="yk">Gisements</div><div class="bds">${deps}</div>${fleet}<div class="yk">En vol</div><div id="bt-fl"></div></div>
-      <div class="yc"><div class="yk">Forage</div>${drill}
-        <div class="yk">Aire de conteneurs <em>${b.cont.length}/${YARD_SLOTS}</em></div><div class="cts">${slots}</div>
-        <p class="yd-p">Glissez un conteneur vers une entrée de la raffinerie. Ctrl + clic : en prendre plusieurs du même minerai.${autoOn('autocrane') ? ' La grue automatique s\'en charge.' : ''}</p>${autoBlock('autodrill')}${autoBlock('autocrane')}</div>
-      <div class="yc"><div class="yk">Raffinerie</div><div class="ores" id="bt-ores"></div>${ins}
-        <p class="yd-p">Le minerai utile et la roche n'ont pas la même densité : placez la coupure entre les deux bosses et gardez le bon côté. Le reste part en scories.</p>${autoBlock('autosep')}</div>`;
-  }
-  drawBelt();
-}
-// Valeurs vivantes et dessins (chaque image).
-function drawBelt() {
-  const w = $('#belt');
-  if (w.hidden || !beltOpen()) return;
-  const b = state.belt;
-  for (const el of w.querySelectorAll('[data-bl]')) { const d = b.deps.find((x) => `dep:${x.id}` === el.dataset.bl); if (d) el.textContent = `reste ${tons(d.size)}`; }
-  const p = b.probes.find((x) => x.id === beltProbe && x.phase === 'drill');
-  if (p) {
-    const [g0, g1] = greenOf(state, p), q = (sel) => w.querySelector(sel);
-    q('[data-dg]').style.cssText = `left:${(g0 * 100).toFixed(1)}%;width:${((g1 - g0) * 100).toFixed(1)}%`;
-    q('[data-dp]').style.left = `${(p.pow * 100).toFixed(1)}%`;
-    q('[data-dp]').className = p.pow > g1 ? 'red' : p.pow >= g0 ? 'ok' : '';
-    q('[data-dh]').style.width = `${(p.heat * 100).toFixed(1)}%`;
-    q('[data-dj]').textContent = p.jam > 0 ? `tête bloquée : ${Math.ceil(p.jam)} s` : pctF(p.heat);
-    q('[data-dj]').classList.toggle('red', p.jam > 0);
-    q('[data-db]').style.width = `${(p.bay / BAY * 100).toFixed(1)}%`;
-    q('[data-ds]').textContent = `${tons(p.bay)} sur ${BAY} · pureté ${p.bay ? pctF(p.pur / p.bay) : '—'}`;
-  }
-  const fl = $('#bt-fl');
-  if (fl) {
-    const html = b.probes.filter((x) => x.phase !== 'drill').map((x) => { const d = b.deps.find((y) => y.id === x.dep);
-      return `<div class="yq"><i>⛏</i><b>${x.phase === 'go' ? `Vers ${d ? d.name : '?'}` : `Retour · ${Math.ceil(x.bay / CONT - 1e-6)} conteneur${x.bay > CONT ? 's' : ''}`}</b><div class="ic-bar"><s style="width:${((1 - x.left / x.dur) * 100).toFixed(1)}%"></s></div><em>${x.left > 0 ? dur(x.left) : 'aire pleine'}</em></div>`; }).join('')
-      || '<div class="yq none">Aucune sonde en vol.</div>';
-    if (fl.innerHTML !== html) fl.innerHTML = html;
-  }
-  const ores = $('#bt-ores');
-  if (ores) {
-    const on = state.oreOn || {};
-    const html = ORE_IDS.map((k) => `<div class="oreq" style="--c:${ORE[k].c}"><i>${ORE[k].icon}</i><div><b>${fmt(Math.floor(state.ore[k]))}</b><span>${ORE[k].name}</span></div><em class="${on[k] ? 'ok' : ''}">${ORE[k].use}${k === 'rare' ? ` · ${String(RARE_USE).replace('.', ',')}/s` : k === 'glace' ? ` · ${String(ICE_USE).replace('.', ',')}/s par colonie` : ''}</em></div>`).join('');
-    if (ores.innerHTML !== html) ores.innerHTML = html;
-  }
-  b.ref.forEach((r, i) => {
-    const bar = w.querySelector(`[data-rp="${i}"]`); if (!bar) return;
-    bar.style.width = r.cur ? `${((1 - r.cur.left / REF_T) * 100).toFixed(1)}%` : '0';
-    const sl = w.querySelector(`[data-cut="${i}"]`);
-    if (sl && document.activeElement !== sl && Math.abs(+sl.value - r.cut) > 0.004) sl.value = r.cut;
-    const c = r.cur ? r.cur.c : r.q[0];
-    const ore = c ? c.ore : r.ore, qq = c ? c.q : 0.6, ww = c ? c.w || 0.07 : 0.07;
-    const st = w.querySelector(`[data-ry="${i}"]`);
-    const y = ore ? sepYield(ore, qq, ww, r.cut, r.keep) : 0;
-    const html = ore ? `Ce lot : pureté ${pctF(qq)} · on récupère <b class="${y / qq > 0.8 ? 'ok' : y / qq < 0.4 ? 'red' : ''}">${pctF(y / qq)}</b> du minerai utile${r.last ? ` · dernier lot +${fmt(Math.round(r.last.out * 10) / 10)} ${ORE[r.last.ore].icon}` : ''}` : (r.last ? `Dernier lot +${fmt(Math.round(r.last.out * 10) / 10)} ${ORE[r.last.ore].icon}` : 'En attente de minerai.');
-    if (st.innerHTML !== html) st.innerHTML = html;
-    const cv = w.querySelector(`[data-rc="${i}"]`);
-    if (!cv.clientWidth) return;
-    const W = cv.clientWidth, H = cv.clientHeight, dp = Math.min(2, devicePixelRatio || 1);
-    if (cv.width !== W * dp || cv.height !== H * dp) { cv.width = W * dp; cv.height = H * dp; }
-    const x = cv.getContext('2d'); x.setTransform(dp, 0, 0, dp, 0, 0); x.clearRect(0, 0, W, H);
-    const gauss = (mu, s, d) => Math.exp(-((d - mu) ** 2) / (2 * s * s)) / s;
-    const top = Math.max(gauss(0, W_GANGUE, 0) * (1 - qq), gauss(0, ww, 0) * qq) * 1.1;
-    const cx = r.cut * W;
-    x.fillStyle = 'rgba(127,255,212,.07)';
-    if (r.keep === 'heavy') x.fillRect(cx, 0, W - cx, H); else x.fillRect(0, 0, cx, H);
-    const curve = (mu, s, k, col) => { x.beginPath(); x.moveTo(0, H); for (let px = 0; px <= W; px += 2) { const d = px / W; x.lineTo(px, H - 4 - (H - 10) * gauss(mu, s, d) * k / top); } x.lineTo(W, H); x.closePath(); x.fillStyle = col; x.fill(); };
-    curve(GANGUE, W_GANGUE, 1 - qq, 'rgba(140,150,170,.45)');
-    if (ore) curve(ORE[ore].dens, ww, qq, ORE[ore].c + 'aa');
-    x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(cx, 0); x.lineTo(cx, H); x.stroke();
-    x.fillStyle = '#6d7695'; x.font = '10px sans-serif'; x.fillText('léger', 4, 11); x.fillText('lourd', W - 30, 11);
-  });
-}
-function initBelt() {
-  const w = $('#belt');
-  w.addEventListener('click', (e) => {
-    const g = (sel) => e.target.closest(sel); let el;
-    if ((el = g('[data-dep]'))) { beltDep = +el.dataset.dep; Sfx.tick(); }
-    else if ((el = g('[data-mlaunch]'))) { if (!launchMine(state, beltDep)) return; Sfx.buy(2); save(); }
-    else if ((el = g('[data-bp]'))) { beltProbe = +el.dataset.bp; Sfx.tick(); }
-    else if ((el = g('[data-recall]'))) { recallMine(state, beltProbe); Sfx.tick(); }
-    else if ((el = g('[data-keep]'))) { const [i, k] = el.dataset.keep.split(':'); state.belt.ref[+i].keep = k; Sfx.tick(); }
-    else if ((el = g('[data-cid]'))) {
-      const id = +el.dataset.cid, c = state.belt.cont.find((x) => x.id === id);
-      const first = state.belt.cont.find((x) => contSel.has(x.id));
-      if (e.ctrlKey || e.metaKey || document.documentElement.classList.contains('phone')) { if (first && first.ore !== c.ore) contSel.clear(); contSel.has(id) ? contSel.delete(id) : contSel.add(id); }
-      else if (contSel.size === 1 && contSel.has(id)) contSel.clear();
-      else { contSel.clear(); contSel.add(id); }
-      Sfx.tick();
-    }
-    else if ((el = g('[data-in]')) && contSel.size && !g('input,button')) { dropInto(+el.dataset.in, [...contSel]); }
-    else if ((el = g('[data-page]'))) { openPage(el.dataset.page); return; }
-    else return;
-    beltSig = ''; renderBelt();
-  });
-  w.addEventListener('input', (e) => { const i = e.target.dataset.cut; if (i != null) state.belt.ref[+i].cut = +e.target.value; });
-  w.addEventListener('dragstart', (e) => {
-    const el = e.target.closest('[data-cid]'); if (!el) return;
-    const id = +el.dataset.cid;
-    dragIds = contSel.has(id) ? [...contSel] : [id];
-    e.dataTransfer.setData('text/plain', dragIds.join(',')); e.dataTransfer.effectAllowed = 'move';
-  });
-  w.addEventListener('dragover', (e) => { const el = e.target.closest('[data-in]'); if (!el || !dragIds) return; e.preventDefault(); w.querySelectorAll('.rf.drop').forEach((x) => x !== el && x.classList.remove('drop')); el.classList.add('drop'); });
-  w.addEventListener('dragleave', (e) => { const el = e.target.closest('[data-in]'); if (el && !el.contains(e.relatedTarget)) el.classList.remove('drop'); });
-  w.addEventListener('drop', (e) => { const el = e.target.closest('[data-in]'); if (!el || !dragIds) return; e.preventDefault(); el.classList.remove('drop'); dropInto(+el.dataset.in, dragIds); dragIds = null; beltSig = ''; renderBelt(); });
-  w.addEventListener('dragend', () => { dragIds = null; w.querySelectorAll('.rf.drop').forEach((x) => x.classList.remove('drop')); });
-  // Forer : maintenir le bouton (ou la barre d'espace, page ouverte).
-  const stop = () => { drillHold.id = null; w.querySelector('[data-drill]')?.classList.remove('hold'); };
-  w.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-drill]'); if (!el) return; drillHold.id = beltProbe; el.classList.add('hold'); });
-  addEventListener('pointerup', stop); addEventListener('blur', stop);
-  addEventListener('keydown', (e) => { if (e.code === 'Space' && !w.hidden && beltProbe != null && !e.repeat) { e.preventDefault(); drillHold.id = beltProbe; w.querySelector('[data-drill]')?.classList.add('hold'); } });
-  addEventListener('keyup', (e) => { if (e.code === 'Space') stop(); });
-}
-function dropInto(i, ids) {
-  const r = state.belt.ref[i], cs = ids.map((id) => state.belt.cont.find((c) => c.id === id)).filter(Boolean);
-  const n = feedRefinery(state, i, ids);
-  if (!n) { toast(r.q.length >= REF_Q ? 'Cette entrée est pleine.' : `L'entrée ${'AB'[i]} traite déjà ${ORE[r.ore].name.toLowerCase()} : un seul minerai par entrée.`, 3, 'error'); return; }
-  for (const c of cs) contSel.delete(c.id);
-  if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3, 'warn');
-  Sfx.buy(1); save();
-}
-
-// ---------- Fonderie orbitale ----------
-let fondSig = '', fondDrag = false;
-const deg = (t) => `${Math.round(t).toLocaleString('fr-FR')} °C`;
-function renderFond() {
-  const open = fondOpen();
-  $('#fond-btn').hidden = !open;
-  if (!open) return;
-  const F = state.fond;
-  $('#fond-n').textContent = F.lines.some((L) => L.st === 'ready') && !autoOn('autofond') ? '!' : '';
-  if ($('#fond').hidden) return;
-  const sig = JSON.stringify([F.ships.length, F.lines.map((L) => [L.on, L.st]), cargosOwned(state), state.techs.length, state.crews, state.yard.queue.length]);
-  if (sig === fondSig) return;
-  fondSig = sig;
-  const nf = cargosOwned(state), cap = cargoFleet(hasEffect);
-  const lines = F.lines.map((L, i) => { const P = PIECES[L.k];
-    return `<div class="fl-c${L.on ? '' : ' off'}" style="--c:${P.c}"><div class="fl-h"><i>${P.icon}</i><b>${P.name}</b><span>${deg(P.band[0])} – ${deg(P.band[1])}</span>
-      <button class="fl-on${L.on ? ' on' : ''}" data-fline="${i}">${L.on ? 'Allumé' : 'Éteint'}</button></div>
-      <div class="fl-r">${Object.entries(P.ore).map(([o, n]) => `<span style="color:${ORE[o].c}">${n} ${ORE[o].icon}</span>`).join(' + ')} → 1 ${P.one} · ${P.melt} s dans la plage</div>
-      <div class="ic-bar fl-b"><s data-fb="${i}"></s></div>
-      <div class="fl-a"><em data-fs="${i}"></em><button class="yb" data-pour="${i}">Couler</button></div></div>`; }).join('');
-  $('#fd-body').innerHTML = `
-    <div class="yc"><div class="yk">Navettes de fret <em>${F.ships.length} en service · ${nf} / ${cap}</em></div><div id="fd-ships"></div>
-      ${nf < cap ? `<div class="yl"><span>Une navette de plus : plus de minerai livré.</span><button class="yb" data-page="yard">Fabriquer au chantier stellaire</button></div>` : ''}
-      <div class="yk">Raffinerie de la ceinture <em>en stock</em></div><div class="fd-ores" data-fo="ore"></div>
-      <div class="yk">Trémies de la fonderie</div><div class="fd-ores" data-fo="hop"></div>
-      <p class="yd-p">Chaque navette charge ce qui manque aux creusets allumés, puis fait l'aller (${CARGO_LEG} s) et le retour. Le minerai vient de la page Ceinture.</p></div>
-    <div class="yc fd-four"><div class="yk">Four <em data-ft></em></div><canvas id="fd-cv"></canvas>
-      <div class="dr-k">Puissance <em data-fp></em></div><input type="range" class="ic-rg" id="fd-pow" min="0" max="1" step="0.005" value="${F.pow}">
-      <div class="fd-a"><button class="yb" data-quench>Trempe · −${QUENCH_DT} °C · ${QUENCH_ICE} ${ORE.glace.icon}</button><span data-fq></span></div>
-      <p class="yd-p">La température suit la puissance avec retard. Un creuset ne fond que dans sa plage (bande colorée) : passez de l'un à l'autre. La trempe refroidit d'un coup avec de la glace.</p>${autoBlock('autofond')}</div>
-    <div class="yc"><div class="yk">Creusets</div>${lines}
-      <div class="yk">Pièces <em>pour l'essaim de Dyson</em></div><div class="fd-ores" data-fo="parts"></div>
-      <p class="yd-p">Une sonde de l'essaim emporte <b>1 panneau + 1 structure</b>. Une case d'éruption de la sphère demande en plus <b>1 collecteur</b>.</p></div>`;
-}
-function drawFond() {
-  const w = $('#fond');
-  if (w.hidden || !fondOpen()) return;
-  const F = state.fond, q = (s) => w.querySelector(s);
-  const ft = q('[data-ft]'); if (!ft) return;
-  ft.textContent = deg(F.T);
-  q('[data-fp]').textContent = `vise ${deg(targetT(F.pow))}`;
-  const sl = q('#fd-pow'); if (!fondDrag && Math.abs(+sl.value - F.pow) > 0.004) sl.value = F.pow;
-  q('[data-fq]').textContent = `glace en trémie : ${fmt(Math.floor(F.hop.glace))}`;
-  q('[data-quench]').disabled = F.hop.glace < QUENCH_ICE;
-  const ore = (src, ids) => ids.map((k) => `<div class="oreq" style="--c:${ORE[k].c}"><i>${ORE[k].icon}</i><div><b>${fmt(Math.floor(src[k] || 0))}</b><span>${ORE[k].name}</span></div></div>`).join('');
-  const set = (sel, h) => { const e = q(sel); if (e && e.innerHTML !== h) e.innerHTML = h; };
-  set('[data-fo="ore"]', ore(state.ore, ['metal', 'sil', 'rare', 'glace']));
-  set('[data-fo="hop"]', ore(F.hop, ['metal', 'sil', 'rare', 'glace']));
-  set('[data-fo="parts"]', PIECE_IDS.map((k) => `<div class="oreq" style="--c:${PIECES[k].c}"><i>${PIECES[k].icon}</i><div><b>${fmt(F.parts[k])}</b><span>${PIECES[k].name}</span></div><em>${PIECES[k].use}</em></div>`).join(''));
-  set('#fd-ships', F.ships.map((s) => { const t = s.ph === 'go' ? 'Vers la fonderie' : s.ph === 'back' ? 'Retour à la raffinerie' : 'Chargement';
-    const ld = Object.entries(s.load || {}).map(([o, n]) => `${Math.round(n)} ${ORE[o].icon}`).join(' ');
-    return `<div class="yq"><i>⇋</i><b>${t}${ld ? ` · ${ld}` : ''}</b><div class="ic-bar"><s style="width:${s.ph === 'load' ? 0 : ((1 - Math.max(0, s.left) / (s.dur || CARGO_LEG)) * 100).toFixed(1)}%"></s></div><em>${s.ph === 'load' ? (s.left > 0 ? 'attend du minerai' : '') : dur(Math.max(0, s.left))}</em></div>`; }).join('') || '<div class="yq none">Aucune navette : fabriquez-en au chantier stellaire.</div>');
-  F.lines.forEach((L, i) => {
-    const b = q(`[data-fb="${i}"]`), st = q(`[data-fs="${i}"]`), btn = q(`[data-pour="${i}"]`); if (!b) return;
-    const inb = inBand(F.T, L.k), left = POUR_WIN - L.wait;
-    b.style.width = `${(L.st === 'ready' ? 100 : L.melt * 100).toFixed(1)}%`;
-    b.className = L.st === 'ready' ? (left > 0 ? 'ok' : 'red') : '';
-    const h = !L.on ? 'éteint' : L.st === 'idle' ? '<span class="red">attend du minerai</span>' : L.st === 'melt' ? `fond · ${Math.floor(L.melt * 100)} %${inb ? ' · <b class="ok">dans sa plage</b>' : F.T < PIECES[L.k].band[0] ? ' · trop froid' : ' · trop chaud'}`
-      : left > 0 ? `<b class="ok">fondu : coulez !</b> ${Math.ceil(left)} s` : `<b class="red">la charge fige</b> · perdue dans ${Math.ceil(POUR_WIN + SET_T - L.wait)} s`;
-    if (st.innerHTML !== h) st.innerHTML = h;
-    btn.disabled = L.st !== 'ready'; btn.classList.toggle('go', L.st === 'ready');
-  });
-  // Thermomètre : plages des creusets, température, consigne.
-  const cv = q('#fd-cv'); if (!cv || !cv.clientWidth) return;
-  const W = cv.clientWidth, H = cv.clientHeight, dp = Math.min(2, devicePixelRatio || 1);
-  if (cv.width !== W * dp || cv.height !== H * dp) { cv.width = W * dp; cv.height = H * dp; }
-  const x = cv.getContext('2d'); x.setTransform(dp, 0, 0, dp, 0, 0); x.clearRect(0, 0, W, H);
-  const Y = (t) => H - 10 - (t - T_ROOM) / (T_MAX - T_ROOM) * (H - 20), cx = W * 0.5, tw = 34;
-  x.fillStyle = 'rgba(255,255,255,.04)'; x.fillRect(cx - tw / 2, 10, tw, H - 20);
-  F.lines.forEach((L) => { const P = PIECES[L.k], y0 = Y(P.band[1]), y1 = Y(P.band[0]);
-    x.fillStyle = P.c + (L.on ? '33' : '14'); x.fillRect(10, y0, W - 20, y1 - y0);
-    x.fillStyle = P.c; x.font = '600 12px Rajdhani'; x.fillText(`${P.icon} ${P.name}`, 14, y0 + 14);
-    if (L.st === 'melt') { x.fillText(`${Math.floor(L.melt * 100)} %`, cx + tw / 2 + 8, y0 + 14); } });
-  const yt = Y(F.T), grad = x.createLinearGradient(0, H, 0, 0); grad.addColorStop(0, '#ffb070'); grad.addColorStop(1, '#ff5a5a');
-  x.fillStyle = grad; x.fillRect(cx - tw / 2 + 6, yt, tw - 12, H - 10 - yt);
-  x.fillStyle = '#fff'; x.fillRect(cx - tw / 2 - 6, yt - 1, tw + 12, 2);
-  const yg = Y(targetT(F.pow)); x.strokeStyle = '#7fffd4'; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(cx - tw, yg); x.lineTo(cx + tw, yg); x.stroke(); x.setLineDash([]);
-  x.fillStyle = '#6d7695'; x.font = '10px sans-serif'; for (let t = 400; t <= 1800; t += 200) x.fillText(String(t), W - 34, Y(t) + 3);
-}
-function initFond() {
-  const w = $('#fond');
-  w.addEventListener('click', (e) => {
-    const g = (s) => e.target.closest(s); let el;
-    if ((el = g('[data-pour]'))) { if (pour(state, +el.dataset.pour)) { Sfx.buy(2); save(); } }
-    else if ((el = g('[data-fline]'))) { const L = state.fond.lines[+el.dataset.fline]; L.on = !L.on; Sfx.tick(); save(); }
-    else if ((el = g('[data-quench]'))) { if (quench(state)) Sfx.tick(); }
-    else if ((el = g('[data-page]'))) { openPage(el.dataset.page); return; }
-    else return;
-    fondSig = ''; renderFond();
-  });
-  w.addEventListener('input', (e) => { if (e.target.id === 'fd-pow') { fondDrag = true; state.fond.pow = +e.target.value; } });
-  addEventListener('pointerup', () => { fondDrag = false; });
 }
 
 // ---------- Hauts faits ----------

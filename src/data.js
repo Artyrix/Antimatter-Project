@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.50.0';
+export const VERSION = '0.51.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -349,6 +349,8 @@ export const TECHS = [
     name: 'Chantiers automatiques', desc: "Des robots construisent seuls sur Berceau et la Lune. Activez l'achat automatique méthode par méthode : il ne dépense jamais plus de 10 % de votre stock." },
   { id: 'l-nav', lane: 4, cost: 6000, req: ['t-orb', 'th-dirac'], effect: 'nav', icon: '➹', color: '#8fd8e8',
     name: 'Expédition interplanétaire', desc: "Le grand projet de Berceau : des moteurs, des trajectoires et un vaisseau capables d'atteindre les autres mondes. Il faut avoir fait le tour de Berceau et de la Lune, puis réunir une énorme quantité d'antimatière pour le carburant : l'expédition ouvre le système solaire." },
+  { id: 'au-systeme', lane: 4, cost: 9000, req: ['l-nav'], effect: 'sysauto', icon: '⚙', color: '#6fe8ff',
+    name: 'Automatisation du système', desc: "Le dernier pas avant le système solaire : tout ce qui est bâti autour de Berceau et de la Lune tourne seul, sans équipe et au mieux de ce que savent faire les automates (lasers, bobines, anneau, vide, trajectoires, recettes). C'est la condition pour passer en phase II : là-bas, on ne règle plus les machines, on dirige des flottes." },
   { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
   { id: 'au-fin', lane: 4, cost: 7000, req: ['l-auto'], effect: 'autoplus_b', icon: '⚙', color: '#6fe8ff',
@@ -424,25 +426,27 @@ export const SYS_TECHS = [
   // Étoile
   { id: 'e-helio', lane: 4, col: 0, cost: 300, req: ['th-dirac'], effect: { global: 1.1 }, icon: '☼', color: '#ffe08c',
     name: 'Héliophysique', desc: "Comprendre les cycles de l'étoile. Toute la production +10 %." },
-  { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio', 'g-fonderie'], unlock: 'dyson', icon: '✺', color: '#ffe08c',
-    name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile." },
+  { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio'], spLv: 3, effect: 'sphere', icon: '✺', color: '#ffe08c',
+    name: 'Sphère de Dyson', desc: "Il faut d'abord le dock d'assemblage (chantier spatial niveau 3). Ouvre le plan de la sphère (page Étoile) : vous dessinez où vont les panneaux continus et les panneaux à éruption, les sondes de construction les posent une à une. La sphère donne l'énergie solaire." },
+  { id: 'e-voiles', lane: 4, cost: 6000, req: ['t-dys'], effect: 'panelc', icon: '▰', color: '#8fd8ff',
+    name: 'Voiles photovoltaïques', desc: "Des panneaux continus plus légers et plus grands : ils captent 50 % d'énergie de plus." },
+  { id: 'e-ecume', lane: 4, cost: 9000, req: ['t-dys'], effect: 'panele', icon: '✹', color: '#ffb070',
+    name: 'Collecteurs de plasma', desc: "Les panneaux à éruption encaissent mieux les éjections : 50 % d'énergie de plus à chaque éruption." },
+  { id: 'e-ext', lane: 4, cost: 8000, req: ['t-dys'], effect: 'extract', icon: '⚛', color: '#b48cff',
+    name: 'Extraction stellaire du vide', desc: "Débloque les extracteurs stellaires du vide : de l'antimatière tirée du vide à hauteur de l'énergie de la sphère, sans réglage." },
+  { id: 'e-pole', lane: 4, cost: 30000, req: ['e-ext'], effect: 'poles', icon: '☄', color: '#ffb070',
+    name: 'Stations polaires', desc: "Débloque les stations polaires : alimentées par la sphère, elles déclenchent des éruptions plus souvent. Bon pour les panneaux à éruption, mauvais pour les continus." },
   { id: 'e-ecope', lane: 4, cost: 4000, req: ['t-dys'], effect: 'cap1', icon: '⌓', color: '#ffb070',
     name: 'Écopes coronales', desc: "Des collecteurs plongent dans la couronne au moment des éruptions. Ils captent seuls les éruptions solaires et les sursauts gamma qu'on n'a pas attrapés à temps." },
-  { id: 'e-pose', lane: 4, cost: 8000, req: ['t-dys'], effect: 'autodyson', icon: '⬡', color: '#ffe08c',
-    name: 'Pose automatique', desc: "Les sondes de l'essaim se posent seules sur une bonne case de la sphère (pas toujours la meilleure)." },
-  { id: 'e-repar', lane: 4, cost: 15000, req: ['e-pose', 'g-minage'], effect: 'autorepair', icon: '⚒', color: '#ffe08c',
-    name: 'Drones de réparation', desc: "Les panneaux endommagés par les éruptions sont réparés seuls, avec le métal en stock." },
-  { id: 'au-dyson', lane: 4, cost: 25000, req: ['e-pose'], effect: 'autoplus_d', icon: '⬡', color: '#6fe8ff',
-    name: 'Pose optimisée', desc: "La pose automatique choisit toujours la meilleure case de la sphère." },
-  { id: 'e-relais', lane: 4, col: 2, off: -0.32, cost: 20000, req: ['t-dys'], effect: { mult: 'dyson', x: 2 }, icon: '⇄', color: '#ffe08c',
-    name: 'Relais à micro-ondes', desc: "L'énergie de l'essaim est renvoyée sans perte. Essaim de Dyson ×2." },
+  { id: 'e-relais', lane: 4, col: 2, off: -0.32, cost: 20000, req: ['e-ext'], effect: 'relais', icon: '⇄', color: '#ffe08c',
+    name: 'Relais à micro-ondes', desc: "L'énergie de la sphère arrive aux extracteurs sans perte : ils produisent deux fois plus d'antimatière." },
   { id: 't-cat', lane: 4, col: 2, off: 0.32, cost: 60000, req: ['t-dys'], unlock: 'catalyseur', icon: '☀', color: '#ff9c7a',
     name: 'Catalyse stellaire', desc: "Plonger des catalyseurs dans l'étoile elle-même." },
   { id: 'o-erupt', lane: 4, col: 3, off: 0, cost: 150000, req: ['e-relais', 't-cat'], effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
     name: 'Éruption dirigée', desc: "Chaque clic déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque clic." },
   // Phase III : le trou de ver, au bout de la branche de l'étoile.
-  { id: 'w-germe', lane: 4, col: 4, off: -0.2, cost: 5e5, req: ['t-dys'], unlock: 'gate', icon: '◉', color: '#c6a8ff', grant: true,
-    name: 'Germe de trou de ver', desc: "Il ne se recherche pas : quand la sphère de Dyson est achevée, son énergie pince l'espace-temps jusqu'à faire naître un germe. Posez-le près de l'étoile (bouton en haut de l'écran), puis remplissez la jauge de masse critique pour passer au trou de ver." },
+  { id: 'w-germe', lane: 4, col: 4, off: -0.2, cost: 5e5, req: ['e-pole', 'e-relais'], unlock: 'gate', icon: '◉', color: '#c6a8ff',
+    name: 'Germe de trou de ver', desc: "Débloque l'injecteur du germe (page Étoile) : il fait naître un germe près de l'étoile et y injecte l'énergie de la sphère. Germe plein, il ne reste qu'à réunir la masse critique d'antimatière pour l'ouvrir." },
   { id: 'w-exo', p3: true, lane: 4, col: 5, off: 0.2, cost: 2e7, req: ['w-germe'], unlock: 'cond', icon: 'ϟ', color: '#c6a8ff',
     name: 'Matière exotique', desc: "De l'énergie négative pour garder la gorge ouverte : débloque les injecteurs." },
   { id: 'w-nasse', p3: true, lane: 4, cost: 3e7, req: ['w-exo'], effect: 'cap2', icon: '⌬', color: '#c6a8ff',
@@ -470,44 +474,20 @@ export const SYS_TECHS = [
     name: 'Capteurs de sol', desc: "Les sondes d'exploration emportent de meilleurs capteurs : quatre balayages de plus pour explorer un monde." },
   { id: 'g-carto', lane: 5, cost: 1500, req: ['g-capteurs'], effect: 'autosurvey', icon: '▦', color: '#7fffd4',
     name: 'Cartographie automatique', desc: "Les sondes explorent seules les mondes où elles arrivent. Le résultat est moyen : explorer à la main fait mieux." },
-  { id: 'g-minage', lane: 5, cost: 3000, req: ['g-obs', 'l-nav'], effect: 'belt', icon: '⛏', color: '#d8c39a',
-    name: 'Prospection de la ceinture', desc: "Ouvre la ceinture d'astéroïdes : sondes de minage au chantier, forage, aire de conteneurs et raffinerie. Métal, terres rares et glace." },
-  { id: 'g-foreuse', lane: 5, cost: 6000, req: ['g-minage'], effect: 'autodrill', icon: '⛏', color: '#d8c39a',
-    name: 'Foreuses autonomes', desc: "Les sondes forent seules en restant au bas de la zone verte. Minerai un peu moins pur qu'à la main." },
-  { id: 'g-grue', lane: 5, cost: 5000, req: ['g-minage'], effect: 'autocrane', icon: '⊞', color: '#d8c39a',
-    name: 'Grue automatique', desc: "Les conteneurs qui arrivent partent seuls vers l'entrée de la raffinerie qui traite leur minerai." },
-  { id: 'g-separ', lane: 5, cost: 9000, req: ['g-grue'], effect: 'autosep', icon: '⫼', color: '#d8c39a',
-    name: 'Séparateur asservi', desc: "La raffinerie règle seule sa coupure et sa sortie, un peu à côté du meilleur réglage." },
-  { id: 'g-fonderie', lane: 5, cost: 4000, req: ['g-minage'], effect: 'fonderie', icon: '♨', color: '#ffb070',
-    name: 'Fonderie orbitale', desc: "Des navettes portent le minerai raffiné jusqu'à une fonderie en orbite : son four coule les panneaux, les structures et les collecteurs dont l'essaim de Dyson a besoin." },
-  { id: 'g-fondeur', lane: 5, cost: 9000, req: ['g-fonderie'], effect: 'autofond', icon: '♨', color: '#ffb070',
-    name: 'Fondeur automatique', desc: "Le four se règle seul d'un creuset à l'autre et coule les pièces à temps (un peu moins vite qu'à la main)." },
-  { id: 'g-navettes', lane: 5, cost: 15000, req: ['g-fonderie'], effect: 'cargofleet', icon: '⇋', color: '#ffb070',
-    name: 'Flotte de fret', desc: "Six navettes de fret au lieu de trois : la fonderie ne manque plus de minerai." },
-  { id: 'g-propul', lane: 5, cost: 12000, req: ['g-fonderie'], effect: 'cargofast', icon: '⇋', color: '#ffb070',
-    name: 'Propulsion ionique', desc: "Les navettes font le trajet entre la ceinture et la fonderie 40 % plus vite." },
-  { id: 'g-induction', lane: 5, cost: 10000, req: ['g-fonderie'], effect: 'fastfurnace', icon: '♨', color: '#ffb070',
-    name: 'Four à induction', desc: "Le four suit la puissance deux fois plus vite : on passe d'un creuset à l'autre sans attendre." },
-  { id: 'g-creusets', lane: 5, cost: 40000, req: ['g-induction'], effect: 'bigcrucible', icon: '♨', color: '#ffb070',
-    name: 'Creusets doubles', desc: "Chaque coulée donne deux pièces au lieu d'une, pour la même charge de minerai." },
-  { id: 'au-fond', lane: 5, cost: 25000, req: ['g-fondeur'], effect: 'autoplus_f', icon: '♨', color: '#6fe8ff',
-    name: 'Fondeur expert', desc: "Le fondeur automatique vise le cœur de chaque plage et coule sans attendre." },
-  { id: 'g-forage', lane: 5, cost: 8000, req: ['g-minage'], effect: 'bigbay', icon: '⛏', color: '#d8c39a',
-    name: 'Soutes renforcées', desc: "Les sondes de minage remontent 60 tonnes de minerai au lieu de 40." },
-  { id: 'g-equipes-2', lane: 5, cost: 60000, req: ['g-equipes', 'au-flotte'], effect: 'crews2', icon: '⚇', color: '#7fffd4',
-    name: 'Équipages du système', desc: "Quatre équipes d'automatisation de plus, recrutées dans tout le système solaire." },
-  { id: 'g-flotte-m', lane: 5, cost: 12000, req: ['g-minage'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
-    name: 'Flotte minière', desc: "Six sondes de minage au lieu de trois." },
-  { id: 'g-equipes', lane: 5, cost: 2000, req: ['g-obs'], effect: 'crews', icon: '⚇', color: '#7fffd4',
-    name: 'Équipes de maintenance', desc: "Trois équipes de plus à affecter aux automatisations des modules (chaque système développé en donne aussi une)." },
-  { id: 'au-flotte', lane: 5, cost: 20000, req: ['g-equipes'], effect: 'autoplus_m', icon: '⚙', color: '#6fe8ff',
-    name: 'Automates de système', desc: "Chaque équipe d'automatisation de module suit 4 systèmes au lieu de 3 : moins d'équipes pour tenir la cadence d'un grand empire." },
   { id: 'au-mission', lane: 5, cost: 6000, req: ['g-mission'], effect: 'autoplus_y', icon: '➹', color: '#6fe8ff',
     name: 'Navigation autonome', desc: "Les lancements automatiques calculent un bien meilleur tir (vols plus courts) et la fabrication continue peut dépenser jusqu'à 20 % du stock." },
   { id: 'au-carto', lane: 5, cost: 9000, req: ['g-carto'], effect: 'autoplus_s', icon: '▦', color: '#6fe8ff',
     name: 'Cartographie fine', desc: "L'exploration automatique trouve plus : richesse ×1,2 en moyenne et le site remarquable plus souvent." },
-  { id: 'au-ceinture', lane: 5, cost: 15000, req: ['g-separ', 'g-foreuse'], effect: 'autoplus_c', icon: '⛏', color: '#6fe8ff',
-    name: 'Raffinage intelligent', desc: "Foreuses autonomes presque aussi propres qu'à la main ; le séparateur asservi se règle presque au mieux." },
+  { id: 'g-soutes', lane: 5, cost: 6000, req: ['g-obs'], spLv: 2, effect: 'bigbay', icon: '⛏', color: '#d8c39a',
+    name: 'Soutes de minage', desc: "Les sondes de minage rapportent 50 % de minerai de plus à chaque voyage." },
+  { id: 'g-flotte-m', lane: 5, cost: 10000, req: ['g-soutes'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
+    name: 'Flotte minière', desc: "Dix sondes de minage au lieu de six." },
+  { id: 'g-propul', lane: 5, cost: 12000, req: ['g-soutes'], effect: 'fastleg', icon: '➶', color: '#d8c39a',
+    name: 'Propulsion ionique', desc: "Toutes les sondes de minage et de construction font leurs trajets 35 % plus vite." },
+  { id: 'g-flotte-c', lane: 5, cost: 15000, req: ['t-dys'], effect: 'buildfleet', icon: '⬡', color: '#ffe08c',
+    name: 'Flotte d\'assemblage', desc: "Dix sondes de construction au lieu de six." },
+  { id: 'g-double', lane: 5, cost: 25000, req: ['g-flotte-c'], effect: 'doubleplate', icon: '⬡', color: '#ffe08c',
+    name: 'Plaques gigognes', desc: "Chaque sonde de construction emporte et pose deux plaques par voyage." },
   { id: 'g-mission', lane: 5, cost: 400, req: ['g-obs'], effect: 'autolaunch', icon: '➹', color: '#7fffd4',
     name: 'Contrôle de mission', desc: "Les sondes prêtes partent seules : celles de l'essaim vers l'étoile, celles d'exploration vers le monde inconnu le plus proche." },
   { id: 'g-flotte', lane: 5, col: 2, off: 0, cost: 40000, req: ['g-reseau'], effect: { global: 1.25 }, icon: '➶', color: '#7fffd4',
@@ -531,17 +511,17 @@ export const CATS = [
   { id: 'auto', name: 'Automatisation', color: '#6fe8ff', role: 'Débloquer puis améliorer l\'automatisation de chaque module ; équipes et achat automatique.' },
   { id: 'nav', name: 'Navigation et exploration', color: '#8fd8e8', role: 'Chantier stellaire, sondes, observatoires et réseau des colonies.' },
   { id: 'col', name: 'Colonies', color: '#d08a62', role: 'Coloniser chaque type de monde, ses méthodes et sa doctrine.' },
-  { id: 'ceinture', name: 'Ceinture d\'astéroïdes', color: '#d8c39a', role: 'Minage, raffinage, fonderie orbitale : du minerai aux pièces de l\'essaim.' },
-  { id: 'etoile', name: 'Étoile et trou de ver', color: '#ffe08c', role: 'L\'essaim de Dyson, la catalyse de l\'étoile, puis le trou de ver.' },
+  { id: 'ceinture', name: 'Flottes', color: '#d8c39a', role: 'Les sondes de minage et de construction du chantier spatial.' },
+  { id: 'etoile', name: 'Étoile et trou de ver', color: '#ffe08c', role: 'La sphère de Dyson, son énergie et les mégastructures qu\'elle alimente, puis le trou de ver.' },
 ];
-export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'autodrill', 'autocrane', 'autosep',
-  'autodyson', 'autorepair', 'autofond', 'autoplus_f', 'crews2', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d', 'autoplus_m'];
+export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'sysauto',
+  'auto0', 'auto1', 'autotier', 'autoplus_b', 'autoplus_y', 'autoplus_s'];
 function catOf(t) {
   if (typeof t.effect === 'string' && AUTO_EFFS.includes(t.effect)) return 'auto';
   if (!t.sys) return t.id === 'l-nav' ? 'nav' : ['optique', 'magnet', 'part', 'ciel', 'lune'][t.lane];
   if (t.lane <= 3) return 'col';
   if (t.lane === 4) return 'etoile';
-  return ['g-minage', 'g-flotte-m', 'g-fonderie', 'g-navettes', 'g-propul', 'g-induction', 'g-creusets', 'g-forage'].includes(t.id) ? 'ceinture' : 'nav';
+  return ['g-soutes', 'g-flotte-m', 'g-propul', 'g-flotte-c', 'g-double'].includes(t.id) ? 'ceinture' : 'nav';
 }
 // Recherches du système : à l'échelle des points produits à ce stade (le trou de ver a déjà ses prix).
 for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; if (!t.p3 && t.id !== 'w-germe') t.cost *= SYS_COST_K; }

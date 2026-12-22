@@ -1,11 +1,9 @@
 // État de la partie, économie et sauvegarde.
 import { sanitizeAuto } from './automation.js';
-import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL, bestCell as bestCellD, place as placeD, repair as repairD } from './dyson.js';
-import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
+import { freshSpace, sanitizeSpace, tickSpace, spLv, upgradeSp, SP_LV, fleetMax, fleetCount, probeCost as spProbeCost, extRate, INJ_GOAL, NCELL, builtCount } from './space.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
-import { freshFond, sanitizeFond, tickFond } from './foundry.js';
-import { mineFleet, minesOwned, cargoFleet, cargosOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
+import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS, P2X } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -27,7 +25,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
-    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), fond: freshFond(), crews: [], guide: { done: [], v: {}, off: false }, pins: [], ore: { metal: 0, sil: 0, rare: 0, glace: 0 }, slag: 0,
+    ...freshSystems(), sp: freshSpace(), crews: [], guide: { done: [], v: {}, off: false }, pins: [], ore: { metal: 0, sil: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -87,12 +85,8 @@ function compute() {
     const tr = w.trait && traitOf(b.ptype, w.trait);
     if (tr) bm[b.id] *= tr.all || (tr.kind === b.base ? tr.x : 1);
   }
-  // Minerais de la ceinture : terres rares au collisionneur, glace aux colonies.
-  const on = state.oreOn || {};
-  if (on.rare) mulAll('collune', 1.5);
-  // Essaim de Dyson : réseau de panneaux voisins et cases d'éruption.
-  bm.dyson *= dysonMult(state);
-  if (on.glace) for (const b of BUILDINGS) if (b.planet) bm[b.id] *= 1.3;
+  // La sphère de Dyson ne produit plus d'antimatière : elle donne l'énergie solaire (space.js).
+  bm.dyson = 0;
   const each = {};
   let base = 0, rp = 0;
   for (const b of BUILDINGS) {
@@ -116,8 +110,10 @@ function buffMult(kind) {
   return m;
 }
 
-export const rateBase = () => C().base;
-export const rate = () => C().base * buffMult('prod');
+// Antimatière des extracteurs stellaires : elle suit l'énergie de l'étoile à chaque instant (hors du cache).
+export const spAm = () => (state.sp && state.sp.mega.ext ? extRate(state, hasEffect, state.sp.E) * (1 + 0.01 * (state.ach ? state.ach.length : 0)) : 0);
+export const rateBase = () => C().base + spAm();
+export const rate = () => rateBase() * buffMult('prod');
 export const rpRate = () => C().rp;
 export const prodEach = (id) => C().each[id];
 export const clickValue = () => {
@@ -141,7 +137,7 @@ export function costOf(b, q = 1) {
 // Une méthode est disponible à l'achat : sa phase est atteinte, sa recherche faite, sa planète colonisée.
 // (Passer une phase n'en ferme aucune : chaque échelle s'ajoute aux précédentes.)
 export function available(b) {
-  if (b.phase > state.phase) return false;
+  if (b.phase > state.phase || b.id === 'dyson') return false; // la sphère se bâtit par le plan et les sondes (page Étoile)
   if (b.planet) return state.explored.includes(b.planet) && (!b.tech || hasTech(b.tech)); // un système découvert se bâtit tout de suite
   if (b.tech) return hasTech(b.tech);
   return true;
@@ -187,6 +183,7 @@ export function techStatus(t) {
   if (hasTech(t.id)) return 'done';
   if (t.grant) return 'locked'; // obtenue autrement que par la recherche (le germe : la sphère achevée)
   if ((t.p3 ? 2 : t.sys ? 1 : t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
+  if (t.spLv && (state.sp ? state.sp.lv : 0) < t.spLv) return 'locked'; // il faut d'abord ce niveau du chantier spatial
   return 'open';
 }
 // Doctrine en place (une seule), ou null.
@@ -287,19 +284,14 @@ export const netRate = () => Math.max(0, rate() - upkeep());
 export const critMass = (ph = state.phase) => PHASES[ph].goal * 90;
 // Ce qu'il faut avoir recherché pour viser la phase suivante (null si rien).
 // Le trou de ver (phase III) n'existe qu'une fois son germe recherché, depuis le système.
-// Phase I → II : « Navigation interplanétaire » ; phase II → III : le germe de trou de ver.
-export const PHASE_GATES = ['l-nav', null];
-// Phase II : la sphère de Dyson achevée, puis le germe de trou de ver posé près de l'étoile ; ensuite seulement la jauge.
-export const dysonDone = () => (state.owned.dyson || 0) >= NCELL;
+// Phase I → II : « Automatisation du système » (après l'expédition) ; phase II → III : le germe rempli d'énergie.
+export const PHASE_GATES = ['au-systeme', null];
+export const injDone = () => !!state.sp && state.sp.injE >= INJ_GOAL;
 export const phaseGate = () => {
-  if (state.phase === 1) return !dysonDone() ? 'dyson' : !hasTech('w-germe') ? 'seed' : null;
+  if (state.phase === 1) return injDone() ? null : 'inject';
   const g = PHASE_GATES[state.phase]; return g && !hasTech(g) ? g : null;
 };
-export function placeSeed() {
-  if (state.phase !== 1 || !dysonDone() || hasTech('w-germe')) return false;
-  state.techs.push('w-germe'); state.seedAt = state.playTime || 0; invalidate();
-  return true;
-}
+export function placeSeed() { return false; } // v0.51 : le germe naît avec l'injecteur
 
 // ---------- Automatisation ----------
 // auto0 : Berceau et Lune ; auto1 : tout le reste. Un achat automatique ne dépense jamais plus de 10 % du stock.
@@ -323,7 +315,9 @@ function runAuto(dt) {
 
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
 // Une automatisation tourne si sa recherche est faite ET qu'une équipe y est affectée.
-export const autoOn = (eff) => hasEffect(eff) && state.crews.includes(eff);
+// « Automatisation du système » (fin de phase I) : tous les modules et toutes les tâches tournent seuls, sans équipe.
+export const sysAuto = () => hasEffect('sysauto');
+export const autoOn = (eff) => (sysAuto() ? hasEffect(eff) || MOD_EFFS.includes(eff) : hasEffect(eff) && state.crews.includes(eff));
 // ---------- Charge des automates de modules ----------
 // Un module par méthode, commun à tous les systèmes. Son automate doit suivre chaque système où la méthode est bâtie :
 // c'est sa charge. Chaque équipe affectée en suit 2 (3, puis 4 avec les améliorations) ; s'il en manque, il décroche.
@@ -338,12 +332,10 @@ export function autoLoad(eff) {
   return Math.max(1, sys.length);
 }
 export const autoNeed = (eff) => Math.ceil(autoLoad(eff) / PER_CREW[autoLevel()]);
-export const autoQ = (eff) => (MOD_OF[eff] ? Math.min(1, crewsOn(eff) * PER_CREW[autoLevel()] / autoLoad(eff)) : 1);
+export const autoQ = (eff) => (sysAuto() || !MOD_OF[eff] ? 1 : Math.min(1, crewsOn(eff) * PER_CREW[autoLevel()] / autoLoad(eff)));
 export const AUTO = () => ({ q: { aim: autoQ('autoaim'), coil: autoQ('autocoil'), sync: autoQ('autosync'), cat: autoQ('autocat'), focus: autoQ('autofocus') }, catfast: hasEffect('catfast'), catlong: hasEffect('catlong'), cat: autoOn('autocat'), focus: autoOn('autofocus'), recipe: autoOn('autorecipe'), coil: autoOn('autocoil'), aim: autoOn('autoaim'),
   sync: autoOn('autosync'), build: autoOn('autobuild'), launch: autoOn('autolaunch'),
-  dplace: simAll || autoOn('autodyson'), drepair: simAll || autoOn('autorepair'),
-  drill: simAll || autoOn('autodrill'), crane: simAll || autoOn('autocrane'), sep: simAll || autoOn('autosep'), prospect: false,
-  plusB: hasEffect('autoplus_b'), plusY: hasEffect('autoplus_y'), plusC: hasEffect('autoplus_c'), plusD: hasEffect('autoplus_d') });
+  plusB: hasEffect('autoplus_b') || sysAuto(), plusY: hasEffect('autoplus_y') });
 // Le simulateur d'équilibrage joue la ceinture comme un joueur moyen.
 let simAll = false;
 export const setSimAll = (v) => { simAll = v; };
@@ -363,46 +355,25 @@ export function tick(dt) {
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
-  Object.defineProperty(state, 'bigBay', { value: hasEffect('bigbay'), configurable: true, enumerable: false });
-  Object.defineProperty(state, 'bigCrucible', { value: hasEffect('bigcrucible'), configurable: true, enumerable: false });
-  if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
-  if (fondOpen()) {
-    const nh = state.yard.hangar.cargo || 0; state.yard.hangar.cargo = 0;
-    if (tickFond(state, dt, { auto: { on: simAll || autoOn('autofond'), plus: hasEffect('autoplus_f') }, ships: state.fond.ships.length + nh, fast: hasEffect('fastfurnace'), leg: hasEffect('cargofast') ? 30 : 50 })) invalidate();
-  }
-  const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair, plus: auto.plusD });
-
-  if (dy.changed) invalidate();
-  if (dy.hit != null) events.push({ type: 'flare', cell: dy.hit });
+  const fl0 = state.sp.fl.left > 0, n0 = builtCount(state);
+  if (state.phase >= 1 && tickSpace(state, dt, hasEffect)) invalidate();
+  if (!fl0 && state.sp.fl.left > 0) events.push({ type: 'flare' });
+  state.owned.dyson = builtCount(state);
+  if (state.owned.dyson > n0) events.push({ type: 'plate' });
   if (state.buffs.length) state.buffs = state.buffs.filter((b) => b.until > Date.now());
   // Le germe ne grossit qu'à chaque nouveau record de production.
   if (state.phase >= 2 && hasTech('w-germe')) state.wormPeak = Math.max(state.wormPeak || 0, rateBase());
 }
-// ---------- Chantier stellaire et sondes ----------
-export const beltOpen = () => hasTech('g-minage');
-export const fondOpen = () => hasTech('g-fonderie');
-export const yardOpen = () => state.phase >= 1; // le chantier n'ouvre qu'une fois l'expédition partie
-export const yardLv = (loc) => state.yard.lv[loc] || 0;
-// Lieux où un chantier peut être bâti : Berceau, puis chaque colonie.
-export const yardSites = () => (yardOpen() ? ['planet', ...state.colonies] : []);
-export function upgradeYard(loc) {
-  const lv = yardLv(loc);
-  if (!yardSites().includes(loc) || lv >= YARD_MAX) return false;
-  const c = yardCost(lv) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1)), m = yardMetal(lv);
-  if (state.am < c || state.ore.metal < m) return false;
-  state.am -= c; state.ore.metal -= m; state.yard.lv[loc] = lv + 1;
-  return true;
-}
-export const yardUpCost = (loc) => yardCost(yardLv(loc)) * (loc === 'planet' ? 1 : (PL[loc] ? PL[loc].m : 1));
-// Une sonde de Dyson coûte ce que coûterait le prochain satellite, en comptant celles déjà en route.
-const dysonPending = () => state.dyson.pend + state.yard.hangar.dyson + state.yard.queue.filter((q) => q.k === 'dyson').length + state.yard.line.filter((q) => q && q.k === 'dyson').length + state.yard.flights.filter((f) => f.k === 'dyson').length;
-export const probeCostOf = (k) => probeCost(state, k, costOf(B.dyson, 1 + dysonPending()) - costOf(B.dyson, dysonPending()));
-export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES[k].tech));
+// ---------- Chantier spatial et sondes ----------
+export const yardOpen = () => state.phase >= 1; // le chantier n'ouvre qu'une fois en phase II
+export { spLv, upgradeSp };
+// Sondes : exploration au niveau 1, minage au niveau 2, construction au niveau 3.
+export const PROBE_LV = { explo: 1, mine: 2, build: 3 };
+export const probeCostOf = (k) => (k === 'explo' ? probeCost(state, k) : { ...spProbeCost(state, k), parts: {} });
+export const probeOpen = (k) => yardOpen() && spLv(state) >= PROBE_LV[k];
+export const fleetFull = (k) => k !== 'explo' && fleetCount(state, k) >= fleetMax(k, hasEffect);
 export function buildProbe(k) {
-  if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || !Object.values(state.yard.lv).some((x) => x > 0)) return false;
-  if (k === 'mine' && minesOwned(state) >= mineFleet(state, hasEffect)) return false;
-  if (k === 'cargo' && cargosOwned(state) >= cargoFleet(hasEffect)) return false;
-  if (k === 'dyson' && state.owned.dyson + dysonPending() >= NCELL) return false;
+  if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || fleetFull(k)) return false;
   const c = probeCostOf(k);
   if (!canPay(state, c)) return false;
   pay(state, c);
@@ -414,10 +385,9 @@ export const exploreTargets = () => PLANETS.filter((p) => !state.explored.includ
 // q : qualité du tir ({ score 0 à 1, assist }) ; sans calcul de tir, un tir moyen.
 export function launchProbe(k, to, q = { score: 0.6, assist: null }) {
   if (!(state.yard.hangar[k] > 0)) return false;
-  if (k === 'explo') { if (!exploreTargets().some((p) => p.id === to)) return false; }
-  else to = 'sun';
+  if (k !== 'explo' || !exploreTargets().some((p) => p.id === to)) return false;
   state.yard.hangar[k]--;
-  const t = k === 'dyson' ? 30 : Math.round(flightTime(PL[to].au) * shotFactor(q.score, q.assist));
+  const t = Math.round(flightTime(PL[to].au) * shotFactor(q.score, q.assist));
   state.yard.flights.push({ k, to, left: t, dur: t });
   return true;
 }
@@ -427,7 +397,6 @@ function arrive(f) {
     if (autoOn('autosurvey')) finishSurvey(f.to, autoResult(PL[f.to].type, hasEffect('autoplus_s')));
     else state.survey[f.to] = newSurvey(f.to, PL[f.to].type, hasEffect('surveyplus'));
   }
-  else if (f.k === 'dyson') { state.dyson.pend++; events.push({ type: 'dysonwait' }); }
   events.push({ type: 'arrived', k: f.k, to: f.to });
 }
 let yardAcc = 0;
@@ -438,9 +407,7 @@ function runYardAuto(auto) {
     const c = probeCostOf(y.autoBuild);
     if (c.am <= state.am * (auto.plusY ? 0.2 : AUTO_SHARE) && canPay(state, { am: 0, parts: c.parts })) buildProbe(y.autoBuild);
   }
-  if (auto.launch || auto.prospect) while (y.hangar.mine > 0 && beltOpen()) launchMine(state, bestDeposit(state).id);
   if (auto.launch) {
-    while (y.hangar.dyson > 0) launchProbe('dyson', 'sun');
     while (y.hangar.explo > 0 && exploreTargets().length) launchProbe('explo', exploreTargets().sort((a, b) => Math.abs(a.au - 1) - Math.abs(b.au - 1))[0].id, { score: auto.plusY ? 0.9 : 0.6, assist: null });
   }
 }
@@ -462,8 +429,8 @@ export function finishSurvey(pid, res) {
 }
 export function endSurvey(pid) { const sv = state.survey[pid]; if (sv) { sv.done = true; finishSurvey(pid, surveyResult(sv)); } }
 
-// Taille du germe (0 à 1) : il grossit avec le stock d'antimatière, jusqu'à sa masse critique.
-export const wormGrow = () => !hasTech('w-germe') || state.phase < 2 ? 0 : state.wormOpen ? 1 : Math.min(1, state.am / critMass(2));
+// Taille du germe (0 à 1) : en phase II il grossit avec l'énergie injectée ; en phase III avec le stock d'antimatière.
+export const wormGrow = () => (state.phase === 1 ? (state.sp && state.sp.mega.inj ? 0.15 + 0.6 * state.sp.injE / INJ_GOAL : 0) : !hasTech('w-germe') || state.phase < 2 ? 0 : state.wormOpen ? 1 : Math.min(1, state.am / critMass(2)));
 
 export function phaseInfo() {
   const p = PHASES[state.phase];
@@ -541,9 +508,8 @@ export function load() {
   if (!state.auto || typeof state.auto !== 'object') state.auto = {};
   if (!Array.isArray(state.ach)) state.ach = [];
   sanitizeSystems(state);
-  sanitizeBelt(state);
-  sanitizeDyson(state);
-  sanitizeFond(state);
+  migrateSpace();
+  sanitizeSpace(state);
   sanitizeAuto(state, hasEffect);
   // Guide : une ancienne partie déjà lancée ne revoit pas les tout premiers pas.
   if (!state.guide || typeof state.guide !== 'object') state.guide = { done: state.techs.length >= 3 || state.total > 1e4 ? ['click', 'am', 'buy', 'qty', 'tier', 'moon', 'labo', 'rp', 'tree', 'rows', 'pick', 'go', 'obj'] : [], v: {}, off: false };
@@ -571,6 +537,21 @@ export function load() {
   if (state.res && !T[state.res.id]) state.res = null;
   advanceResearch(secs); // la recherche continue hors ligne
   return { secs, gain };
+}
+
+// v0.51 : ceinture à la main, fonderie et essaim posé à la main sont remplacés par le chantier spatial et ses flottes.
+// Les panneaux déjà posés deviennent des panneaux continus du plan ; un chantier bâti devient le chantier spatial (niveau 1, ou 3 si la sphère était commencée).
+function migrateSpace() {
+  if (!(state.belt || state.fond || state.dyson)) return;
+  state.sp = freshSpace();
+  if (state.dyson && Array.isArray(state.dyson.cells)) state.dyson.cells.forEach((c, i) => { if (c) { state.sp.plan[i] = 'c'; state.sp.built[i] = 'c'; } });
+  const oldLv = state.yard && state.yard.lv, built = state.sp.built.filter(Boolean).length;
+  if (oldLv && (typeof oldLv === 'number' ? oldLv > 0 : Object.values(oldLv).some((v) => v > 0))) state.sp.lv = 1;
+  if (built) { state.sp.lv = 3; if (!state.techs.includes('t-dys')) state.techs.push('t-dys'); } // une sphère déjà commencée : le dock d'assemblage est acquis
+  if (state.yard && state.yard.hangar) { delete state.yard.hangar.dyson; delete state.yard.hangar.cargo; state.yard.hangar.mine = 0; }
+  if (state.yard) { state.yard.queue = (state.yard.queue || []).filter((q) => q.k === 'explo'); state.yard.line = (state.yard.line || []).map((q) => (q && q.k === 'explo' ? q : null)); state.yard.flights = (state.yard.flights || []).filter((f) => f.k === 'explo'); }
+  delete state.belt; delete state.fond; delete state.dyson; delete state.oreOn; delete state.slag; if (state.yard) delete state.yard.lv;
+  state.techs = state.techs.filter((id) => T[id]);
 }
 
 // v0.30 : la forge est retirée ; matières et artefacts sont remboursés en minerais raffinés.

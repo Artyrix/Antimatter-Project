@@ -1,0 +1,234 @@
+// Phase II : le chantier spatial, ses flottes automatiques, la sphère de Dyson et l'énergie de l'étoile.
+// Fonctions pures sur l'état (game.js les appelle ; pas d'import de game.js ici).
+//  - Le chantier spatial (mégastructure en orbite solaire) s'améliore en trois niveaux :
+//    1 sondes d'exploration, 2 sondes de minage, 3 sondes de construction.
+//  - On dessine le plan de la sphère (panneau continu ou panneau à éruption, case par case) ; c'est lui qui décide.
+//  - Les sondes de minage rapportent exactement le minerai qui manque aux prochaines plaques (aucun hasard).
+//  - Les sondes de construction prennent les minerais d'une plaque au chantier et vont la poser.
+//  - La sphère donne l'énergie solaire, une jauge qui suit l'activité de l'étoile et ses éruptions.
+//  - L'énergie alimente les mégastructures : extracteurs stellaires (antimatière), stations polaires (éruptions),
+//    injecteur du germe (fin de phase).
+import { P2X } from './data.js';
+
+export const ORE = {
+  metal: { name: 'Métal', icon: '⬢', c: '#d8c39a' },
+  sil: { name: 'Silicium', icon: '◇', c: '#8fd8ff' },
+  rare: { name: 'Terres rares', icon: '◆', c: '#c6a8ff' },
+  glace: { name: 'Glace', icon: '❄', c: '#bff4ff' },
+};
+export const ORE_IDS = Object.keys(ORE);
+const env = (k, d) => +(globalThis.process?.env?.[k] || d);
+
+// ---------- Chantier spatial ----------
+export const SP_LV = [
+  null,
+  { name: 'Chantier spatial', am: env('SP1', 2e8), explored: 0, ore: null, what: 'Sondes d\'exploration', desc: 'Une mégastructure en orbite de l\'étoile, peu chère à poser. Elle ne fabrique d\'abord que des sondes d\'exploration.' },
+  { name: 'Baie de minage', am: env('SP2', 4e11), explored: 2, ore: null, what: 'Sondes de minage', desc: 'Des sondes qui vont seules dans la ceinture d\'astéroïdes et rapportent le minerai dont le plan a besoin.' },
+  { name: 'Dock d\'assemblage', am: env('SP3', 4e12), explored: 4, ore: { metal: 120, sil: 60, rare: 40, glace: 40 }, what: 'Sondes de construction', desc: 'Des sondes qui fabriquent les plaques de la sphère et vont les poser autour de l\'étoile.' },
+];
+export const SP_MAX = 3;
+export const spLv = (s) => s.sp.lv || 0;
+// Vitesse de la chaîne d'assemblage : un cran par niveau.
+export const spSpeed = (s) => spLv(s);
+
+// ---------- Sphère de Dyson : le plan ----------
+// La sphère dépliée en hexagones (16 × 7, refermée en longitude). Chaque case : vide, panneau continu (c) ou à éruption (e).
+export const DW = 16, DH = 7, NCELL = DW * DH;
+export const PLATES = {
+  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#8fd8ff', ore: { metal: 10, sil: 8, glace: 2 },
+    desc: 'Il capte la lumière de l\'étoile en continu, mais rien pendant une éruption (il se met à l\'abri).' },
+  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#ffb070', ore: { metal: 8, rare: 8, glace: 4 },
+    desc: 'Il ne capte rien d\'ordinaire, mais encaisse les éruptions : un gros pic d\'énergie à chacune.' },
+};
+export const PLATE_IDS = Object.keys(PLATES);
+// Ordre de construction : de l'équateur vers les pôles, puis de gauche à droite.
+export const ORDER = Array.from({ length: NCELL }, (_, i) => i).sort((a, b) => Math.abs(Math.floor(a / DW) - 3) - Math.abs(Math.floor(b / DW) - 3) || a - b);
+export function neigh(i) {
+  const r = Math.floor(i / DW), q = i % DW, odd = r & 1, out = [];
+  const add = (qq, rr) => { if (rr < 0 || rr >= DH) return; out.push(rr * DW + ((qq % DW) + DW) % DW); };
+  add(q - 1, r); add(q + 1, r);
+  if (odd) { add(q, r - 1); add(q + 1, r - 1); add(q, r + 1); add(q + 1, r + 1); }
+  else { add(q - 1, r - 1); add(q, r - 1); add(q - 1, r + 1); add(q, r + 1); }
+  return out;
+}
+
+// ---------- Flottes ----------
+export const MINE_CAP = 12, MINE_T = 30, LEG_MINE = 80, LEG_BUILD = 120;
+export const PROBE_COST = { mine: env('PM', 2e10), build: env('PB', 1e11) }; // le premier ; ×1,35 par sonde
+export const fleetMax = (k, has) => (k === 'mine' ? 6 + (has('minefleet') ? 4 : 0) : 6 + (has('buildfleet') ? 4 : 0));
+const legK = (has) => (has('fastleg') ? 0.65 : 1);
+export const mineCap = (has) => MINE_CAP * (has('bigbay') ? 1.5 : 1);
+
+// ---------- Énergie solaire ----------
+export const P_CONT = 1, P_FLARE = 6; // TW par panneau (continu, et à éruption pendant une éruption)
+export const FL_EVERY = 110, FL_LEN = 15; // une éruption toutes les 110 s environ (sans station polaire), 15 s chacune
+// Activité de l'étoile : une houle lente, entre 0,75 et 1,25.
+export const activity = (s) => { const t = s.playTime || 0; return 1 + 0.17 * Math.sin(t / 47) + 0.08 * Math.sin(t / 13 + 2); };
+
+// ---------- Mégastructures alimentées ----------
+export const MEGA = {
+  ext: { name: 'Extracteur stellaire du vide', icon: '⚛', c: '#b48cff', tech: 'e-ext', am: env('MX', 2e12), r: 1.3, ore: { metal: 30, sil: 20 }, draw: 15, max: 40,
+    desc: 'L\'extraction du vide de Berceau, à l\'échelle de l\'étoile et sans réglage : elle tire de l\'antimatière du vide à hauteur de l\'énergie qu\'on lui donne.' },
+  pole: { name: 'Station polaire', icon: '☄', c: '#ffb070', tech: 'e-pole', am: env('MP', 8e12), r: 1.6, ore: { metal: 40, rare: 30 }, draw: 25, max: 4,
+    desc: 'Posée au pôle de l\'étoile, elle tord son champ magnétique et déclenche des éruptions. Plus elle reçoit d\'énergie, plus elles sont fréquentes.' },
+  inj: { name: 'Injecteur du germe', icon: '◉', c: '#c6a8ff', tech: 'w-germe', am: env('MI', 5e13), r: 1, ore: { metal: 80, rare: 40, glace: 60 }, draw: 150, max: 1,
+    desc: 'Il fait naître un germe de trou de ver près de l\'étoile et y injecte l\'énergie de la sphère. Plein, le germe n\'attend plus que l\'antimatière de la masse critique.' },
+};
+export const MEGA_IDS = Object.keys(MEGA);
+export const EXT_AM = env('XA', 5e10); // AM/s d'un extracteur à pleine puissance
+export const INJ_GOAL = env('IG', 150 * 1200); // TW·s à injecter dans le germe
+
+export function freshSpace() {
+  return { lv: 0, plan: new Array(NCELL).fill(0), built: new Array(NCELL).fill(0), miners: [], builders: [], mega: { ext: 0, pole: 0, inj: 0 }, pow: { ext: 1, pole: 1, inj: 1 },
+    order: null, fl: { next: 60, left: 0 }, E: 0, hist: [], injE: 0, made: 0, mined: 0, waitM: 0, waitB: 0 };
+}
+export function sanitizeSpace(s) {
+  const f = freshSpace();
+  s.sp = { ...f, ...(s.sp || {}) };
+  for (const k of ['plan', 'built']) if (!Array.isArray(s.sp[k]) || s.sp[k].length !== NCELL) s.sp[k] = f[k].slice();
+  for (const k of ['miners', 'builders', 'hist']) if (!Array.isArray(s.sp[k])) s.sp[k] = [];
+  s.sp.mega = { ...f.mega, ...s.sp.mega }; s.sp.pow = { ...f.pow, ...s.sp.pow }; s.sp.fl = { ...f.fl, ...s.sp.fl };
+  s.ore = { metal: 0, sil: 0, rare: 0, glace: 0, ...(s.ore || {}) };
+}
+
+// ---------- Coûts ----------
+export const megaCost = (s, k) => ({ am: MEGA[k].am * Math.pow(MEGA[k].r, s.sp.mega[k]), ore: MEGA[k].ore });
+export const probeCost = (s, k) => ({ am: PROBE_COST[k] * Math.pow(1.35, fleetCount(s, k)) });
+export const fleetCount = (s, k) => (k === 'mine' ? s.sp.miners.length : s.sp.builders.length) + s.yard.queue.filter((q) => q.k === k).length + s.yard.line.filter((q) => q && q.k === k).length + (s.yard.hangar[k] || 0);
+export const hasOre = (s, ore) => !ore || Object.entries(ore).every(([o, n]) => s.ore[o] >= n - 1e-9);
+export function payOre(s, ore) { if (ore) for (const [o, n] of Object.entries(ore)) s.ore[o] = Math.max(0, s.ore[o] - n); }
+
+// ---------- Ce que réclame le plan ----------
+// Cases à faire (plan différent de ce qui est posé), dans l'ordre de construction, sans celles déjà prises par une sonde.
+export function pending(s) {
+  const busy = new Set(s.sp.builders.flatMap((b) => b.cells || []));
+  return ORDER.filter((i) => s.sp.plan[i] !== s.sp.built[i] && !busy.has(i));
+}
+export const LOOK = 6; // les mineurs préparent les 6 prochaines plaques
+// Minerai qui manque : prochaines plaques, prochain niveau du chantier, mégastructure à préparer ; moins le stock et ce qui est en route.
+export function oreNeed(s) {
+  const need = { metal: 0, sil: 0, rare: 0, glace: 0 };
+  if (spLv(s) >= 3) for (const i of pending(s).filter((i) => s.sp.plan[i]).slice(0, LOOK)) for (const [o, n] of Object.entries(PLATES[s.sp.plan[i]].ore)) need[o] += n;
+  if (spLv(s) === 2) for (const [o, n] of Object.entries(SP_LV[3].ore)) need[o] += n;
+  if (s.sp.order && MEGA[s.sp.order]) for (const [o, n] of Object.entries(MEGA[s.sp.order].ore)) need[o] += n;
+  for (const o of ORE_IDS) {
+    let road = 0; for (const m of s.sp.miners) if (m.ore === o && m.st !== 'dock') road += m.load;
+    need[o] = Math.max(0, need[o] - s.ore[o] - road);
+  }
+  return need;
+}
+
+// ---------- Énergie ----------
+// Production instantanée (TW) : panneaux continus × activité hors éruption, panneaux à éruption pendant les éruptions.
+export function energyOf(s, has) {
+  let nc = 0, ne = 0;
+  for (const b of s.sp.built) { if (b === 'c') nc++; else if (b === 'e') ne++; }
+  const fl = s.sp.fl.left > 0, kc = has('panelc') ? 1.5 : 1, ke = has('panele') ? 1.5 : 1;
+  const flareK = fl ? Math.sin(Math.PI * Math.min(1, 1 - s.sp.fl.left / FL_LEN)) * 0.5 + 0.75 : 0; // l'éruption monte puis retombe
+  return { E: fl ? ne * P_FLARE * ke * flareK : nc * P_CONT * kc * activity(s), nc, ne, fl };
+}
+// Répartition : chaque mégastructure demande puissance × réglage ; si la sphère ne suffit pas, tout le monde reçoit la même part.
+export function powerSplit(s, E) {
+  const want = {}; let D = 0;
+  for (const k of MEGA_IDS) { want[k] = s.sp.mega[k] * MEGA[k].draw * s.sp.pow[k]; D += want[k]; }
+  const f = D > 0 ? Math.min(1, E / D) : 0;
+  const got = {}; for (const k of MEGA_IDS) got[k] = want[k] * f;
+  return { want, got, D, f };
+}
+// Antimatière des extracteurs stellaires (AM/s).
+export const extRate = (s, has, E) => { const g = powerSplit(s, E).got.ext; return (g / MEGA.ext.draw) * EXT_AM * (has('relais') ? 2 : 1); };
+// Intervalle entre deux éruptions : les stations polaires le raccourcissent selon l'énergie reçue.
+export const flareEvery = (s, E) => FL_EVERY / (1 + 0.6 * (powerSplit(s, E).got.pole / MEGA.pole.draw));
+
+// ---------- Actions ----------
+export function upgradeSp(s) {
+  const lv = spLv(s), L = SP_LV[lv + 1];
+  if (!L || s.am < L.am || s.explored.length < L.explored || !hasOre(s, L.ore)) return false;
+  s.am -= L.am; payOre(s, L.ore); s.sp.lv = lv + 1;
+  return true;
+}
+export function buyMega(s, k, has) {
+  const M = MEGA[k], c = megaCost(s, k);
+  if (!M || !s.techs.includes(M.tech) || s.sp.mega[k] >= M.max || s.am < c.am || !hasOre(s, c.ore)) return false;
+  s.am -= c.am; payOre(s, c.ore); s.sp.mega[k]++;
+  if (s.sp.order === k) s.sp.order = null;
+  return true;
+}
+// Peindre une case du plan (0 : vide).
+export function paint(s, i, v) { if (i < 0 || i >= NCELL || s.sp.plan[i] === v) return false; s.sp.plan[i] = v; return true; }
+
+// ---------- Avancement ----------
+export function tickSpace(s, dt, has) {
+  const sp = s.sp, k = legK(has);
+  let changed = false;
+  // Les sondes sorties du chantier rejoignent leur flotte.
+  while ((s.yard.hangar.mine || 0) > 0) { s.yard.hangar.mine--; sp.miners.push({ st: 'dock', left: 0, ore: null, load: 0 }); changed = true; }
+  while ((s.yard.hangar.build || 0) > 0) { s.yard.hangar.build--; sp.builders.push({ st: 'dock', left: 0, cells: [] }); changed = true; }
+  // Mineurs : au quai, ils partent chercher le minerai le plus en manque ; rien ne manque, ils attendent.
+  let need = null;
+  for (const m of sp.miners) {
+    if (m.st === 'dock') {
+      need = need || oreNeed(s);
+      const o = ORE_IDS.filter((x) => need[x] > 0.01).sort((a, b) => need[b] - need[a])[0];
+      if (!o) { sp.waitM += dt; continue; }
+      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.st = 'go'; m.left = m.dur = LEG_MINE * k; changed = true;
+      continue;
+    }
+    m.left -= dt;
+    if (m.left > 0) continue;
+    if (m.st === 'go') { m.st = 'mine'; m.left = m.dur = MINE_T * (m.load / MINE_CAP); }
+    else if (m.st === 'mine') { m.st = 'back'; m.left = m.dur = LEG_MINE * k; }
+    else { s.ore[m.ore] += m.load; sp.mined += m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
+    changed = true;
+  }
+  // Constructeurs : ils prennent la prochaine case du plan dont le minerai est au chantier.
+  const per = has('doubleplate') ? 2 : 1;
+  for (const b of sp.builders) {
+    if (b.st === 'dock') {
+      const todo = pending(s); const cells = [];
+      for (const i of todo) {
+        if (cells.length >= per) break;
+        const v = sp.plan[i];
+        if (!v) { cells.push(i); continue; } // retirer un panneau : rien à porter
+        if (!hasOre(s, PLATES[v].ore)) break; // on suit l'ordre du plan : pas de saut
+        payOre(s, PLATES[v].ore); cells.push(i);
+      }
+      if (!cells.length) { if (todo.length) sp.waitB += dt; continue; }
+      b.cells = cells; b.kind = cells.map((i) => sp.plan[i]); b.st = 'go'; b.left = b.dur = LEG_BUILD * k; changed = true;
+      continue;
+    }
+    b.left -= dt;
+    if (b.left > 0) continue;
+    if (b.st === 'go') {
+      b.cells.forEach((i, j) => { sp.built[i] = b.kind[j]; if (b.kind[j]) sp.made++; });
+      b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = [];
+    } else b.st = 'dock';
+    changed = true;
+  }
+  // Énergie et éruptions.
+  const en = energyOf(s, has);
+  sp.E = en.E;
+  const fl = sp.fl;
+  if (fl.left > 0) { fl.left = Math.max(0, fl.left - dt); if (!fl.left) { fl.next = flareEvery(s, sp.E); changed = true; } }
+  else { fl.next -= dt; if (fl.next <= 0) { fl.left = FL_LEN; fl.n = (fl.n || 0) + 1; changed = true; } }
+  // Injection dans le germe.
+  if (sp.mega.inj > 0 && sp.injE < INJ_GOAL) { sp.injE = Math.min(INJ_GOAL, sp.injE + powerSplit(s, sp.E).got.inj * dt); }
+  // Courbe des 3 dernières minutes (un point toutes les 2 s).
+  sp.histAcc = (sp.histAcc || 0) + dt;
+  if (sp.histAcc >= 2) { sp.histAcc = 0; sp.hist.push(+sp.E.toFixed(2)); if (sp.hist.length > 90) sp.hist.shift(); }
+  return changed;
+}
+export const builtCount = (s) => s.sp.built.filter(Boolean).length;
+export const plannedCount = (s) => s.sp.plan.filter(Boolean).length;
+// Où ça coince (pour le voyant du chantier).
+export function bottleneck(s) {
+  const mIdle = s.sp.miners.filter((m) => m.st === 'dock').length, bIdle = s.sp.builders.filter((b) => b.st === 'dock').length;
+  const todo = pending(s).length;
+  if (spLv(s) >= 3 && !plannedCount(s)) return { k: 'plan', t: 'Le plan de la sphère est vide : dessinez-le (page Étoile).' };
+  if (spLv(s) >= 3 && todo && !s.sp.builders.length) return { k: 'build', t: 'Aucune sonde de construction : fabriquez-en au chantier.' };
+  if (spLv(s) >= 2 && !s.sp.miners.length) return { k: 'mine', t: 'Aucune sonde de minage : fabriquez-en au chantier.' };
+  if (todo && bIdle && !mIdle) return { k: 'ore', t: 'Les constructeurs attendent du minerai : il manque des sondes de minage.' };
+  if (todo && mIdle && !bIdle && s.sp.builders.length) return { k: 'builders', t: 'Les mineurs attendent : il manque des sondes de construction.' };
+  if (spLv(s) >= 3 && !todo) return { k: 'done', t: 'Le plan est entièrement posé.' };
+  return { k: 'ok', t: 'Les flottes tournent.' };
+}

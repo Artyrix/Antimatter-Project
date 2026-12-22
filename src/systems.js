@@ -93,25 +93,14 @@ export const campMult = (s) => 1 + 0.9 * (1 - Math.exp(-(s.camp || 0) / 900));
 
 export const PROBES = {
   explo: { name: 'Sonde d\'exploration', icon: '⌖', c: '#8fd8e8', build: 60, am: 5e4 * P2X, parts: { p: 150 },
-    desc: 'Elle part révéler un monde du système : son type, sa ressource. On ne colonise qu\'un monde exploré.' },
-  dyson: { name: 'Sonde de l\'essaim de Dyson', icon: '✺', c: '#ffe08c', build: 25, parts: { e: 80 }, tech: 't-dys',
-    desc: 'Un collecteur qui va se mettre en orbite autour de l\'étoile : chaque sonde arrivée agrandit l\'essaim de Dyson.' },
-  cargo: { name: 'Navette de fret', icon: '⇋', c: '#ffb070', build: 30, am: 3e6 * P2X, parts: { e: 40 }, tech: 'g-fonderie',
-    desc: 'Elle fait la navette entre la raffinerie de la ceinture et la fonderie orbitale, avec le minerai dont la fonderie a besoin.' },
-  mine: { name: 'Sonde de minage', icon: '⛏', c: '#d8c39a', build: 40, am: 2e6 * P2X, parts: { d: 60 }, tech: 'g-minage',
-    desc: 'Elle part forer un gisement de la ceinture d\'astéroïdes et revient avec des conteneurs de minerai brut.' },
+    desc: 'Elle part révéler un monde du système : son type, sa ressource. On ne bâtit que dans un monde exploré.' },
+  mine: { name: 'Sonde de minage', icon: '⛏', c: '#d8c39a', build: 40,
+    desc: 'Elle rejoint la flotte minière : elle va seule dans la ceinture et rapporte le minerai qui manque au plan.' },
+  build: { name: 'Sonde de construction', icon: '⬡', c: '#ffe08c', build: 50,
+    desc: 'Elle rejoint la flotte d\'assemblage : elle prend les minerais d\'une plaque au chantier et va la poser sur la sphère.' },
 };
-// Flotte minière : nombre maximal de sondes de minage (construites, en vol ou au hangar).
-export const mineFleet = (s, hasEffect) => (hasEffect('minefleet') ? 6 : 3);
-export const cargoFleet = (hasEffect) => (hasEffect && hasEffect('cargofleet') ? 6 : 3);
-export const cargosOwned = (s) => (s.yard.hangar.cargo || 0) + s.yard.queue.filter((q) => q.k === 'cargo').length + s.yard.line.filter((q) => q && q.k === 'cargo').length + (s.fond ? s.fond.ships.length : 0);
-export const minesOwned = (s) => (s.yard.hangar.mine || 0) + s.yard.queue.filter((q) => q.k === 'mine').length + s.yard.line.filter((q) => q && q.k === 'mine').length + (s.belt ? s.belt.probes.length : 0);
-// Chantier : un par monde (Berceau d'abord, puis un par colonie), améliorable.
-export const YARD_BASE = 2e5 * P2X, YARD_GROW = 6, YARD_MAX = 5;
-export const yardCost = (lv) => YARD_BASE * Math.pow(YARD_GROW, lv);
-export const yardTotal = (s) => Object.values(s.yard.lv).reduce((a, b) => a + b, 0);
-// Vitesse de fabrication : la somme des niveaux de tous les chantiers.
-export const yardSpeed = (s) => yardTotal(s);
+// Vitesse de la chaîne d'assemblage : le niveau du chantier spatial.
+export const yardSpeed = (s) => (s.sp ? s.sp.lv || 0 : 0);
 export const YARD_QMAX = 5;
 // La chaîne d'assemblage : quatre postes qui travaillent en même temps, chacun sur une sonde.
 export const STAGES = [
@@ -135,7 +124,7 @@ export function freshSystems() {
   return {
     part: { e: 0, p: 0, d: 0, ion: 0 }, pcap: PART_CAP, vfocus: 'p', vac: freshVac(), traj: freshTraj(), recipe: { accel: 'cu', collune: 'pp' }, supply: { accel: 1, collune: 1 },
     lfreq: 0.5, coils: [0.5, 0.5, 0.5], coilV: [0, 0, 0], acc: { z: 0, phi0: 2.4, pt0: 0, combo: 0, miss: 0, best: 0, cx: 0, ex: 0, n: 0, lz: 0, rec: '' }, cargo: { reg: 6, he3: 0, ice: 0 }, crew: { theo: 2, eng: 0, obs: 0 }, camp: 0,
-    yard: { lv: {}, queue: [], line: [null, null, null, null], hangar: { explo: 0, dyson: 0, mine: 0, cargo: 0 }, flights: [], autoBuild: null, autoLaunch: false },
+    yard: { queue: [], line: [null, null, null, null], hangar: { explo: 0, mine: 0, build: 0 }, flights: [], autoBuild: null, autoLaunch: false },
     explored: [], survey: {}, worlds: {},
   };
 }
@@ -329,15 +318,12 @@ export function setCrew(s, k, d) { const n = s.crew[k] + d; if (n < 0 || (d > 0 
 export function probeAvail(s, k, hasTech) { const P = PROBES[k]; return !P.tech || hasTech(P.tech); }
 // Exploration : chaque monde exploré (ou visé) rend la suivante EXPLO_X fois plus chère (un système à la fois, pas tous d'un coup).
 export const EXPLO_X = +(globalThis.process?.env?.EXPLO_X || 40);
-export function probeCost(s, k, dysonCost) {
-  if (k === 'dyson') return { am: dysonCost, parts: PROBES.dyson.parts, pieces: { pan: 1, str: 1 } };
-  if (k === 'cargo') return { am: PROBES.cargo.am, parts: PROBES.cargo.parts };
-  if (k === 'mine') return { am: PROBES.mine.am, parts: PROBES.mine.parts };
+export function probeCost(s, k) {
   const n = s.explored.length + Object.keys(s.survey || {}).length
     + s.yard.queue.filter((q) => q.k === 'explo').length + s.yard.line.filter((q) => q && q.k === 'explo').length + s.yard.hangar.explo + s.yard.flights.filter((f) => f.k === 'explo').length;
   return { am: PROBES.explo.am * Math.pow(EXPLO_X, n), parts: { p: PROBES.explo.parts.p * (1 + n) } };
 }
-export function canPay(s, cost) { return s.am >= cost.am && Object.entries(cost.parts).every(([p, n]) => s.part[p] >= n) && Object.entries(cost.pieces || {}).every(([p, n]) => s.fond && s.fond.parts[p] >= n); }
-export function pay(s, cost) { s.am -= cost.am; for (const [p, n] of Object.entries(cost.parts)) s.part[p] -= n; for (const [p, n] of Object.entries(cost.pieces || {})) s.fond.parts[p] -= n; }
+export function canPay(s, cost) { return s.am >= cost.am && Object.entries(cost.parts || {}).every(([p, n]) => s.part[p] >= n); }
+export function pay(s, cost) { s.am -= cost.am; for (const [p, n] of Object.entries(cost.parts || {})) s.part[p] -= n; }
 // Durée de vol (s) vers un monde (orbite en unités astronomiques) ou vers l'étoile.
 export const flightTime = (au) => Math.round(40 + 35 * Math.abs(au - 1));

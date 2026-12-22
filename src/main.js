@@ -99,7 +99,7 @@ function step(now) {
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), lfreq: state.lfreq, accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 1 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },
-    moisson: state.owned['colosse-moisson'], flights: state.yard.flights });
+    moisson: state.owned['colosse-moisson'], flights: state.sp ? state.yard.flights.concat(state.sp.builders.filter((b) => b.st === 'go').map((b, i) => ({ k: 'dyson', to: 'sun', left: b.left, dur: b.dur, id: 'b' + i + ':' + (b.cells[0] ?? 0) }))) : state.yard.flights });
   UI.skyFrame(Scene.skyInfo());
   const sa = Scene.sunAudio();
   Sfx.sunRoar(sa.near);
