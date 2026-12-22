@@ -2111,4 +2111,4 @@ html.phone .mg p, html.phone .st-leg { display: none; }
 #topore em.red { color: #ff7a7a; }
 @media (max-width: 1500px) { #topore em:not(.red) { display: none; } }
 /* God Mode : un bandeau discret en haut de l'écran */
-body.god::after { content: 'GOD MODE'; position: fixed; top: 82px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 2px 12px; font: 700 11px Rajdhani, sans-serif; letter-spacing: .3em; color: #061018; background: #ffb070; pointer-events: none; }
+body.god::after { content: 'GOD MODE'; position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 2px 12px; font: 700 11px Rajdhani, sans-serif; letter-spacing: .3em; color: #061018; background: #ffb070; pointer-events: none; }

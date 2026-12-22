@@ -172,7 +172,7 @@ export function init(callbacks) {
     }
     const b = e.target.closest('[data-act]');
     if (!b) return;
-    if (b.dataset.act === 'go' && T[pickTech].need && rate() < T[pickTech].need) toast(`Il faut produire au moins <b>${fmt(T[pickTech].need)} AM/s</b> pour lancer cette recherche.`, 3, 'warn');
+    if (b.dataset.act === 'go' && !GOD && T[pickTech].need && rate() < T[pickTech].need) toast(`Il faut produire au moins <b>${fmt(T[pickTech].need)} AM/s</b> pour lancer cette recherche.`, 3, 'warn');
     else if (b.dataset.act === 'go' && research(pickTech)) { Sfx.upgrade(); }
     else if (b.dataset.act === 'cancel' && cancelResearch()) Sfx.tick();
     else if (b.dataset.act === 'queue' && enqueue(pickTech)) Sfx.tick();
@@ -563,6 +563,7 @@ const gatePhase = (t) => (t.p3 ? 2 : t.sys ? 1 : t.phase || 0);
 // 'done' | 'run' (en cours) | 'open' | 'seen' (entrevue) | 'hidden'
 function nodeState(t) {
   if (hasTech(t.id)) return 'done';
+  if (GOD) return 'open';
   if (state.res && state.res.id === t.id) return 'run';
   if (!t.req.length) return gatePhase(t) > state.phase ? 'hidden' : techStatus(t) === 'open' ? 'open' : 'seen';
   if (!t.req.some(hasTech)) return 'hidden';
@@ -1046,8 +1047,8 @@ function renderCard(st) {
     }
     return;
   }
-  const runOther = state.res && state.res.id !== t.id;
-  const phaseLock = gatePhase(t) > state.phase;
+  const runOther = !GOD && state.res && state.res.id !== t.id;
+  const phaseLock = !GOD && gatePhase(t) > state.phase;
   const sig = `${t.id}|${s0}|${runOther}|${phaseLock}|${state.techs.length}|${state.rq.join(',')}`;
   if (sig !== cardSig) {
     cardSig = sig;
@@ -1056,21 +1057,21 @@ function renderCard(st) {
     if (s0 === 'done') act = '<div class="rc-done">✓ Recherche acquise</div>';
     else if (s0 === 'run') act = `<div class="rc-run"><div class="rc-bar"><i></i></div><div class="rc-left"></div><button data-act="cancel">Annuler (points rendus)</button></div>`;
     else if (phaseLock) act = `<div class="rc-lock">Disponible en phase ${PHASES[gatePhase(t)].num}</div>`;
-    else if (t.spLv && spLv(state) < t.spLv) act = `<div class="rc-lock">Il faut d'abord le chantier spatial au niveau ${t.spLv} (${SP_LV[t.spLv].name.toLowerCase()}).</div>`;
+    else if (!GOD && t.spLv && spLv(state) < t.spLv) act = `<div class="rc-lock">Il faut d'abord le chantier spatial au niveau ${t.spLv} (${SP_LV[t.spLv].name.toLowerCase()}).</div>`;
     else if (seen) act = '<div class="rc-lock">Prérequis manquant</div>';
     else if (runOther && state.rq.includes(t.id)) act = `<div class="rc-run"><div class="rc-left">Dans la file d'attente (${state.rq.indexOf(t.id) + 1}/${queueMax()})</div><button data-act="unqueue">Retirer de la file</button></div>`;
     else if (runOther && queueMax() && state.rq.length < queueMax()) act = `<button class="rc-go" data-act="queue"><span>Ajouter à la file (${state.rq.length}/${queueMax()})</span><b></b></button>`;
     else if (runOther) act = `<div class="rc-lock">Une recherche est déjà en cours : ${T[state.res.id].name}${queueMax() ? ' · file pleine' : ''}</div>`;
-    else act = '<button class="rc-go" data-act="go"><span>Lancer la recherche</span><b></b></button>';
+    else act = `<button class="rc-go" data-act="go"><span>${GOD ? 'Acquérir (God Mode)' : 'Lancer la recherche'}</span><b></b></button>`;
     el.innerHTML = `<div class="rc-k" style="color:${L.color}">${L.name} · ${{ done: 'acquise', run: 'en cours', open: 'disponible', seen: 'entrevue' }[s0]}</div>
       <div class="rc-h" style="--c:${L.color}"><div class="ri">${seen ? '?' : t.icon}</div><div class="rc-n">${seen ? 'Recherche inconnue' : t.name}</div></div>
       ${seen ? '<div class="rc-d">Ses prérequis ne sont pas encore tous acquis : on ne sait pas encore ce qu\'elle apporte.</div>' : cardBody(t)}
-      <div class="rc-g"><div><span>Coût</span><b>${pr(t.cost)}</b></div><div><span>Durée</span><b>${dur(researchTime(t) / researchSpeed())}</b></div></div>
+      <div class="rc-g"><div><span>Coût</span><b>${pr(t.cost)}</b></div><div><span>Durée</span><b>${GOD ? "immédiate" : dur(researchTime(t) / researchSpeed())}</b></div></div>
       ${reqs || t.need ? `<div class="rc-r"><span class="rc-rk">Prérequis</span>${reqs}${t.need ? `<span class="rc-need"></span>` : ''}</div>` : ''}
       ${act}`;
   }
   const go = el.querySelector('.rc-go');
-  if (go) { go.classList.toggle('no', state.rp < t.cost || (t.need && rate() < t.need)); go.querySelector('b').textContent = pr(t.cost); }
+  if (go) { go.classList.toggle('no', !GOD && (state.rp < t.cost || (t.need && rate() < t.need))); go.querySelector('b').textContent = pr(t.cost); }
   const nd = el.querySelector('.rc-need');
   if (nd) { const ok = rate() >= t.need, tx = `${ok ? '✓' : '✕'} Production ${fmt(t.need)} AM/s${ok ? '' : ` (actuelle ${fmt(rate())})`}`; nd.className = `rc-need ${ok ? 'ok' : 'no'}`; if (nd.textContent !== tx) nd.textContent = tx; }
   if (s0 === 'run') {

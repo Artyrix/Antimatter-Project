@@ -183,6 +183,7 @@ export const hasEffect = (e) => ALL_TECHS.some((t) => t.effect === e && hasTech(
 // 'done' | 'open' (recherchable) | 'locked'
 export function techStatus(t) {
   if (hasTech(t.id)) return 'done';
+  if (GOD) return 'open'; // God Mode : tout se recherche, sans prérequis
   if (t.grant) return 'locked'; // obtenue autrement que par la recherche (le germe : la sphère achevée)
   if ((t.p3 ? 2 : t.sys ? 1 : t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
   if (t.spLv && (state.sp ? state.sp.lv : 0) < t.spLv) return 'locked'; // il faut d'abord ce niveau du chantier spatial
@@ -239,6 +240,7 @@ export function godSwitch(on) {
 }
 export function research(id) {
   const t = T[id];
+  if (GOD && t && !hasTech(id)) { state.res = { id, dur: 1, left: 0 }; finishResearch(); return true; } // God Mode : acquise d'un clic
   if (!t || state.res || techStatus(t) !== 'open' || state.rp < t.cost || (t.need && rate() < t.need)) return false;
   state.rp -= t.cost;
   const dur = researchTime(t);
