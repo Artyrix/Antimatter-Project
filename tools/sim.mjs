@@ -84,7 +84,7 @@ function chores() {
   // Exploration : un joueur correct (richesse ×1,2, site trouvé une fois sur deux).
   for (const pid of Object.keys(state.survey)) G.finishSurvey(pid, { rich: 1.2, trait: Math.random() < 0.5 ? state.survey[pid].trait : null, q: 0.7 });
   // Chantier et sondes.
-  if (G.yardOpen()) {
+  if (G.yardOpen() && (state.phase >= 1 || !process.env.DUMP)) { // partie d'essai : rien de la phase II avant l'arrivée
     if (G.yardLv('planet') < 1 || G.yardUpCost('planet') < state.am * 0.05) G.upgradeYard('planet');
     if (G.probeOpen('explo') && G.exploreTargets().length && !state.yard.queue.some((q) => q.k === 'explo') && state.yard.hangar.explo === 0) G.buildProbe('explo');
     while (state.yard.hangar.explo > 0 && G.exploreTargets().length) G.launchProbe('explo', G.exploreTargets().sort((a, b) => a.col - b.col)[0].id);
@@ -119,3 +119,18 @@ while (t < HMAX * 3600) {
   if (t - lastLog >= (process.env.P1 ? 600 : 1800)) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}, chantier ${JSON.stringify(state.yard.lv)}, minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
 }
 console.log(`\nFin à ${fmtT(t)} · recherches ${state.techs.length}/${ALL_TECHS.length} · paliers ${state.ups.length}`);
+
+// DUMP=fichier.json : enregistre l'état de fin comme une sauvegarde (partie d'essai, voir tools/instance.sh).
+if (process.env.DUMP) {
+  const F = await import('../src/feats.js');
+  const GD = await import('../src/guide.js');
+  const fs = await import('node:fs');
+  F.checkFeats();
+  // Le guide : tout ce qui précède la phase atteinte a été vu.
+  const stop = state.phase >= 1 ? GD.GUIDE_STEPS.findIndex((x) => x.id === 'yard') : GD.GUIDE_STEPS.length;
+  state.guide = { done: GD.GUIDE_STEPS.slice(0, stop).map((x) => x.id), v: { inst: true }, off: false };
+  state.arrive = state.phase >= 1 ? 1 : 0;
+  state.view = 'planet';
+  fs.writeFileSync(process.env.DUMP, JSON.stringify(state));
+  console.log(`Partie enregistrée : ${process.env.DUMP} (${state.ach.length} hauts faits)`);
+}

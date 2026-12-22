@@ -8,7 +8,9 @@ import { mineFleet, minesOwned, freshSystems, sanitizeSystems, sysMult, labSpeed
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
-const KEY = DEV ? 'antimatiere.dev3' : 'antimatiere.save.v3';
+// Parties d'essai : #slot-<nom> joue sur une sauvegarde à part (chargée par tools/charger.html), jamais la vraie.
+export const SLOT = typeof location !== 'undefined' && !DEV ? (location.hash.match(/^#slot-([\w-]+)/) || [])[1] || null : null;
+const KEY = DEV ? 'antimatiere.dev3' : SLOT ? `antimatiere.slot.${SLOT}` : 'antimatiere.save.v3';
 const OLD_KEYS = ['antimatiere.save.v2', 'antimatiere.save.v1'];
 const OFFLINE_CAP = 12 * 3600; // secondes
 
@@ -453,7 +455,7 @@ export function save() {
 export function load() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { raw = null; }
-  if (!raw && !DEV) {
+  if (!raw && !DEV && !SLOT) {
     // Reprise d'une partie d'une version précédente.
     for (const k of OLD_KEYS) {
       try { raw = JSON.parse(localStorage.getItem(k)); } catch { raw = null; }

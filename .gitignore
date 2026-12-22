@@ -2,3 +2,4 @@ node_modules/
 _*.html
 _bg.png
 _choix*.json
+_saves/

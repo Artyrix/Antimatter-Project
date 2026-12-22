@@ -69,10 +69,15 @@ UI.init({
       state.view = 'porte'; Scene.setView('porte'); UI.setTab(); save();
       return;
     }
-    UI.phasePopup(1, 'Le système solaire s\'ouvre à vous. Berceau et la Lune continuent de produire et restent à développer : leurs méthodes nourrissent désormais celles du système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
-    state.view = 'system'; Scene.setView('system'); UI.setTab(); save();
+    arriveP2();
   },
 });
+function arriveP2() {
+  UI.phasePopup(1, 'Le système solaire s\'ouvre à vous. Berceau et la Lune continuent de produire et restent à développer : leurs méthodes nourrissent désormais celles du système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
+  state.view = 'system'; Scene.setView('system'); UI.setTab(); save();
+}
+// Partie d'essai qui vient de franchir une phase (tools/charger.html) : on rejoue l'arrivée.
+if (state.arrive === 1) { delete state.arrive; setTimeout(arriveP2, 600); }
 UI.offlineReport(offline);
 if (refunded) setTimeout(() => UI.toast(`<b>La forge est retirée</b><br>Vos matières et artefacts sont remboursés en minerais raffinés : ${refunded.metal} t de métal, ${refunded.rare} t de terres rares, ${refunded.glace} t de glace.`, 12), 2500);
 

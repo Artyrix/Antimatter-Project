@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Antimatière · partie d'essai</title>
+<body style="background:#0b0f19;color:#cfd6e6;font:16px sans-serif;padding:40px">Chargement de la partie d'essai…
+<script>
+// tools/charger.html?p=p2 : copie _saves/p2.json dans une sauvegarde à part, puis ouvre le jeu dessus (#slot-p2).
+// Recharger cette page remet la partie d'essai à zéro.
+const p = new URLSearchParams(location.search).get('p') || 'p2';
+fetch(`../_saves/${p}.json?t=${Date.now()}`).then((r) => r.json()).then((s) => {
+  s.last = Date.now();
+  localStorage.setItem(`antimatiere.slot.${p}`, JSON.stringify(s));
+  location.replace(`../index.html#slot-${p}`);
+}).catch((e) => { document.body.textContent = `Partie d'essai introuvable : lancer tools/instance.sh (${e.message})`; });
+</script>
