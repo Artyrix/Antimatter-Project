@@ -4,7 +4,7 @@ import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL, bestCell as bes
 import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
-import { mineFleet, minesOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
+import { mineFleet, minesOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, tickModules, partRates, partUse, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS, P2X } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -23,7 +23,7 @@ function fresh() {
   return {
     v: 3, am: 0, total: 0, rp: 0, rpTotal: 0, clicks: 0, clickTotal: 0, anomalies: 0,
     owned: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])),
-    ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
+    ups: [], techs: [], seen: [], colonies: [], mods: {}, phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
     ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], guide: { done: [], v: {}, off: false }, pins: [], ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
@@ -77,7 +77,9 @@ function compute() {
   // Hauts faits : +1 % de production chacun.
   global *= 1 + 0.01 * (state.ach ? state.ach.length : 0);
   // Commandes des méthodes (recette, zone visée, surrégime, axe des laboratoires).
-  for (const id of ['laser', 'magneto', 'accel', 'collune', 'catapulte', 'labo']) mulAll(id, sysMult(state, id));
+  for (const id of ['laser', 'magneto', 'accel', 'collune', 'catapulte', 'labo']) bm[id] *= sysMult(state, id);
+  // Chaque système planétaire avec ses propres réglages (les chercheurs, eux, sont communs).
+  for (const b of BUILDINGS) if (b.base && ['laser', 'magneto', 'accel', 'collune', 'catapulte', 'labo'].includes(b.base)) bm[b.id] *= sysMult(b.base === 'labo' ? state : modOf(b.planet), b.base);
   // Propriétés des mondes explorés : leur richesse et leur site remarquable.
   for (const b of BUILDINGS) {
     const w = b.planet && state.worlds[b.planet];
@@ -312,11 +314,61 @@ function runAuto(dt) {
 // Production des pièges magnétiques : elle va dans les pièges, pas directement au stock.
 // Une automatisation tourne si sa recherche est faite ET qu'une équipe y est affectée.
 export const autoOn = (eff) => hasEffect(eff) && state.crews.includes(eff);
-export const AUTO = () => ({ catfast: hasEffect('catfast'), catlong: hasEffect('catlong'), cat: autoOn('autocat'), focus: autoOn('autofocus'), recipe: autoOn('autorecipe'), coil: autoOn('autocoil'), aim: autoOn('autoaim'),
-  sync: autoOn('autosync'), build: autoOn('autobuild'), launch: autoOn('autolaunch'),
+// ---------- Modules de chaque système planétaire ----------
+// Chaque système a ses propres modules (pic laser, bobines, anneau, vide, trajectoire, campagne). Leur état est rangé
+// dans state.mods[id] ; à l'usage, il « hérite » de state (temps de jeu, réservoirs de particules, chercheurs…)
+// et voit comme siens les bâtiments du système (owned.laser = ferrum-laser…).
+const MOD_KEYS = ['vac', 'traj', 'recipe', 'supply', 'lfreq', 'coils', 'coilV', 'acc', 'cargo', 'camp', 'campRec', 'vfocus'];
+export const MODULE_IDS = ['laser', 'magneto', 'accel', 'vide', 'catapulte', 'collune'];
+export function modOf(id) {
+  if (!id || id === 'planet' || !PL[id]) return state;
+  state.mods ||= {};
+  let m = state.mods[id];
+  if (!m || typeof m !== 'object') {
+    const f = freshSystems(), i = PLANETS.findIndex((p) => p.id === id);
+    m = state.mods[id] = {};
+    for (const k of MOD_KEYS) if (f[k] !== undefined) m[k] = f[k];
+    m.lph = 1.7 + i * 2.3; // son pic laser dérive à sa façon
+    m.coils = [0.32 + 0.07 * i, 0.7 - 0.05 * i, 0.4 + 0.04 * i];
+  }
+  if (Object.getPrototypeOf(m) !== state) {
+    Object.setPrototypeOf(m, state);
+    const view = new Proxy({}, { get: (t, k) => (typeof k === 'string' ? state.owned[`${id}-${k}`] || 0 : undefined) });
+    Object.defineProperty(m, 'owned', { get: () => view, enumerable: false, configurable: true });
+    Object.defineProperty(m, 'sys', { value: id, enumerable: false, configurable: true });
+  }
+  return m;
+}
+// Systèmes où au moins un module tourne (Berceau compris).
+export const modSystems = () => ['planet', ...PLANETS.filter((p) => MODULE_IDS.some((b) => state.owned[`${p.id}-${b}`] > 0)).map((p) => p.id)];
+// Particules : chaque système qui extrait le vide remplit les mêmes réservoirs.
+export function allPartRates() {
+  const out = partRates(state, hasTech);
+  for (const id of modSystems()) if (id !== 'planet') { const r = partRates(modOf(id), hasTech); for (const k in out) out[k] += r[k]; }
+  return out;
+}
+export function allPartUse() {
+  const out = partUse(state);
+  for (const id of modSystems()) if (id !== 'planet') { const r = partUse(modOf(id)); for (const k in out) out[k] += r[k]; }
+  return out;
+}
+// Équipes : une par module automatisé et par système (« autoaim » pour Berceau, « autoaim@ferrum » ailleurs).
+export const crewKey = (eff, sys) => (!sys || sys === 'planet' ? eff : `${eff}@${sys}`);
+export const autoOnAt = (eff, sys) => hasEffect(eff) && state.crews.includes(crewKey(eff, sys));
+// Plus il y a de modules automatisés dans l'empire, plus la coordination est dure : au-delà de ce que le niveau
+// d'automatisation sait tenir, tous les automates de modules décrochent (qualité < 1) tant qu'on ne l'améliore pas.
+export const AUTO_CAP = [0, 4, 8, 18];
+export const MOD_EFFS = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe'];
+export const autoLevel = () => (hasEffect('autoplus_m') ? 3 : hasEffect('autoplus_b') ? 2 : 1);
+export const modAutoCount = () => state.crews.filter((k) => MOD_EFFS.includes(k.split('@')[0])).length;
+export const autoQ = () => Math.min(1, AUTO_CAP[autoLevel()] / Math.max(1, modAutoCount()));
+const modAuto = (sys) => ({ catfast: hasEffect('catfast'), catlong: hasEffect('catlong'), cat: autoOnAt('autocat', sys), focus: autoOnAt('autofocus', sys), recipe: autoOnAt('autorecipe', sys),
+  coil: autoOnAt('autocoil', sys), aim: autoOnAt('autoaim', sys), sync: autoOnAt('autosync', sys), plusB: hasEffect('autoplus_b') || hasEffect('autoplus_m'),
+  q: { aim: autoQ(), coil: autoQ(), sync: autoQ(), cat: autoQ(), focus: autoQ() } });
+export const AUTO = () => ({ ...modAuto('planet'), build: autoOn('autobuild'), launch: autoOn('autolaunch'),
   dplace: simAll || autoOn('autodyson'), drepair: simAll || autoOn('autorepair'),
   drill: simAll || autoOn('autodrill'), crane: simAll || autoOn('autocrane'), sep: simAll || autoOn('autosep'), prospect: false,
-  plusB: hasEffect('autoplus_b'), plusY: hasEffect('autoplus_y'), plusC: hasEffect('autoplus_c'), plusD: hasEffect('autoplus_d') });
+  plusY: hasEffect('autoplus_y'), plusC: hasEffect('autoplus_c'), plusD: hasEffect('autoplus_d') });
 // Le simulateur d'équilibrage joue la ceinture comme un joueur moyen.
 let simAll = false;
 export const setSimAll = (v) => { simAll = v; };
@@ -329,6 +381,7 @@ export function tick(dt) {
   const auto = AUTO();
   const r0 = tickSystems(state, dt, { hasTech, auto, onBuilt: (k) => events.push({ type: 'built', k }) });
   if (r0.changed) invalidate();
+  for (const id of modSystems()) if (id !== 'planet' && tickModules(modOf(id), dt, { hasTech, auto: modAuto(id) }).changed) invalidate();
   for (const f of r0.arrived) arrive(f);
   runYardAuto(auto);
   state.total += rate() * dt;

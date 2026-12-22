@@ -63,23 +63,28 @@ let lastChore = 0;
 function chores() {
   if (t - lastChore < CHORE) return; lastChore = t;
   // Réglages faits à la main toutes les CHORE secondes : fréquence sur le pic, bobines remises à l'équilibre.
-  state.lfreq = S.laserPeak(state);
-  if ((state.owned.catapulte || 0) > 0 && !state.traj.comp && state.traj.valid < CHORE + 2) { const b = S.trajBest(state); state.traj.rp = b.rp; state.traj.om = b.om; S.trajCompute(state, G.hasEffect('catfast'), b.q * 0.9); }
-  for (let k = 0; k < 3; k++) S.setCoil(state, k, 0.5);
-  const pr = S.partRates(state, hasTech);
-  for (const b of ['accel', 'collune']) {
-    const n = state.owned[b] || 0; if (!n) continue;
-    const ok = S.RECIPES[b].filter((x) => (!x.tech || hasTech(x.tech)) && (!x.part || pr[x.part] >= x.use * n * 0.5 || state.part[x.part] > x.use * n * CHORE)).sort((x, y) => y.x - x.x)[0];
-    if (ok && (b === 'accel' || state.supply.collune < 0.5 || ok.x > S.recipeOf(state, b).x * 1.3)) state.recipe[b] = ok.id;
+  // Chaque système planétaire a ses modules : le joueur attentif passe de l'un à l'autre.
+  const pr = G.allPartRates(), use = G.allPartUse();
+  for (const sid of G.modSystems()) {
+    const m = G.modOf(sid);
+    m.lfreq = S.laserPeak(m);
+    if ((m.owned.catapulte || 0) > 0 && !m.traj.comp && m.traj.valid < CHORE + 2) { const b = S.trajBest(m); m.traj.rp = b.rp; m.traj.om = b.om; S.trajCompute(m, G.hasEffect('catfast'), b.q * 0.9); }
+    for (let k = 0; k < 3; k++) S.setCoil(m, k, 0.5);
+    for (const b of ['accel', 'collune']) {
+      const n = m.owned[b] || 0; if (!n) continue;
+      const ok = S.RECIPES[b].filter((x) => (!x.tech || hasTech(x.tech)) && (!x.part || pr[x.part] >= x.use * n * 0.5 || state.part[x.part] > x.use * n * CHORE)).sort((x, y) => y.x - x.x)[0];
+      if (ok && (b === 'accel' || m.supply.collune < 0.5 || ok.x > S.recipeOf(m, b).x * 1.3)) m.recipe[b] = ok.id;
+    }
+    const want = S.PART_IDS.filter((k) => use[k] > 0).sort((a, b) => use[b] - use[a])[0];
+    if (want && (want !== m.vac.want)) { const ids = S.PART_IDS.filter((k) => !S.PARTS[k].tech || hasTech(S.PARTS[k].tech)); V.vacAuto(m.vac, ids, want, 0.85); m.vfocus = want; }
   }
-  const use = S.partUse(state);
-  const want = S.PART_IDS.filter((k) => use[k] > 0).sort((a, b) => use[b] - use[a])[0];
-  if (want && (want !== state.vac.want)) { const ids = S.PART_IDS.filter((k) => !S.PARTS[k].tech || hasTech(S.PARTS[k].tech)); V.vacAuto(state.vac, ids, want, 0.85); state.vfocus = want; }
   // Chercheurs : tout en théorie ; soutes : tout en régolithe.
   while (S.setCrew(state, 'theo', 1));
   while (S.setCargo(state, 'reg', 1, S.catSlots(state, G.hasEffect)));
   // Équipes : affectées aux automatisations recherchées, dans l'ordre de la liste.
   for (const t of AU.TASKS) if (G.hasEffect(t.eff) && !state.crews.includes(t.eff)) AU.toggleCrew(state, t.eff, G.hasEffect);
+  const MODE = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe'];
+  for (const sid of G.modSystems()) if (sid !== 'planet') for (const e of MODE) { const k = G.crewKey(e, sid); if (G.hasEffect(e) && !state.crews.includes(k) && G.modAutoCount() < G.AUTO_CAP[G.autoLevel()]) AU.toggleCrew(state, k, G.hasEffect); }
   G.invalidate();
   // Exploration : un joueur correct (richesse ×1,2, site trouvé une fois sur deux).
   for (const pid of Object.keys(state.survey)) G.finishSurvey(pid, { rich: 1.2, trait: Math.random() < 0.5 ? state.survey[pid].trait : null, q: 0.7 });

@@ -38,7 +38,7 @@ export const RECIPES = {
 // ---------- Lasers : la fréquence d'absorption ----------
 // Le pic d'absorption de Berceau dérive (jour, nuit, météo) ; on règle la fréquence pour rester dessus.
 export const LASER_W = 0.07; // largeur du pic
-export const laserPeak = (s) => { const t = s.playTime || 0; return 0.5 + 0.28 * Math.sin(t / 70) + 0.12 * Math.sin(t / 23 + 1); };
+export const laserPeak = (s) => { const t = s.playTime || 0, ph = s.lph || 0; return 0.5 + 0.28 * Math.sin(t / 70 + ph) + 0.12 * Math.sin(t / 23 + 1 + ph * 1.7); };
 export const absorb = (f, peak) => Math.exp(-Math.pow((f - peak) / LASER_W, 2));
 export const laserMult = (s) => 0.7 + 0.6 * absorb(s.lfreq, laserPeak(s));
 // ---------- Pièges : trois bobines à équilibrer (0,5 = équilibre) ----------
@@ -197,12 +197,12 @@ export function trajBest(s) {
   for (let r = 1.1; r < TRAJ.RM - 0.3; r += 0.08) for (let a = 0; a < TAU2; a += 0.08) { const q = trajQuality(trajOrbit(r, a, mA, 40), zA); if (q > b) { b = q; out = [r, a]; } }
   return { rp: out[0], om: out[1], q: b };
 }
-export function tickTraj(s, dt, { fast, long, auto, plus }) {
+export function tickTraj(s, dt, { fast, long, auto, plus, q = 1 }) {
   const t = s.traj;
   if (!t.set) t.om = moonAng(s) + Math.PI; // poignée de départ : une trajectoire possible, à affiner
   if (t.comp > 0) { t.comp = Math.max(0, t.comp - dt); if (!t.comp) { t.q = t.pq; t.vmax = t.valid = trajTimes(fast, long).valid; t.n++; t.c = t.pc; } }
   else if (t.valid > 0) { t.valid = Math.max(0, t.valid - dt); }
-  if (auto && !t.comp && t.valid < 1 && (s.owned.catapulte || 0) > 0) { const b = trajBest(s); t.rp = b.rp; t.om = b.om; trajCompute(s, fast, Math.min(b.q, plus ? 0.85 : 0.65 + Math.random() * 0.1)); }
+  if (auto && !t.comp && t.valid < 1 && (s.owned.catapulte || 0) > 0) { const b = trajBest(s); t.rp = b.rp; t.om = b.om; trajCompute(s, fast, Math.min(b.q, (plus ? 0.85 : 0.65 + Math.random() * 0.1) * q)); }
   // Un cargo toutes les 3 s : il arrive selon la précision du calcul (au jugé sans calcul).
   if ((s.owned.catapulte || 0) > 0) { t.cg += dt; while (t.cg >= TRAJ.CARGO_T) { t.cg -= TRAJ.CARGO_T; if (Math.random() < (t.valid > 0 ? 0.25 + 0.75 * t.q : 0.3)) t.arr++; else t.lost++; } }
 }
@@ -229,7 +229,14 @@ export function partUse(s) {
 // ---------- Avancement (appelé par tick) ----------
 // auto : { focus, recipe, trap, aim, regul, build, launch } (automatisations acquises)
 export function tickSystems(s, dt, ctx) {
-  const { hasTech, auto } = ctx;
+  const { changed } = tickModules(s, dt, ctx);
+  return { changed, arrived: tickYard(s, dt, ctx) };
+}
+// Les modules d'un système (Berceau, ou la vue d'un autre système : voir modOf). auto.q : qualité de chaque automate
+// (1 tant que le module ne dépasse pas ce qu'il sait tenir).
+export function tickModules(s, dt, ctx) {
+  const { hasTech, auto } = ctx, q = auto.q || {};
+  const Q = (k) => (q[k] === undefined ? 1 : q[k]);
   // Particules : production, puis consommation par les recettes ; l'approvisionnement fixe le rendement.
   const prod = partRates(s, hasTech), use = partUse(s);
   if (auto.focus) {
@@ -237,7 +244,7 @@ export function tickSystems(s, dt, ctx) {
     const ids = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
     const want = ids.slice().sort((a, b) => (use[b] - s.part[b] / 60) - (use[a] - s.part[a] / 60))[0];
     s.vac.autoAt = (s.vac.autoAt || 0) + dt;
-    if (want && use[want] > 0 && (want !== s.vac.want || s.vac.autoAt > 120)) { s.vac.autoAt = 0; vacAuto(s.vac, ids, want, auto.plusB ? 0.85 : 0.7); s.vfocus = want; }
+    if (want && use[want] > 0 && (want !== s.vac.want || s.vac.autoAt > 120)) { s.vac.autoAt = 0; vacAuto(s.vac, ids, want, (auto.plusB ? 0.85 : 0.7) * Q('focus')); s.vfocus = want; }
   }
   for (const k of PART_IDS) s.part[k] += prod[k] * dt;
   let changed = false;
@@ -258,19 +265,19 @@ export function tickSystems(s, dt, ctx) {
   }
   for (const k of PART_IDS) s.part[k] = Math.min(s.part[k], partCap(s)); // réservoirs pleins : le surplus est perdu
   // Lasers : la fréquence suit le pic si elle est asservie (avec du retard).
-  if (auto.aim) s.lfreq += (laserPeak(s) + (auto.plusB ? 0.012 : 0.035) - s.lfreq) * Math.min(1, dt * 0.5); // un léger décalage : la main fait mieux
+  if (auto.aim) s.lfreq += (laserPeak(s) + (auto.plusB ? 0.012 : 0.035) + 0.09 * (1 - Q('aim')) - s.lfreq) * Math.min(1, dt * 0.5); // un léger décalage : la main fait mieux
   // Pièges : les bobines dérivent ; la régulation les ramène doucement.
   for (let i = 0; i < 3; i++) {
     if (!s.coilV[i]) s.coilV[i] = (Math.random() < 0.5 ? -1 : 1) * (0.002 + Math.random() * 0.003);
     s.coils[i] = Math.max(0, Math.min(1, s.coils[i] + s.coilV[i] * dt));
     if (s.coils[i] <= 0 || s.coils[i] >= 1) s.coilV[i] = -s.coilV[i];
-    if (auto.coil) s.coils[i] += (0.5 - s.coils[i]) * Math.min(1, dt * (auto.plusB ? 0.12 : 0.04));
+    if (auto.coil) s.coils[i] += (0.5 - s.coils[i]) * Math.min(1, dt * (auto.plusB ? 0.12 : 0.04) * Q('coil'));
   }
   // Accélérateurs : passages au point de collision. L'automate clique au centre tant que le faisceau ne dépasse pas
   // sa vitesse ; au-delà, il laisse filer et le combo redescend d'un cran à chaque passage, sans raté.
   s.acc.tw = Date.now();
   if ((s.owned.accel || 0) > 0) {
-    const a = s.acc, cap = accCap(auto.plusB), c0 = a.combo;
+    const a = s.acc, cap = Math.max(1, Math.round(accCap(auto.plusB) * Q('sync'))), c0 = a.combo;
     if (a.rec !== s.recipe.accel) accLaunch(s);
     const [cx, ex] = accCount(s);
     if (auto.sync && cx > a.cx && a.combo < cap) accSuccess(s);
@@ -281,11 +288,14 @@ export function tickSystems(s, dt, ctx) {
     } else a.cx = cx;
     if (a.combo !== c0) changed = true;
   }
-  tickTraj(s, dt, { fast: auto.catfast, long: auto.catlong, auto: auto.cat, plus: auto.plusB });
+  tickTraj(s, dt, { fast: auto.catfast, long: auto.catlong, auto: auto.cat, plus: auto.plusB, q: Q('cat') });
   // Collisionneur : la campagne s'allonge tant qu'on garde la même recette.
   if (s.campRec !== s.recipe.collune) { s.campRec = s.recipe.collune; s.camp = 0; }
   if ((s.owned.collune || 0) > 0) s.camp = (s.camp || 0) + dt;
   changed = changed || (s.owned.laser > 0) || (s.owned.magneto > 0) || (s.owned.collune > 0);
+  return { changed };
+}
+function tickYard(s, dt, ctx) {
   // Chantier : fabrication, puis vols des sondes.
   const y = s.yard, sp = yardSpeed(s);
   if (sp > 0) {
@@ -303,7 +313,7 @@ export function tickSystems(s, dt, ctx) {
   const arrived = [];
   for (const f of y.flights) { f.left -= dt; if (f.left <= 0) arrived.push(f); }
   if (arrived.length) y.flights = y.flights.filter((f) => f.left > 0);
-  return { changed, arrived };
+  return arrived;
 }
 
 // ---------- Actions ----------

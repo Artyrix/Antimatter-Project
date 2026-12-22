@@ -1939,3 +1939,12 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .sysc.unexp { --c: #6fe8ff; }
 .sysc .colo-b.off { background: rgba(255, 255, 255, .06); color: #8f9abb; cursor: default; }
 .sysc-m span { display: inline-flex; align-items: center; white-space: nowrap; flex: none; }
+/* v0.45 : modules par système planétaire */
+.in-sys { display: flex; gap: 4px; margin-bottom: 6px; flex: none; }
+.in-sys[hidden] { display: none; }
+.in-sys button { display: flex; align-items: center; gap: 6px; padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; color: #9aa4c4; background: rgba(255, 255, 255, .03);
+  border: 1px solid rgba(255, 255, 255, .07); cursor: pointer; }
+.in-sys button i { font-style: normal; color: var(--c); }
+.in-sys button s { text-decoration: none; font-size: 11px; color: #6fe8ff; margin-left: 2px; }
+.in-sys button.on { color: #eef1ff; border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.ab-q { font-size: 11.5px; color: #8f9abb; }

@@ -103,6 +103,9 @@ export const GUIDE_STEPS = [
   { id: 'colo', page: null, sel: '#pr-sys', when: () => state.explored.length > 0 && !state.colonies.length, t: 'Débloqué : un nouveau système', ok: true,
     x: 'Un système découvert se bâtit <b>directement d\'ici</b> : choisissez-le en haut de la fenêtre Production (ou d\'un clic sur la vue du système stellaire), puis construisez comme à Berceau. Sa fiche montre les méthodes que son monde <b>favorise</b> ou pénalise, et sa <b>richesse</b>.' },
 
+  { id: 'modsys', page: 'inst', sel: '#in-sys', when: () => state.colonies.length > 0, t: 'Débloqué : les modules de chaque système', ok: true,
+    x: 'Chaque système a <b>ses propres modules</b> : son pic laser, ses bobines, son anneau… Choisissez le système en haut de la page Modules (ou dans la fenêtre Production). Une automatisation y prend <b>une équipe par module et par système</b>, et plus il y a de modules automatisés dans l\'empire, plus il faut d\'<b>améliorations</b> pour que les automates suivent.' },
+
   // ---------- Ceinture ----------
   { id: 'belt', page: '*', sel: '#belt-btn:not([hidden])', when: () => hasTech('g-minage'), lead: true, t: 'La ceinture d\'astéroïdes',
     x: 'Métal, terres rares et glace attendent entre Ferrum et Colosse. Ouvrez la page <b>Ceinture</b>.', until: (c) => c.page === 'belt' || !!state.guide.v.belt },
