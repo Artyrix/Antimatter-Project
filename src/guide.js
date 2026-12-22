@@ -100,8 +100,8 @@ export const GUIDE_STEPS = [
     x: 'Une sonde est en orbite : ouvrez la page <b>Système</b> pour explorer le monde.', until: (c) => c.page === 'sys' || state.explored.length > 0 },
   { id: 'grid', page: 'sys', sel: '#sy-card .sv-g', t: 'Explorer un monde',
     x: 'Chaque case dévoile une part de la richesse cachée ; un chiffre dit ce que valent les <b>cases voisines</b>, comme un démineur. Les balayages sont comptés : suivez les chiffres élevés.', until: () => state.explored.length > 0 },
-  { id: 'colo', page: null, sel: '#obj', when: () => state.explored.length > 0 && !state.colonies.length, t: 'Coloniser', ok: true,
-    x: 'Un monde exploré peut être colonisé, une fois sa branche recherchée (une par type de planète). Sa <b>richesse</b> multiplie toute la production de la colonie.' },
+  { id: 'colo', page: null, sel: '#pr-sys', when: () => state.explored.length > 0 && !state.colonies.length, t: 'Débloqué : un nouveau système', ok: true,
+    x: 'Un système découvert se bâtit <b>directement d\'ici</b> : choisissez-le en haut de la fenêtre Production (ou d\'un clic sur la vue du système stellaire), puis construisez comme à Berceau. Sa fiche montre les méthodes que son monde <b>favorise</b> ou pénalise, et sa <b>richesse</b>.' },
 
   // ---------- Ceinture ----------
   { id: 'belt', page: '*', sel: '#belt-btn:not([hidden])', when: () => hasTech('g-minage'), lead: true, t: 'La ceinture d\'astéroïdes',

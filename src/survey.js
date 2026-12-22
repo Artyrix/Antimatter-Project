@@ -10,23 +10,23 @@ export const N_DEP = 8, N_HAZ = 7;
 // Sites remarquables : un par monde, propre à son type.
 export const TRAITS = {
   ardente: [
-    { id: 'miroir', name: 'Plaine de verre', desc: 'Une plaine vitrifiée qui renvoie la lumière : fours solaires ×1,6.', kind: 'four', x: 1.6 },
-    { id: 'faille', name: 'Faille de magma', desc: 'Une faille ouverte sur le manteau : thermocouples ×1,6.', kind: 'thermo', x: 1.6 },
+    { id: 'miroir', name: 'Plaine de verre', desc: 'Une plaine vitrifiée qui renvoie la lumière : lasers orbitaux ×1,6.', kind: 'laser', x: 1.6 },
+    { id: 'faille', name: 'Faille de magma', desc: 'Une faille ouverte sur le manteau : accélérateurs ×1,6.', kind: 'accel', x: 1.6 },
     { id: 'coeur', name: 'Cœur incandescent', desc: 'Un point chaud géant : toutes les méthodes de ce monde ×1,25.', all: 1.25 },
   ],
   rocheuse: [
-    { id: 'filon', name: 'Filon de métaux lourds', desc: 'Un filon d\'osmium et de tungstène : foreuses ×1,6.', kind: 'foreuse', x: 1.6 },
-    { id: 'plateau', name: 'Plateau équatorial', desc: 'Un sol plat tout autour de l\'équateur : accélérateur équatorial ×1,6.', kind: 'equat', x: 1.6 },
+    { id: 'filon', name: 'Filon de métaux lourds', desc: 'Un filon d\'osmium et de tungstène : catapultes lunaires ×1,6.', kind: 'catapulte', x: 1.6 },
+    { id: 'plateau', name: 'Plateau équatorial', desc: 'Un sol plat tout autour de l\'équateur : accélérateurs ×1,6.', kind: 'accel', x: 1.6 },
     { id: 'cratere', name: 'Cratère riche', desc: 'Un impact ancien a concentré les métaux : toutes les méthodes de ce monde ×1,25.', all: 1.25 },
   ],
   gazeuse: [
-    { id: 'tempete', name: 'Grande tempête', desc: 'Un cyclone éternel qui brasse les couches : moissonneurs ×1,6.', kind: 'moisson', x: 1.6 },
-    { id: 'aurore', name: 'Aurores permanentes', desc: 'Des ceintures de radiation très denses : pièges de radiation ×1,6.', kind: 'ceinture', x: 1.6 },
+    { id: 'tempete', name: 'Grande tempête', desc: 'Un cyclone éternel qui brasse les couches : capteurs d\'astéroïdes ×1,6.', kind: 'capteur', x: 1.6 },
+    { id: 'aurore', name: 'Aurores permanentes', desc: 'Des ceintures de radiation très denses : pièges magnétiques ×1,6.', kind: 'magneto', x: 1.6 },
     { id: 'abysse', name: 'Abysse métallique', desc: 'L\'hydrogène métallique remonte près de la surface : toutes les méthodes ×1,25.', all: 1.25 },
   ],
   glacee: [
-    { id: 'geyser', name: 'Geysers de deutérium', desc: 'De l\'eau lourde jaillit du sol : puits de deutérium ×1,6.', kind: 'deut', x: 1.6 },
-    { id: 'ombre', name: 'Vallée d\'ombre', desc: 'Une vallée où la température frôle le zéro absolu : cryopièges ×1,6.', kind: 'cryo', x: 1.6 },
+    { id: 'geyser', name: 'Geysers de deutérium', desc: 'De l\'eau lourde jaillit du sol : collisionneurs lunaires ×1,6.', kind: 'collune', x: 1.6 },
+    { id: 'ombre', name: 'Vallée d\'ombre', desc: 'Une vallée où la température frôle le zéro absolu : extraction du vide ×1,6.', kind: 'vide', x: 1.6 },
     { id: 'reseau', name: 'Réseau cristallin', desc: 'Une glace ordonnée sur des kilomètres : toutes les méthodes ×1,25.', all: 1.25 },
   ],
 };

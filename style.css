@@ -1902,3 +1902,40 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 #res .buff i { font-style: normal; font-size: 10px; opacity: .8; } #res .buff b { font-weight: 700; color: #fff1c4; } #res .buff em { font-style: normal; color: #c9b98a; font-size: 10px; }
 #res .buff s { position: absolute; left: 0; bottom: 0; height: 1px; background: #ffe08c; }
 #res .buff.bk-click { color: #6fe8ff; background: rgba(111, 232, 255, .1); border-color: rgba(111, 232, 255, .35); } #res .buff.bk-click b { color: #d4f8ff; } #res .buff.bk-click s { background: #6fe8ff; }
+
+/* ---------- v0.44 : poste de commande du système stellaire (fenêtre Production) ---------- */
+#pr-sys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0 10px 8px; flex: none; }
+#pr-sys[hidden] { display: none; }
+#pr-sys .psy { display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 6px; align-items: center; text-align: left;
+  padding: 5px 7px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .07); color: #cfd6e6; cursor: pointer; font: inherit; }
+#pr-sys .psy:hover { background: rgba(255, 255, 255, .06); }
+#pr-sys .psy i { grid-row: 1 / 3; font-style: normal; color: var(--c); font-size: 14px; text-align: center; }
+#pr-sys .psy b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pr-sys .psy em { font-style: normal; font-size: 10.5px; color: #8f9abb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pr-sys .psy.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+#pr-sys .psy.on em { color: #dfe6f6; }
+#pr-sys .psy.off { opacity: .55; }
+#pr-sys .psy.off i { color: #6d7695; }
+.sysc { border-left: 2px solid var(--c, #6d7695); background: rgba(255, 255, 255, .03); padding: 8px 10px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+.sysc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sysc-h b { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--c, #cfd6e6); }
+.sysc-h em { font-style: normal; font-size: 11px; color: #8f9abb; }
+.sysc p { margin: 0; font-size: 12px; color: #aab3cc; line-height: 1.4; }
+.sysc-m { display: flex; flex-wrap: wrap; gap: 4px; }
+.sysc-m span { font-size: 11px; padding: 2px 6px; background: rgba(255, 255, 255, .04); color: #cfd6e6; }
+.sysc-m span i { font-style: normal; margin-right: 4px; }
+.sysc-m span.mp { color: #7fffd4; box-shadow: inset 0 -1px 0 rgba(127, 255, 212, .4); }
+.sysc-m span.mn { color: #ff8a7a; box-shadow: inset 0 -1px 0 rgba(255, 138, 122, .35); }
+.sysc-w { font-size: 11.5px; color: #aab3cc; }
+.sysc-w b { color: #ffe08c; font-weight: 600; }
+.sysc.unexp .colo-b { align-self: flex-start; }
+/* La liste ne passe jamais en colonnes débordantes (une colonne qui défile, comme avant les puces de systèmes). */
+#pr-list { columns: auto; display: flex; flex-direction: column; gap: 0; }
+#pr-list > .grp { flex: none; }
+#pr-list > .sysc { margin-bottom: 8px; }
+#pr-sys .psy { padding: 4px 6px; column-gap: 5px; }
+#pr-sys .psy b { font-size: 11.5px; }
+.sysc .colo-b { color: #061018; background: var(--c, #6fe8ff); border: none; width: auto; padding: 7px 12px; font-size: 12px; }
+.sysc.unexp { --c: #6fe8ff; }
+.sysc .colo-b.off { background: rgba(255, 255, 255, .06); color: #8f9abb; cursor: default; }
+.sysc-m span { display: inline-flex; align-items: center; white-space: nowrap; flex: none; }

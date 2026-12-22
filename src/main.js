@@ -41,6 +41,7 @@ Scene.init(document.getElementById('scene'), {
   },
 });
 Scene.setView(state.view, true);
+Scene.setSelect((id) => UI.selectSystem(id));
 
 // Debug : la porte spatiale entièrement construite et chargée, pour la voir sans jouer la phase III.
 // Debug : voir le germe à différentes tailles, l'implosion et le trou de ver ouvert, sans jouer la phase III.
@@ -73,7 +74,7 @@ UI.init({
   },
 });
 function arriveP2() {
-  UI.phasePopup(1, 'Le système solaire s\'ouvre à vous. Berceau et la Lune continuent de produire et restent à développer : leurs méthodes nourrissent désormais celles du système. Recherchez une branche de l\'arbre, puis cliquez une planète pour la coloniser.');
+  UI.phasePopup(1, 'Le système solaire s\'ouvre à vous. Berceau et la Lune continuent de produire et restent à développer : leurs méthodes nourrissent désormais celles du système. Chaque planète est un système planétaire à développer comme Berceau : envoyez-y une sonde d\'exploration, puis bâtissez-y directement depuis la fenêtre Production, système par système, sans quitter cette vue.');
   state.view = 'system'; Scene.setView('system'); UI.setTab(); save();
 }
 // Partie d'essai qui vient de franchir une phase (tools/charger.html) : on rejoue l'arrivée.

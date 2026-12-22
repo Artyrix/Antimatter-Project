@@ -204,7 +204,7 @@ const LOCS = [
   { id: 'moon', name: 'Lune', icon: '☾', color: '#7fffd4' },
   { id: 'sun', name: 'Soleil', icon: '☀', color: '#ffe08c' },
   { id: 'system', name: 'Système', icon: '⊙', color: '#9fb4ff' },
-  ...PLANETS.map((p) => ({ id: p.id, name: p.name, icon: PTYPES[p.type].kinds[0].icon, color: PTYPES[p.type].color, colony: true })),
+  ...PLANETS.map((p) => ({ id: p.id, name: p.name, icon: PTYPES[p.type].icon, color: PTYPES[p.type].color, colony: true })),
   { id: 'porte', name: 'Trou de ver', icon: '◯', color: '#c6a8ff' },
 ];
 const LOC = Object.fromEntries(LOCS.map((l) => [l.id, l]));
@@ -252,9 +252,7 @@ const fmtPct = (x) => `${(x * 100).toLocaleString('fr-FR', { maximumFractionDigi
 
 let openRow = null;
 function prodHtml(loc, rows) {
-  const L = LOC[loc];
   let html = '';
-  if (L.colony && !colonized(loc)) html += colonyCard(PL[loc]);
   html += rows.map(({ b, known }) => {
     if (!known) return `<div class="it unk" ${b.tech ? 'data-tree="1"' : ''}><div class="ico">?</div>
       <div><div class="nm">Méthode inconnue</div><div class="sb">${b.tech ? `Recherche : ${T[b.tech].name}` : `Apparaît vers ${am(b.cost * 0.4)} produits`}</div></div><div></div></div>`;
@@ -275,29 +273,70 @@ function prodHtml(loc, rows) {
       <div class="mid"><div class="nm">${b.name}${state.auto[b.id] && canAuto(b) ? ' <i class="ab" title="Achat automatique">⚙</i>' : ''}</div><div class="sb"><span class="pr"></span></div><div class="shr">${pips(tier)}<s><i></i></s><em></em></div></div>
       ${b.id === 'dyson' ? '<button class="buy yardbtn" data-page="yard"><span>Par sondes</span><b>Au chantier</b></button>' : `<button class="buy" data-buy="${b.id}"><i></i><span></span><b></b></button>`}${more}</div>`;
   }).join('');
-  if (loc === 'system') {
-    html += PLANETS.filter((p) => !colonized(p.id)).map((p) => `<div class="plc${openPl === p.id ? ' on' : ''}" data-plo="${p.id}" style="--c:${state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695'}"><i></i><div><b>${p.name}</b><span>${state.explored.includes(p.id) ? PTYPES[p.type].name : 'Monde inexploré'}</span></div><div class="pls" data-pl="${p.id}"></div></div>${openPl === p.id ? colonyCard(p) : ''}`).join('');
-  }
   return html;
 }
-function colonyCard(p) {
-  const T0 = PTYPES[p.type], tech = T[`x-${p.type}`];
-  const can = canColonizeType(p.type);
+// Fiche d'un système planétaire en tête de la fenêtre : ce que son monde favorise, ses lunes, ce que l'exploration a révélé.
+const fmtX = (x) => `×${String(Math.round(x * 100) / 100).replace('.', ',')}`;
+function sysCard(p) {
+  const T0 = PTYPES[p.type];
   if (!state.explored.includes(p.id)) {
     const fl = state.yard.flights.find((f) => f.to === p.id);
-    return `<div class="colo unexp"><div class="colo-k">Monde inexploré</div><p>On ne sait presque rien de ${p.name}. Une sonde d'exploration, fabriquée au chantier stellaire, en révélera le type et les ressources ; on ne colonise qu'un monde exploré.</p>
-      ${state.survey[p.id] ? `<button class="colo-b" data-page="sys">Une sonde est en orbite : explorer ${p.name}</button>` : fl ? `<button class="colo-b off">Sonde en route · arrivée dans ${dur(fl.left)}</button>` : `<button class="colo-b" data-page="yard">Envoyer une sonde (chantier stellaire)</button>`}</div>`;
+    return `<div class="sysc unexp"><div class="sysc-h"><b>Système inexploré</b><em>${p.au.toLocaleString('fr-FR')} UA</em></div><p>On ne sait presque rien de ${p.name}. Une sonde d'exploration, fabriquée au chantier stellaire, révélera son monde et ses lunes. Une fois découvert, on y bâtit directement d'ici.</p>
+      ${state.survey[p.id] ? `<button class="colo-b" data-page="sys" data-sw="${p.id}">Une sonde est en orbite : explorer ${p.name}</button>` : fl ? `<button class="colo-b off">Sonde en route · arrivée dans ${dur(fl.left)}</button>` : `<button class="colo-b" data-page="yard">Envoyer une sonde (chantier stellaire)</button>`}</div>`;
   }
-  return `<div class="colo" style="--c:${T0.color}"><div class="colo-k">${T0.name}</div><p>${T0.desc}</p>
-    <div class="colo-m">${T0.kinds.map((k) => `<span>${k.icon} ${k.name}</span>`).join('')}</div>
-    ${can ? `<button class="colo-b" data-col="${p.id}">Coloniser ${p.name} · <span class="colo-c"></span></button>`
-      : `<button class="colo-b off" data-tree="1">À rechercher d'abord : ${tech.name} · ${pr(tech.cost)}</button>`}</div>`;
+  const w = state.worlds[p.id] || {}, tr = w.trait && traitOf(p.type, w.trait);
+  const mods = Object.entries(T0.mods).sort((a, b) => b[1] - a[1]).map(([k, x]) => `<span class="${x >= 1 ? 'mp' : 'mn'}">${B[k].icon} ${B[k].name.split(' ')[0]} ${fmtX(x)}</span>`).join('');
+  const moons = p.moons.length ? `${p.moons.length > 1 ? 'Lunes' : 'Lune'} : ${p.moons.map((m) => m.name).join(', ')}` : 'Sans lune';
+  return `<div class="sysc" style="--c:${T0.color}"><div class="sysc-h"><b>${T0.name}</b><em>${moons}</em></div>
+    <div class="sysc-m">${mods}</div>
+    ${w.rich || tr ? `<div class="sysc-w">${w.rich ? `Richesse <b>${fmtX(w.rich)}</b>` : ''}${tr ? ` · <b>${tr.name}</b> : ${tr.desc.split(' : ')[1] || tr.desc}` : ''}</div>` : ''}</div>`;
 }
 function planetStatus(p) {
-  if (colonized(p.id)) return `<b>${fmt(planetRate(p.id))} AM/s</b>`;
-  if (!state.explored.includes(p.id)) return state.survey[p.id] ? '<em class="ok">À explorer</em>' : state.yard.flights.some((f) => f.to === p.id) ? '<em>Sonde en route</em>' : '<em>Inexploré</em>';
-  if (!canColonizeType(p.type)) return '<em>À rechercher</em>';
-  return `<span class="${state.am < p.col ? 'red' : 'ok'}">Coloniser · ${am(p.col)}</span>`;
+  if (colonized(p.id)) return fmt(planetRate(p.id));
+  if (!state.explored.includes(p.id)) return state.survey[p.id] ? 'à explorer' : state.yard.flights.some((f) => f.to === p.id) ? 'sonde en route' : 'inexploré';
+  return 'découvert';
+}
+// ---------- Poste de commande (phase II) ----------
+// Une puce par système (l'étoile, Berceau, chaque planète) : on choisit le système ici ou d'un clic sur la vue du
+// système stellaire, et l'on y bâtit sans y aller. La caméra, elle, ne bouge pas.
+let psel = null;
+const sysChips = () => [{ id: 'sun', name: 'Soleil', icon: '☀', color: '#ffe08c' }, { id: 'planet', name: 'Berceau', icon: '◉', color: '#6fe8ff' },
+  ...PLANETS.map((p) => ({ id: p.id, name: p.name, icon: PTYPES[p.type].icon, color: PTYPES[p.type].color, p })),
+  ...(locOpen(LOC.porte) ? [{ id: 'porte', name: 'Trou de ver', icon: '◯', color: '#c6a8ff' }] : [])];
+function selOf() {
+  if (psel) return psel;
+  const v = state.view;
+  return v === 'moon' ? 'planet' : PL[v] || v === 'sun' || v === 'porte' ? v : 'planet';
+}
+export function selectSystem(id) { if (psel === id) return; psel = id; openRow = null; Sfx.tick(); refresh(); }
+const grp = (key, L, rows) => ({ key, name: L.name, icon: L.icon, color: L.color, rows });
+function chipGroups(id) {
+  if (id === 'planet') return ['planet', 'moon'].map((l) => grp(l, LOC[l], locRows(l)));
+  if (id === 'sun') return ['sun', 'system'].map((l) => grp(l, LOC[l], locRows(l))).filter((g) => g.rows.length);
+  if (id === 'porte') return [grp('porte', LOC.porte, locRows('porte'))];
+  const p = PL[id];
+  if (!p || !state.explored.includes(id)) return [];
+  const rows = locRows(id), T0 = PTYPES[p.type];
+  const g = [grp(id, { name: p.name, icon: T0.icon, color: T0.color }, rows.filter((r) => !r.b.onMoon))];
+  if (p.moons.length) g.push(grp(`${id}:moon`, { name: p.moons.map((m) => m.name).join(' · '), icon: '☾', color: '#7fffd4' }, rows.filter((r) => r.b.onMoon)));
+  return g;
+}
+const chipRate = (id) => (id === 'planet' ? LOC_RATE('planet') + LOC_RATE('moon') : id === 'sun' ? LOC_RATE('sun') + LOC_RATE('system') : id === 'porte' ? LOC_RATE('porte') : planetRate(id));
+function renderChips() {
+  const box = $('#pr-sys');
+  box.hidden = state.phase < 1;
+  if (box.hidden) return;
+  const sel = selOf(), chips = sysChips();
+  const sig = sel + chips.map((c) => c.id + (c.p ? planetStatus(c.p).replace(/[\d,.\s]/g, '') : '')).join();
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.innerHTML = chips.map((c) => { const off = c.p && !state.explored.includes(c.id);
+      return `<button class="psy${c.id === sel ? ' on' : ''}${off ? ' off' : ''}" data-psel="${c.id}" style="--c:${c.color}"><i>${c.icon}</i><b>${c.name}</b><em data-pst="${c.id}"></em></button>`; }).join('');
+  }
+  for (const e of box.querySelectorAll('[data-pst]')) {
+    const id = e.dataset.pst, P = PL[id], v = P && !colonized(id) ? planetStatus(P) : fmt(chipRate(id));
+    if (e.textContent !== v) e.textContent = v;
+  }
 }
 // Part de chaque méthode dans la production d'antimatière.
 function shares() {
@@ -313,14 +352,18 @@ function shares() {
 
 // Production : une seule fenêtre pour tout le système, une section repliable par astre, rangées en deux colonnes.
 let openPl = null;
+const rowsRate = (rows) => rows.reduce((a, { b, known }) => a + (known && b.res !== 'rp' ? (prodEach(b.id) || 0) * (state.owned[b.id] || 0) : 0), 0);
 const LOC_RATE = (loc) => locRows(loc).reduce((a, { b, known }) => a + (known && b.res !== 'rp' ? (prodEach(b.id) || 0) * (state.owned[b.id] || 0) : 0), 0);
 function renderList() {
-  const groups = LOCS.filter(locOpen).filter((l) => l.id === 'system' || locRows(l.id).length);
+  const ph2 = state.phase >= 1, sel = ph2 ? selOf() : null;
+  const groups = ph2 ? chipGroups(sel) : LOCS.filter(locOpen).filter((l) => locRows(l.id).length).map((l) => grp(l.id, l, locRows(l.id)));
+  renderChips();
   state.fold = state.fold || {};
   // Total et parts
   const sh = shares();
   $('#pr-tot').innerHTML = `+${fmt(netRate())}<i>AM/s</i>`;
-  const top = groups.filter((l) => l.id !== 'system').map((l) => { const v = LOC_RATE(l.id); return v > 0 && sh.sum ? `${l.name} ${Math.round((v / sh.sum) * 100)} %` : ''; }).filter(Boolean).join(' · ');
+  const tops = ph2 ? sysChips().map((c) => [c.name, chipRate(c.id)]) : groups.map((g) => [g.name, LOC_RATE(g.key)]);
+  const top = tops.filter(([, v]) => v > 0 && sh.sum).sort((a, b) => b[1] - a[1]).map(([n, v]) => `${n} ${Math.round((v / sh.sum) * 100)} %`).join(' · ');
   if ($('#pr-sh').textContent !== top) $('#pr-sh').textContent = top || 'Construisez une première méthode.';
   const barSig = sh.out.map((x) => `${x.b.id}:${Math.round((x.v / sh.sum) * 200)}`).join(',');
   const bar = $('#pr-bar');
@@ -331,18 +374,21 @@ function renderList() {
       + (rest > 0 ? `<i style="flex:${rest / sh.sum};background:#4a4660" title="Autres"></i>` : '');
   }
   // Sections
-  const sig = `${openRow}|${openPl}|${JSON.stringify(state.fold)}|${hasEffect('autotier')}|${state.explored.length}|${state.colonies.length}|${Object.keys(state.survey).length}|${state.yard.flights.length}|`
-    + groups.map((l) => l.id + ':' + locRows(l.id).map(({ b, known }) => { const nt = nextTier(b.id); return `${b.id}${known}${tierOf(b.id)}${nt ? nt.ready : ''}${canAuto(b)}${state.auto[b.id] ? 1 : 0}`; }).join(',')).join('|')
+  const sig = `${sel}|${openRow}|${openPl}|${JSON.stringify(state.fold)}|${hasEffect('autotier')}|${state.explored.length}|${state.colonies.length}|${Object.keys(state.survey).length}|${state.yard.flights.length}|`
+    + groups.map((l) => l.key + ':' + l.rows.map(({ b, known }) => { const nt = nextTier(b.id); return `${b.id}${known}${tierOf(b.id)}${nt ? nt.ready : ''}${canAuto(b)}${state.auto[b.id] ? 1 : 0}`; }).join(',')).join('|')
     + PLANETS.map((p) => canColonizeType(p.type)).join('');
   const list = $('#pr-list');
   if (list.dataset.sig !== sig) {
     list.dataset.sig = sig;
-    list.innerHTML = groups.map((l) => { const shut = !!state.fold[l.id];
-      return `<section class="grp${shut ? ' shut' : ''}" style="--c:${l.color}"><div class="grp-h" data-fold="${l.id}"><span class="ar">${shut ? '▸' : '▾'}</span><i>${l.icon}</i>${l.name}<em data-gt="${l.id}"></em></div>${shut ? '' : prodHtml(l.id, locRows(l.id))}</section>`; }).join('');
+    const card = ph2 && PL[sel] ? sysCard(PL[sel]) : '';
+    list.innerHTML = card + groups.map((l) => { const shut = !!state.fold[l.key];
+      return `<section class="grp${shut ? ' shut' : ''}" style="--c:${l.color}"><div class="grp-h" data-fold="${l.key}"><span class="ar">${shut ? '▸' : '▾'}</span><i>${l.icon}</i>${l.name}<em data-gt="${l.key}"></em></div>${shut ? '' : prodHtml(l.key, l.rows)}</section>`; }).join('');
   }
   for (const e of list.querySelectorAll('[data-gt]')) {
-    const id = e.dataset.gt, v = id === 'system' ? null : LOC_RATE(id), rp = locRows(id).find(({ b }) => b.res === 'rp');
-    const h = id === 'system' ? `${PLANETS.filter((p) => !colonized(p.id)).length} mondes` : `${fmt(v)} AM/s${rp && state.owned[rp.b.id] ? ` · ${fmt(prodEach(rp.b.id) * state.owned[rp.b.id])} PR/s` : ''}`;
+    const g = groups.find((x) => x.key === e.dataset.gt);
+    if (!g) continue;
+    const v = rowsRate(g.rows), rp = g.rows.find(({ b }) => b.res === 'rp');
+    const h = `${fmt(v)} AM/s${rp && state.owned[rp.b.id] ? ` · ${fmt(prodEach(rp.b.id) * state.owned[rp.b.id])} PR/s` : ''}`;
     if (e.textContent !== h) e.textContent = h;
   }
   for (const it of list.querySelectorAll('.it[data-id]')) {
@@ -371,10 +417,7 @@ function renderList() {
       if (ub) { const uu = U[ub.dataset.up]; ub.textContent = pr(uu.cost); ub.classList.toggle('no', state.rp < uu.cost); }
     }
   }
-  for (const el of list.querySelectorAll('[data-pl]')) { const h = planetStatus(PL[el.dataset.pl]); if (el.dataset.sig !== h) { el.innerHTML = h; el.dataset.sig = h; } }
-  const cc = list.querySelector('.colo-c');
-  if (cc && openPl) { const p = PL[openPl]; cc.textContent = am(p.col); cc.parentElement.classList.toggle('poor', state.am < p.col); }
-  $('#pr-hint').textContent = 'Un titre replie son astre ; une ligne montre le détail, les paliers et l\'achat automatique.';
+  $('#pr-hint').textContent = ph2 ? 'Choisissez un système ici ou d\'un clic sur la vue du système stellaire (double-clic : y aller). Un titre replie son astre.' : 'Un titre replie son astre ; une ligne montre le détail, les paliers et l\'achat automatique.';
 }
 
 function bindProd() {
@@ -396,7 +439,7 @@ function bindProd() {
     if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
     const pg = e.target.closest('[data-page]');
-    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && openPl) { sysSel = openPl; sysSig = ''; } openPage(pg.dataset.page); return; }
+    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && (pg.dataset.sw || openPl)) { sysSel = pg.dataset.sw || openPl; sysSig = ''; } openPage(pg.dataset.page); return; }
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     const bb = e.target.closest('[data-buy]');
@@ -407,6 +450,7 @@ function bindProd() {
     const it = e.target.closest('.it[data-id]');
     if (it) { openRow = openRow === it.dataset.id ? null : it.dataset.id; Sfx.tick(); refresh(); }
   });
+  $('#pr-sys').addEventListener('click', (e) => { const c = e.target.closest('[data-psel]'); if (c) selectSystem(c.dataset.psel); });
   $('#pr-list').addEventListener('change', (e) => {
     const a = e.target.closest('[data-auto]');
     if (a) { state.auto[a.dataset.auto] = a.checked; Sfx.tick(); save(); refresh(); }
@@ -1241,7 +1285,7 @@ function initGuide() {
 }
 const syncGuideOpt = () => { $('#gd-on').checked = !state.guide.off; };
 
-export function setTab() { listSig = ''; hideTip(); refresh(true); }
+export function setTab() { psel = null; listSig = ''; hideTip(); refresh(true); }
 
 // ---------- Pop-up ----------
 
@@ -1251,10 +1295,7 @@ function checkUnlocks() {
     if (!state.seen.includes(b.id) && revealed(b)) {
       state.seen.push(b.id);
       // Une méthode de planète ne se présente qu'une fois, sur la première planète où elle apparaît.
-      if (b.planet) {
-        if (state.seen.includes(`k:${b.kind}`)) continue;
-        state.seen.push(`k:${b.kind}`);
-      }
+      if (b.base) continue; // la même méthode qu'à Berceau, dans un autre système : rien de nouveau à présenter
       queue.push(() => methodPopup(b));
     }
   }
@@ -2383,21 +2424,23 @@ function worldCard(w) {
     return `<div class="wc">${head}<p>On ne sait presque rien de ce monde. ${fl ? 'Une sonde est en route.' : 'Envoyez une sonde d\'exploration depuis le chantier stellaire.'}</p>
       ${fl ? `<div class="wc-k">Sonde</div><div data-live="fl:${w}"></div>` : ''}${!state.survey[w] && !fl ? '<div class="wc-a"><button class="yb go" data-page="yard">Chantier stellaire</button></div>' : ''}</div>`;
   }
-  const tr = wd && wd.trait && traitOf(p.type, wd.trait), col = colonized(w), can = canColonizeType(p.type), tech = T[`x-${p.type}`];
+  const tr = wd && wd.trait && traitOf(p.type, wd.trait), col = colonized(w);
   const bs = BUILDINGS.filter((b) => b.planet === w);
   return `<div class="wc">${head}<p>${T0.desc}</p>
     <div class="wc-k">Propriétés</div>
     <div class="wc-prop"><span>Richesse <b class="${wd && wd.rich < 1 ? 'red' : 'ok'}">×${String(wd ? wd.rich : 1).replace('.', ',')}</b></span>${wd && !wd.auto ? `<span>Exploration ${Math.round((wd.q || 0) * 100)} %</span>` : wd && wd.auto ? '<span>Exploration automatique</span>' : ''}</div>
     ${tr ? `<div class="wc-trait"><b>✦ ${tr.name}</b><span>${tr.desc}</span></div>` : '<div class="wc-none">Aucun site remarquable trouvé.</div>'}
-    <div class="wc-k">Accepte</div><div class="wc-bs">${T0.kinds.map((k) => `<span><i>${k.icon}</i>${k.name}</span>`).join('')}</div>
+    <div class="wc-k">Ce monde favorise</div><div class="wc-bs">${Object.entries(T0.mods).sort((a, c) => c[1] - a[1]).map(([k, x]) => `<span class="${x >= 1 ? 'ok' : 'red'}"><i>${B[k].icon}</i>${B[k].name} ×${String(x).replace('.', ',')}</span>`).join('')}</div>
+    <div class="wc-k">Lunes</div><div>${p.moons.length ? p.moons.map((m) => m.name).join(', ') : 'Aucune : pas de méthode lunaire ici.'}</div>
     <div class="wc-k">Contraintes</div><div class="wc-no">✗ ${p.no}</div>
     ${col ? `<div class="wc-k">Colonie</div><div class="wc-big" data-live="wr:${w}"></div><div class="wc-bs">${bs.filter((b) => state.owned[b.id] > 0).map((b) => `<span><i>${b.icon}</i>${b.name} <em>${state.owned[b.id]}</em></span>`).join('') || '<em>aucune installation</em>'}</div>`
-      : `<div class="wc-k">Colonisation</div>${can ? `<button class="yb go" data-col="${w}">Coloniser · ${am(p.col)}</button>` : `<div class="wc-none">Recherche nécessaire : ${tech.name}</div>`}`}
-    <div class="wc-a"><button class="yb go" data-go3d="${w}">Voir en 3D</button></div></div>`;
+      : '<div class="wc-k">Colonie</div><div class="wc-none">Rien de bâti : choisissez ce système dans la fenêtre Production.</div>'}
+    <div class="wc-a"><button class="yb go" data-psel="${w}">Bâtir ici</button><button class="yb" data-go3d="${w}">Voir en 3D</button></div></div>`;
 }
 function onSysClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
+  if ((b = g('[data-psel]'))) { openPage(null); selectSystem(b.dataset.psel); return; }
   if ((b = g('[data-sw]'))) { sysSel = b.dataset.sw; Sfx.tick(); }
   else if ((b = g('[data-sv]'))) {
     const r0 = surveyClick(sysSel, +b.dataset.sv);
@@ -2628,6 +2671,7 @@ function goObjective(o) {
   if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(o.go.tech); if (p) centerTree(p[0], p[1]); } refresh(true); return; }
   if (o.go.page) { if (o.go.b) { instTab = o.go.b; instSig = ''; } openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
+  if (o.go.sys) { openPage(null); selectSystem(o.go.sys); }
 }
 
 // ---------- Ceinture d'astéroïdes ----------

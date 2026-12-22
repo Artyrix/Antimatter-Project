@@ -54,7 +54,7 @@ function buyBuildings() {
   }
 }
 function doColonize() {
-  for (const p of PLANETS) if (!colonized(p.id) && canColonizeType(p.type) && state.am >= p.col && state.phase >= 1) colonize(p.id);
+  // v0.44 : plus de colonisation, un système découvert se bâtit directement (buyBuildings).
 }
 
 // Les commandes, réglées comme un joueur attentif (pièges vidés toutes les CHORE secondes).

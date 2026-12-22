@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.43.2';
+export const VERSION = '0.44.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -173,7 +173,7 @@ export const BUILDINGS = [
 // Où se trouve chaque méthode (onglets de la fenêtre de production).
 const LOC = { laser: 'planet', magneto: 'planet', accel: 'planet', vide: 'planet', capteur: 'planet',
   labo: 'moon', catapulte: 'moon', collune: 'moon', dyson: 'sun', catalyseur: 'sun', observ: 'system', gate: 'porte', cond: 'porte', sonde: 'porte', ancre: 'porte' };
-for (const b of BUILDINGS) b.loc = LOC[b.id];
+for (const b of BUILDINGS) if (!b.base) b.loc = LOC[b.id];
 // Héritage : une échelle nourrit la suivante. Chaque exemplaire d'une méthode ancienne
 // augmente de pct la production de sa cible (une méthode, ou toutes les méthodes d'un type de planète).
 export const FEEDS = {
@@ -191,61 +191,46 @@ export const FEEDS = {
 // Les colonies, à leur tour, nourrissent l'étoile et le trou de ver.
 export const TYPE_FEEDS = { ardente: ['dyson', 0.002], rocheuse: ['gate', 0.002], gazeuse: ['catalyseur', 0.002], glacee: ['cond', 0.002] };
 
-// ---------- Phase II : planètes du système, par type ----------
-// Chaque type a trois méthodes ; chaque planète colonisée a ses propres exemplaires (prix et production × m).
+// ---------- Phase II : les systèmes planétaires ----------
+// Chaque planète du système stellaire est un système planétaire, comme Berceau et sa Lune : on y bâtit
+// les mêmes méthodes qu'en phase I. Son type favorise ou pénalise certaines méthodes (mods).
 export const PTYPES = {
-  ardente: { name: 'Planète ardente', short: 'Ardentes', color: '#ff8a5a',
-    desc: "Une surface à plusieurs centaines de degrés, sous une lumière écrasante : l'énergie est partout, il suffit de la capter.",
-    kinds: [
-      { k: 'four', icon: '☀', name: 'Fours solaires', unit: 'four', units: 'fours', desc: "Des miroirs concentrent la lumière de l'étoile sur des cibles : chaque impact crée des paires." },
-      { k: 'thermo', icon: '♨', name: 'Thermocouples géants', unit: 'puits', units: 'puits', desc: "Des puits plongent dans la roche en fusion et transforment l'écart de température en courant." },
-      { k: 'plasma', icon: '✹', name: 'Forges à plasma', unit: 'forge', units: 'forges', desc: "Un plasma chauffé au cœur d'une étoile artificielle produit directement des antiprotons." },
-    ] },
-  rocheuse: { name: 'Planète rocheuse', short: 'Rocheuses', color: '#d08a62',
-    desc: "Un monde de fer et de roche, sans air : idéal pour construire grand et creuser profond.",
-    kinds: [
-      { k: 'foreuse', icon: '⛏', name: 'Foreuses automatiques', unit: 'foreuse', units: 'foreuses', desc: "Elles extraient le fer et les métaux lourds qui servent de cibles aux faisceaux." },
-      { k: 'equat', icon: '◍', name: 'Accélérateur équatorial', unit: 'section', units: 'sections', desc: "Un anneau d'accélérateur qui fait le tour de la planète, posé à même le sol." },
-      { k: 'noyau', icon: '◉', name: 'Dynamo du noyau', unit: 'dynamo', units: 'dynamos', desc: "On relance le noyau métallique de la planète : son champ magnétique devient un piège géant." },
-    ] },
-  gazeuse: { name: 'Géante gazeuse', short: 'Gazeuses', color: '#ffc48c',
-    desc: "Une atmosphère sans fond d'hydrogène et une magnétosphère immense : un réservoir de carburant et de particules.",
-    kinds: [
-      { k: 'moisson', icon: '♃', name: 'Moissonneurs gazeux', unit: 'moissonneur', units: 'moissonneurs', desc: "Des vaisseaux plongent dans l'atmosphère et remontent l'hydrogène des faisceaux." },
-      { k: 'ceinture', icon: '◎', name: 'Pièges de radiation', unit: 'piège', units: 'pièges', desc: "La magnétosphère géante retient des antiprotons par milliards ; on les cueille dans les ceintures." },
-      { k: 'siphon', icon: '⇣', name: 'Siphon métallique', unit: 'siphon', units: 'siphons', desc: "On pompe l'hydrogène métallique des profondeurs, sous une pression de millions de bars." },
-    ] },
-  glacee: { name: 'Géante de glace', short: 'Glacées', color: '#a8d8ff',
-    desc: "Loin de l'étoile, tout est froid : l'antimatière s'y conserve sans perte, et les glaces cachent du deutérium.",
-    kinds: [
-      { k: 'cryo', icon: '❄', name: 'Cryopièges', unit: 'cryopiège', units: 'cryopièges', desc: "Des pièges refroidis presque au zéro absolu stockent l'antimatière sans aucune fuite." },
-      { k: 'deut', icon: '◇', name: 'Puits de deutérium', unit: 'puits', units: 'puits', desc: "Les glaces profondes sont riches en deutérium, le carburant des collisionneurs." },
-      { k: 'super', icon: '❅', name: 'Supraconducteurs naturels', unit: 'réseau', units: 'réseaux', desc: "Le froid ambiant rend tout supraconducteur : des aimants à l'échelle de la planète." },
-    ] },
+  ardente: { name: 'Planète ardente', short: 'Ardentes', color: '#ff8a5a', icon: '☀',
+    desc: "Une surface à plusieurs centaines de degrés, sous une lumière écrasante : l'énergie est partout, mais rien de froid ne tient.",
+    mods: { laser: 1.6, accel: 1.2, magneto: 0.4, vide: 0.9, capteur: 0.8 } },
+  rocheuse: { name: 'Planète rocheuse', short: 'Rocheuses', color: '#d08a62', icon: '⛏',
+    desc: "Un monde de fer et de roche, sans air : idéal pour construire grand et lancer depuis ses lunes.",
+    mods: { accel: 1.5, catapulte: 1.6, collune: 1.3, magneto: 0.6, capteur: 1.2 } },
+  gazeuse: { name: 'Géante gazeuse', short: 'Gazeuses', color: '#ffc48c', icon: '♃',
+    desc: "Une atmosphère sans fond et une magnétosphère immense : un piège naturel à antiprotons, mais les faisceaux s'y perdent.",
+    mods: { magneto: 2.2, capteur: 1.4, laser: 0.5, accel: 0.8, labo: 1.3 } },
+  glacee: { name: 'Géante de glace', short: 'Glacées', color: '#a8d8ff', icon: '❄',
+    desc: "Loin de l'étoile, tout est froid : les aimants deviennent supraconducteurs et le vide se tient tranquille, mais la lumière manque.",
+    mods: { vide: 1.6, magneto: 1.3, collune: 1.5, laser: 0.7, catapulte: 0.8 } },
 };
-// Planètes colonisables. m : multiplicateur de prix et de production ; col : prix de la colonisation.
+// Systèmes planétaires. m : rang du système (prix et production des méthodes × SYS_K[m]) ; col : ancien prix de colonie
+// (gardé pour les vieilles sauvegardes) ; moons : ses lunes (sans lune, pas de méthode lunaire).
 export const PLANETS = [
-  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5, au: 0.39, temp: 430, g: 0.38, no: 'Trop chaud pour les pièges froids et les supraconducteurs.' },
-  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6, au: 0.72, temp: 460, g: 0.9, no: 'Une atmosphère acide écrasante : rien de fragile ne tient au sol.' },
-  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7, au: 1.52, temp: -60, g: 0.38, no: 'Sans air ni eau : aucune méthode liquide ou gazeuse.' },
-  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8, au: 2.9, temp: -150, g: 2.5, no: 'Pas de sol : tout flotte ou plonge dans l\'atmosphère.' },
-  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9, au: 4.3, temp: -200, g: 1.1, no: 'Trop froid pour les fours et les forges à plasma.' },
+  { id: 'hephaistos', name: 'Héphaïstos', type: 'ardente', m: 1, col: 3e5, au: 0.39, temp: 430, g: 0.38, moons: [], no: 'Trop chaud pour les pièges froids et les supraconducteurs.' },
+  { id: 'cendre', name: 'Cendre', type: 'ardente', m: 3, col: 3e6, au: 0.72, temp: 460, g: 0.9, moons: [], no: 'Une atmosphère acide écrasante : rien de fragile ne tient au sol.' },
+  { id: 'ferrum', name: 'Ferrum', type: 'rocheuse', m: 10, col: 3e7, au: 1.52, temp: -60, g: 0.38, moons: [{ id: 'crainte', name: 'Crainte' }, { id: 'effroi', name: 'Effroi' }], no: 'Sans air ni eau : aucune méthode liquide ou gazeuse.' },
+  { id: 'colosse', name: 'Colosse', type: 'gazeuse', m: 30, col: 3e8, au: 2.9, temp: -150, g: 2.5, moons: [{ id: 'io2', name: 'Brasier' }, { id: 'calypso', name: 'Calypso' }], no: 'Pas de sol : tout flotte ou plonge dans l\'atmosphère.' },
+  { id: 'glacis', name: 'Glacis', type: 'glacee', m: 100, col: 3e9, au: 4.3, temp: -200, g: 1.1, moons: [{ id: 'nacre', name: 'Nacre' }], no: 'Trop froid pour les fours et les forges à plasma.' },
 ];
-const KIND_BASE = [{ cost: 4e5, prod: 150 }, { cost: 5e6, prod: 1100 }, { cost: 6e7, prod: 8000 }];
-const KIND_TIERS = [
-  ['Automatisation', 'Les installations tournent sans équipage.'],
-  ['Production en série', 'Les usines locales fabriquent les pièces.'],
-  ['Réseau planétaire', 'Toutes les installations partagent leur énergie.'],
-  ['Optimisation locale', 'Chaque installation est adaptée à son terrain.'],
-  ['Planète-usine', 'La planète entière travaille.'],
-];
+// Échelle d'un système (prix et production de ses méthodes, par rapport à Berceau). P2X s'y ajoute plus bas.
+export const SYS_K = (m) => 300 * Math.pow(m, 1.5);
+const PLANET_METHODS = ['laser', 'magneto', 'accel', 'vide', 'capteur'];
+export const MOON_METHODS = ['labo', 'catapulte', 'collune'];
+export const methodMod = (p, base) => PTYPES[p.type].mods[base] || 1;
 for (const P of PLANETS) {
-  const T = PTYPES[P.type];
-  T.kinds.forEach((K, i) => BUILDINGS.push({
-    id: `${P.id}-${K.k}`, phase: 1, planet: P.id, loc: P.id, ptype: P.type, kind: K.k, ki: i,
-    icon: K.icon, color: T.color, cost: KIND_BASE[i].cost * P.m, prod: KIND_BASE[i].prod * P.m,
-    name: K.name, unit: K.unit, units: K.units, desc: K.desc, tiers: KIND_TIERS,
-  }));
+  const k = SYS_K(P.m);
+  for (const id of [...PLANET_METHODS, ...(P.moons.length ? MOON_METHODS : [])]) {
+    const b0 = BUILDINGS.find((x) => x.id === id), onMoon = MOON_METHODS.includes(id);
+    // Les laboratoires d'ailleurs ne font pas exploser la recherche : leur rendement suit la racine de l'échelle.
+    const kp = b0.res === 'rp' ? Math.sqrt(k) * +(globalThis.process?.env?.LAB || 0.15) : k;
+    BUILDINGS.push({ ...b0, id: `${P.id}-${id}`, phase: 1, planet: P.id, base: id, onMoon, ptype: P.type, loc: P.id,
+      cost: b0.cost * k, prod: b0.prod * kp * methodMod(P, id) });
+  }
 }
 
 // Couleur du faisceau laser selon le nombre d'améliorations des lasers (0 à 5).
@@ -395,16 +380,16 @@ export const SYS_LANES = [
 // Racine de chaque branche du système : la technologie de Berceau qui y mène.
 const SYS_ROOT = { ardente: 'o-fel', rocheuse: 'a-mine', gazeuse: 'm-penning', glacee: 'm-supra' };
 const typeLane = (lane, type, ic, c, names) => [
-  { id: `x-${type}`, lane, col: 0, cost: c[0], req: [SYS_ROOT[type]], effect: { colonize: type }, icon: ic[0],
-    name: names[0][0], desc: `${names[0][1]} Permet de coloniser les planètes de ce type.` },
-  { id: `x-${type}-2`, lane, col: 1, off: 0, cost: c[1], req: [`x-${type}`], effect: { kind: 1, type }, icon: ic[1],
-    name: names[1][0], desc: `${names[1][1]} Débloque la deuxième méthode de ces planètes.` },
+  { id: `x-${type}`, lane, col: 0, cost: c[0], req: [SYS_ROOT[type]], effect: { ptype: type, x: 1.5 }, icon: ic[0],
+    name: names[0][0], desc: `${names[0][1]} Méthodes des ${PTYPES[type].short.toLowerCase()} ×1,5.` },
+  { id: `x-${type}-2`, lane, col: 1, off: 0, cost: c[1], req: [`x-${type}`], effect: { ptype: type, x: 1.5 }, icon: ic[1],
+    name: names[1][0], desc: `${names[1][1]} Méthodes des ${PTYPES[type].short.toLowerCase()} ×1,5.` },
   { id: `x-${type}-m`, lane, col: 2, off: -0.32, cost: c[2], req: [`x-${type}-2`], effect: { ptype: type, x: 2 }, icon: '▲',
-    name: names[2][0], desc: `${names[2][1]} Production de ces planètes ×2.` },
-  { id: `x-${type}-3`, lane, col: 2, off: 0.32, cost: c[3], req: [`x-${type}-2`], effect: { kind: 2, type }, icon: ic[2],
-    name: names[3][0], desc: `${names[3][1]} Débloque la troisième méthode de ces planètes.` },
+    name: names[2][0], desc: `${names[2][1]} Méthodes des ${PTYPES[type].short.toLowerCase()} ×2.` },
+  { id: `x-${type}-3`, lane, col: 2, off: 0.32, cost: c[3], req: [`x-${type}-2`], effect: { ptype: type, x: 1.5 }, icon: ic[2],
+    name: names[3][0], desc: `${names[3][1]} Méthodes des ${PTYPES[type].short.toLowerCase()} ×1,5.` },
   { id: `d-${type}`, lane, col: 3, off: 0, cost: c[4], req: [`x-${type}-m`, `x-${type}-3`], effect: { doctrine: type, ptype: type, x: 4 }, icon: '✪',
-    name: names[4][0], desc: `${names[4][1]} Production de ces planètes ×4. Une seule doctrine à la fois : en choisir une autre remplace celle-ci.` },
+    name: names[4][0], desc: `${names[4][1]} Méthodes des ${PTYPES[type].short.toLowerCase()} ×4. Une seule doctrine à la fois : en choisir une autre remplace celle-ci.` },
 ];
 export const SYS_COST_K = 20;
 export const SYS_TECHS = [
@@ -554,7 +539,9 @@ for (const t of TECHS) { t.cost = nice(t.cost * BAL.tech * (2 + Math.pow(t.cost,
 for (const [id, c] of Object.entries(BAL.cost)) T0[id].cost = c;
 for (const u of UPGRADES) if (B0[u.b].phase === 0) u.cost = nice(u.cost * BAL.tier);
 BUILDINGS.find((b) => b.id === 'labo').prod *= BAL.lab;
-for (const b of BUILDINGS) if (b.phase >= 1) { b.cost *= P2X; if (!b.res) b.prod *= P2X; }
+// Les méthodes des systèmes planétaires profitent déjà des recherches de Berceau : leur production n'est pas mise à l'échelle P2X.
+const SYS_PK = +(globalThis.process?.env?.SYS_PK || 0.3);
+for (const b of BUILDINGS) if (b.phase >= 1) { b.cost *= P2X; if (!b.res) b.prod *= b.base ? SYS_PK : P2X; }
 for (const p of PLANETS) p.col *= P2X;
 for (let i = 1; i < PHASES.length; i++) PHASES[i].goal *= P2X;
 // Fin de phase I : l'expédition demande d'avoir fait le tour de Berceau et de la Lune.
@@ -569,5 +556,5 @@ export const ALL_TECHS = [...TECHS, ...SYS_TECHS];
 for (const t of ALL_TECHS) {
   if (t.unlock) BUILDINGS.find((b) => b.id === t.unlock).tech = t.id;
 }
-// Méthodes des planètes : la première vient avec la colonisation, les deux autres avec l'arbre.
-for (const b of BUILDINGS) if (b.planet && b.ki > 0) b.tech = `x-${b.ptype}-${b.ki + 1}`;
+// Méthodes des systèmes planétaires : la même recherche qu'à Berceau.
+for (const b of BUILDINGS) if (b.base) b.tech = BUILDINGS.find((x) => x.id === b.base).tech;

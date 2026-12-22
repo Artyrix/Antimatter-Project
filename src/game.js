@@ -5,7 +5,7 @@ import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal }
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
 import { mineFleet, minesOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
-import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS } from './data.js';
+import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS, P2X } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
 // Parties d'essai : #slot-<nom> joue sur une sauvegarde à part (chargée par tools/charger.html), jamais la vraie.
@@ -35,8 +35,12 @@ export const state = fresh();
 let cache = null;
 export const invalidate = () => { cache = null; };
 
+// Les méthodes des systèmes planétaires partagent les recherches et les réglages de leur méthode de Berceau.
+const COPIES = {};
+for (const b of BUILDINGS) if (b.base) (COPIES[b.base] ||= []).push(b.id);
 function compute() {
   const bm = Object.fromEntries(BUILDINGS.map((b) => [b.id, 1]));
+  const mulAll = (id, x) => { if (bm[id] === undefined) return; bm[id] *= x; for (const c of COPIES[id] || []) bm[c] *= x; };
   let global = 1, clickMult = 1, clickPct = 0;
   for (const id of state.ups) {
     const u = U[id];
@@ -50,11 +54,11 @@ function compute() {
   for (const id of state.techs) {
     const e = T[id] && T[id].effect;
     if (!e || typeof e !== 'object') continue;
-    if (e.mult) bm[e.mult] *= e.x;
+    if (e.mult) mulAll(e.mult, e.x);
     if (e.global) global *= e.global;
     if (e.clickpct) clickPct += e.clickpct;
     if (e.click) clickMult *= e.click;
-    if (e.syn) bm[e.syn] *= 1 + e.pct * state.owned[e.per];
+    if (e.syn) mulAll(e.syn, 1 + e.pct * state.owned[e.per]);
     if (e.ptype) for (const b of BUILDINGS) if (b.ptype === e.ptype) bm[b.id] *= e.x;
     if (e.colony) global *= 1 + e.colony * state.colonies.length;
     if (e.home) for (const b of BUILDINGS) if (b.phase === 0 && !b.res) bm[b.id] *= e.home;
@@ -63,7 +67,7 @@ function compute() {
   const feed = (target, pct, n) => {
     if (!n) return;
     if (target.startsWith('ptype:')) { const ty = target.slice(6); for (const b of BUILDINGS) if (b.ptype === ty) bm[b.id] *= 1 + pct * n; }
-    else bm[target] *= 1 + pct * n;
+    else mulAll(target, 1 + pct * n);
   };
   for (const [src, [target, pct]] of Object.entries(FEEDS)) feed(target, pct, state.owned[src]);
   for (const [ty, [target, pct]] of Object.entries(TYPE_FEEDS)) {
@@ -73,18 +77,18 @@ function compute() {
   // Hauts faits : +1 % de production chacun.
   global *= 1 + 0.01 * (state.ach ? state.ach.length : 0);
   // Commandes des méthodes (recette, zone visée, surrégime, axe des laboratoires).
-  for (const id of ['laser', 'magneto', 'accel', 'collune', 'catapulte', 'labo']) bm[id] *= sysMult(state, id);
+  for (const id of ['laser', 'magneto', 'accel', 'collune', 'catapulte', 'labo']) mulAll(id, sysMult(state, id));
   // Propriétés des mondes explorés : leur richesse et leur site remarquable.
   for (const b of BUILDINGS) {
     const w = b.planet && state.worlds[b.planet];
     if (!w) continue;
     bm[b.id] *= w.rich || 1;
     const tr = w.trait && traitOf(b.ptype, w.trait);
-    if (tr) bm[b.id] *= tr.all || (tr.kind === b.kind ? tr.x : 1);
+    if (tr) bm[b.id] *= tr.all || (tr.kind === b.base ? tr.x : 1);
   }
   // Minerais de la ceinture : terres rares au collisionneur, glace aux colonies.
   const on = state.oreOn || {};
-  if (on.rare) bm.collune *= 1.5;
+  if (on.rare) mulAll('collune', 1.5);
   // Essaim de Dyson : réseau de panneaux voisins et cases d'éruption.
   bm.dyson *= dysonMult(state);
   if (on.glace) for (const b of BUILDINGS) if (b.planet) bm[b.id] *= 1.3;
@@ -137,7 +141,7 @@ export function costOf(b, q = 1) {
 // (Passer une phase n'en ferme aucune : chaque échelle s'ajoute aux précédentes.)
 export function available(b) {
   if (b.phase > state.phase) return false;
-  if (b.planet) return colonized(b.planet) && (b.ki === 0 || hasTech(b.tech));
+  if (b.planet) return state.explored.includes(b.planet) && (!b.tech || hasTech(b.tech)); // un système découvert se bâtit tout de suite
   if (b.tech) return hasTech(b.tech);
   return true;
 }
@@ -152,6 +156,9 @@ export function buy(id, q = 1) {
   const c = costOf(B[id], q);
   if (state.am < c) return false;
   state.am -= c; state.owned[id] += q; invalidate();
+  // Premier bâtiment d'un système planétaire : il devient une colonie (une équipe de plus).
+  const pl = B[id].planet;
+  if (pl && !state.colonies.includes(pl)) { state.colonies.push(pl); state.newColony = pl; }
   return true;
 }
 
@@ -340,7 +347,7 @@ export function tick(dt) {
 }
 // ---------- Chantier stellaire et sondes ----------
 export const beltOpen = () => hasTech('g-minage');
-export const yardOpen = () => hasTech('l-nav');
+export const yardOpen = () => state.phase >= 1; // le chantier n'ouvre qu'une fois l'expédition partie
 export const yardLv = (loc) => state.yard.lv[loc] || 0;
 // Lieux où un chantier peut être bâti : Berceau, puis chaque colonie.
 export const yardSites = () => (yardOpen() ? ['planet', ...state.colonies] : []);
@@ -446,6 +453,19 @@ export function expand() {
   return true;
 }
 
+// v0.44 : les méthodes propres à chaque type de monde sont remplacées par celles de Berceau ; on rembourse ce qui était bâti.
+const OLD_KINDS = ['four', 'thermo', 'plasma', 'foreuse', 'equat', 'noyau', 'moisson', 'ceinture', 'siphon', 'cryo', 'deut', 'super'];
+export let refundedKinds = 0;
+function refundKinds() {
+  for (const [id, n] of Object.entries(state.owned)) {
+    if (B[id] || !n) { if (!B[id]) delete state.owned[id]; continue; }
+    const [pid, k] = id.split('-'), p = PL[pid], ki = OLD_KINDS.indexOf(k) % 3;
+    if (p && ki >= 0) { const c0 = [4e5, 5e6, 6e7][ki] * p.m * P2X; refundedKinds += c0 * (Math.pow(1.18, n) - 1) / 0.18; }
+    delete state.owned[id];
+  }
+  state.am += refundedKinds;
+}
+
 export function save() {
   state.last = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* stockage plein ou refusé */ }
@@ -477,6 +497,7 @@ export function load() {
     state.ups = state.ups.map((u) => u.replace(/^gazier-/, 'colosse-moisson-'));
   }
   delete state.owned.gazier;
+  refundKinds();
   if (state.techs.includes('t-dys') && !state.techs.includes('e-helio')) state.techs.push('e-helio');
   // Alpha : la galaxie est retirée ; une partie qui l'avait atteinte revient au trou de ver ouvert.
   if (state.phase > MAX_PHASE) { state.phase = MAX_PHASE; state.wormOpen = true; state.alphaDone = true; }

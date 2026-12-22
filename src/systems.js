@@ -319,13 +319,14 @@ export function setCargo(s, k, d, slots) {
 }
 export function setCrew(s, k, d) { const n = s.crew[k] + d; if (n < 0 || (d > 0 && crewUsed(s) >= crewMax(s))) return false; s.crew[k] = n; return true; }
 export function probeAvail(s, k, hasTech) { const P = PROBES[k]; return !P.tech || hasTech(P.tech); }
-// Exploration : chaque monde exploré (ou visé) rend la suivante dix fois plus chère.
+// Exploration : chaque monde exploré (ou visé) rend la suivante EXPLO_X fois plus chère (un système à la fois, pas tous d'un coup).
+export const EXPLO_X = +(globalThis.process?.env?.EXPLO_X || 40);
 export function probeCost(s, k, dysonCost) {
   if (k === 'dyson') return { am: dysonCost, parts: PROBES.dyson.parts };
   if (k === 'mine') return { am: PROBES.mine.am, parts: PROBES.mine.parts };
   const n = s.explored.length + Object.keys(s.survey || {}).length
     + s.yard.queue.filter((q) => q.k === 'explo').length + s.yard.line.filter((q) => q && q.k === 'explo').length + s.yard.hangar.explo + s.yard.flights.filter((f) => f.k === 'explo').length;
-  return { am: PROBES.explo.am * Math.pow(10, n), parts: { p: PROBES.explo.parts.p * (1 + n) } };
+  return { am: PROBES.explo.am * Math.pow(EXPLO_X, n), parts: { p: PROBES.explo.parts.p * (1 + n) } };
 }
 export function canPay(s, cost) { return s.am >= cost.am && Object.entries(cost.parts).every(([p, n]) => s.part[p] >= n); }
 export function pay(s, cost) { s.am -= cost.am; for (const [p, n] of Object.entries(cost.parts)) s.part[p] -= n; }

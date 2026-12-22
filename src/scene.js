@@ -512,6 +512,8 @@ function bindWheelNav(cv) {
 }
 const PLANET_NAME = (id) => (bodies[id] ? bodies[id].def.name : id);
 
+let selectCb = null, lastSel = { id: null, t: 0 };
+export function setSelect(cb) { selectCb = cb; }
 function bindPointer() {
   const cv = renderer.domElement;
   bindWheelNav(cv);
@@ -525,7 +527,17 @@ function bindPointer() {
     if (moved >= 6 || trans) return;
     const t = target(e.clientX, e.clientY);
     if (!t) return;
+    // Vue du système stellaire : un clic choisit le système dans la fenêtre Production, un double-clic y emmène.
+    if (t.go && view === 'system' && selectCb) {
+      const now = performance.now();
+      if (lastSel.id === t.go && now - lastSel.t < 450) { lastSel = { id: null, t: 0 }; onViewCb(t.go); return; }
+      lastSel = { id: t.go, t: now };
+      selectCb(t.go);
+      showNavHint(`${LABEL[t.go] || PLANET_NAME(t.go)} · double-clic pour y aller`);
+      return;
+    }
     if (t.go) { onViewCb(t.go); return; }
+    if (view === 'system' && selectCb && t.hit.object === sun) selectCb('sun');
     if (t.hit.object === home.mesh) inst.strike(t.hit.point.clone());
     else if (view === 'system') pulse = 1;
     onClickCb(e.clientX, e.clientY);
