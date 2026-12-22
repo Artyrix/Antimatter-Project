@@ -1,10 +1,10 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.41.0';
+export const VERSION = '0.42.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
-  { id: 'planete', num: 'I', name: 'Planète', goal: 4000, next: 'le système solaire', cta: 'Étendre au système solaire' },
+  { id: 'planete', num: 'I', name: 'Planète', goal: 1.2e7, next: 'le système solaire', cta: 'Lancer l\'expédition' },
   { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'le trou de ver', cta: 'Viser au-delà du système' },
   { id: 'porte', num: 'III', name: 'Trou de ver', goal: 5e12, next: 'la galaxie', cta: 'Faire imploser le germe' },
   { id: 'galaxie', num: 'IV', name: 'Galaxie', goal: 1e14, next: 'l\'amas de galaxies', cta: '' },
@@ -363,7 +363,7 @@ export const TECHS = [
   { id: 'l-auto', lane: 4, cost: 2500, req: ['t-orb'], effect: 'auto0', icon: '⚙', color: '#7fffd4',
     name: 'Chantiers automatiques', desc: "Des robots construisent seuls sur Berceau et la Lune. Activez l'achat automatique méthode par méthode : il ne dépense jamais plus de 10 % de votre stock." },
   { id: 'l-nav', lane: 4, cost: 6000, req: ['t-orb', 'th-dirac'], effect: 'nav', icon: '➹', color: '#8fd8e8',
-    name: 'Navigation interplanétaire', desc: "Des trajectoires, des moteurs et des cargos capables d'atteindre les autres mondes. Elle ouvre la voie vers le système solaire et le chantier stellaire de Berceau, où l'on fabrique les sondes." },
+    name: 'Expédition interplanétaire', desc: "Le grand projet de Berceau : des moteurs, des trajectoires et un vaisseau capables d'atteindre les autres mondes. Il faut avoir fait le tour de Berceau et de la Lune, puis réunir une énorme quantité d'antimatière pour le carburant : l'expédition ouvre le système solaire." },
   { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
   { id: 'au-fin', lane: 4, cost: 7000, req: ['l-auto'], effect: 'autoplus_b', icon: '⚙', color: '#6fe8ff',
@@ -541,6 +541,26 @@ function catOf(t) {
 // Recherches du système : à l'échelle des points produits à ce stade (le trou de ver a déjà ses prix).
 for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; if (!t.p3 && t.id !== 'w-germe') t.cost *= SYS_COST_K; }
 for (const t of [...TECHS, ...SYS_TECHS]) t.cat = catOf(t);
+// ---------- Équilibrage de la phase I ----------
+// tech : multiplicateur des coûts de l'arbre I ; need : production minimale (AM/s) pour lancer une recherche
+// qui ouvre un module (on garde chaque outil le temps de l'apprendre avant le suivant).
+// P2X : la phase I dure ~3 h et finit bien plus haut qu'avant ; tout ce qui se paie en AM à partir du système
+// (méthodes, colonies, chantier, sondes, objectifs) est mis à la même échelle.
+export const P2X = +(globalThis.process?.env?.P2X || 30);
+export const BAL = { tier: +(globalThis.process?.env?.KU || 4), lab: +(globalThis.process?.env?.LAB || 0.15), tech: +(globalThis.process?.env?.KT || 1), need: JSON.parse(globalThis.process?.env?.NEED || '{"t-mag":22,"t-part":800,"t-qed":5600,"t-orb":28000,"t-col":200000,"t-capt":700000}'), cost: JSON.parse(globalThis.process?.env?.COST || '{}') };
+const T0 = Object.fromEntries(TECHS.map((t) => [t.id, t]));
+const nice = (v) => { const m = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.round(v / m) * m; };
+for (const t of TECHS) { t.cost = nice(t.cost * BAL.tech * (2 + Math.pow(t.cost, 0.35))); if (BAL.need[t.id]) t.need = BAL.need[t.id]; }
+for (const [id, c] of Object.entries(BAL.cost)) T0[id].cost = c;
+for (const u of UPGRADES) if (B0[u.b].phase === 0) u.cost = nice(u.cost * BAL.tier);
+BUILDINGS.find((b) => b.id === 'labo').prod *= BAL.lab;
+for (const b of BUILDINGS) if (b.phase >= 1) { b.cost *= P2X; if (!b.res) b.prod *= P2X; }
+for (const p of PLANETS) p.col *= P2X;
+for (let i = 1; i < PHASES.length; i++) PHASES[i].goal *= P2X;
+// Fin de phase I : l'expédition demande d'avoir fait le tour de Berceau et de la Lune.
+T0['l-nav'].req = ['p-cpt', 't-capt', 'l-reseau', 'l-auto'];
+// L'automatisation n'arrive qu'avec les accélérateurs : trois ou quatre outils à régler en même temps.
+for (const id of ['o-autovis', 'm-transfert']) TECHS.find((t) => t.id === id).req.push('t-part');
 
 // Anciennes améliorations (grille retirée) → technologies équivalentes, pour les parties en cours.
 export const OLD_UPS = { 'clic-1': 'o-point', 'clic-2': 'o-femto', 'clic-3': 'o-femto', 'clic-4': 'o-visee', 'clic-5': 'o-visee',

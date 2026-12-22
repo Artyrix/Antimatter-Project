@@ -212,7 +212,7 @@ function pumpQueue() {
 // Une seule recherche à la fois : les points sont dépensés au lancement, la technologie arrive à la fin.
 export function research(id) {
   const t = T[id];
-  if (!t || state.res || techStatus(t) !== 'open' || state.rp < t.cost) return false;
+  if (!t || state.res || techStatus(t) !== 'open' || state.rp < t.cost || (t.need && rate() < t.need)) return false;
   state.rp -= t.cost;
   const dur = researchTime(t);
   state.res = { id, dur, left: dur };

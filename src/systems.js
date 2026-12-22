@@ -1,4 +1,5 @@
 import { freshVac, vacYield, vacAuto, vacNowOf } from './vacuum.js';
+import { P2X } from './data.js';
 // Commandes des méthodes (phase I) et Chantier stellaire : tout se règle à la main, puis s'automatise.
 // Fonctions pures sur l'état (pas d'import de game.js : il les appelle).
 //  - Extraction du vide : produit des particules, on choisit lesquelles favoriser.
@@ -88,18 +89,18 @@ export const obsMult = (s) => 1 + 0.1 * s.crew.obs;
 export const campMult = (s) => 1 + 0.9 * (1 - Math.exp(-(s.camp || 0) / 900));
 
 export const PROBES = {
-  explo: { name: 'Sonde d\'exploration', icon: '⌖', c: '#8fd8e8', build: 60, am: 5e4, parts: { p: 150 },
+  explo: { name: 'Sonde d\'exploration', icon: '⌖', c: '#8fd8e8', build: 60, am: 5e4 * P2X, parts: { p: 150 },
     desc: 'Elle part révéler un monde du système : son type, sa ressource. On ne colonise qu\'un monde exploré.' },
   dyson: { name: 'Sonde de l\'essaim de Dyson', icon: '✺', c: '#ffe08c', build: 25, parts: { e: 80 }, tech: 't-dys',
     desc: 'Un collecteur qui va se mettre en orbite autour de l\'étoile : chaque sonde arrivée agrandit l\'essaim de Dyson.' },
-  mine: { name: 'Sonde de minage', icon: '⛏', c: '#d8c39a', build: 40, am: 2e6, parts: { d: 60 }, tech: 'g-minage',
+  mine: { name: 'Sonde de minage', icon: '⛏', c: '#d8c39a', build: 40, am: 2e6 * P2X, parts: { d: 60 }, tech: 'g-minage',
     desc: 'Elle part forer un gisement de la ceinture d\'astéroïdes et revient avec des conteneurs de minerai brut.' },
 };
 // Flotte minière : nombre maximal de sondes de minage (construites, en vol ou au hangar).
 export const mineFleet = (s, hasEffect) => (hasEffect('minefleet') ? 6 : 3);
 export const minesOwned = (s) => (s.yard.hangar.mine || 0) + s.yard.queue.filter((q) => q.k === 'mine').length + s.yard.line.filter((q) => q && q.k === 'mine').length + (s.belt ? s.belt.probes.length : 0);
 // Chantier : un par monde (Berceau d'abord, puis un par colonie), améliorable.
-export const YARD_BASE = 2e5, YARD_GROW = 6, YARD_MAX = 5;
+export const YARD_BASE = 2e5 * P2X, YARD_GROW = 6, YARD_MAX = 5;
 export const yardCost = (lv) => YARD_BASE * Math.pow(YARD_GROW, lv);
 export const yardTotal = (s) => Object.values(s.yard.lv).reduce((a, b) => a + b, 0);
 // Vitesse de fabrication : la somme des niveaux de tous les chantiers.

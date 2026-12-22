@@ -168,7 +168,8 @@ export function init(callbacks) {
     }
     const b = e.target.closest('[data-act]');
     if (!b) return;
-    if (b.dataset.act === 'go' && research(pickTech)) { Sfx.upgrade(); }
+    if (b.dataset.act === 'go' && T[pickTech].need && rate() < T[pickTech].need) toast(`Il faut produire au moins <b>${fmt(T[pickTech].need)} AM/s</b> pour lancer cette recherche.`, 3);
+    else if (b.dataset.act === 'go' && research(pickTech)) { Sfx.upgrade(); }
     else if (b.dataset.act === 'cancel' && cancelResearch()) Sfx.tick();
     else if (b.dataset.act === 'queue' && enqueue(pickTech)) Sfx.tick();
     else if (b.dataset.act === 'unqueue') { dequeue(pickTech); Sfx.tick(); }
@@ -650,7 +651,7 @@ const PANEL_W = 410; // panneau d'explications, fixe à droite
 
 function renderTree() {
   // Indication sur le bouton : une recherche peut être lancée.
-  const can = !state.res && [...TECHS, ...SYS_TECHS].some((t) => techStatus(t) === 'open' && state.rp >= t.cost);
+  const can = !state.res && [...TECHS, ...SYS_TECHS].some((t) => techStatus(t) === 'open' && state.rp >= t.cost && !(t.need && rate() < t.need));
   $('#tree-btn').classList.toggle('ready', can);
   $('#tree-hint').textContent = can ? '!' : '';
   renderResearchWidget();
@@ -888,7 +889,7 @@ export function techInfo(t) {
       autoplus_d: ['Automatisation', 'La pose automatique de l\'essaim choisit toujours la meilleure case'],
       autodyson: ['Automatisation', 'Les sondes de l\'essaim se posent seules sur la sphère, sur une des meilleures cases'],
       autorepair: ['Automatisation', 'Les panneaux de l\'essaim endommagés par les éruptions sont réparés seuls (5 t de métal chacun)'],
-      nav: ['Passage de phase', `Fait apparaître la jauge de passage vers le système solaire (masse critique : ${am(critMass(0))} en stock)`],
+      nav: ['Expédition', `Fait apparaître la jauge de l'expédition vers le système solaire (carburant : ${am(critMass(0))} en stock)`],
       autoaim: ['Automatisation', 'La fréquence des lasers suit seule le pic d\'absorption (page Modules, onglet Lasers) : environ ×1,2 au lieu de ×1,3 réglé à la main'],
       autocoil: ['Automatisation', 'Les bobines des pièges reviennent seules vers l\'équilibre (page Modules, onglet Pièges)'],
       autosync: ['Automatisation', 'L\'anneau fait ses collisions seul jusqu\'au combo ×6 ; au-delà, à vous de cliquer'],
@@ -1002,11 +1003,13 @@ function renderCard(st) {
       <div class="rc-h" style="--c:${L.color}"><div class="ri">${seen ? '?' : t.icon}</div><div class="rc-n">${seen ? 'Recherche inconnue' : t.name}</div></div>
       ${seen ? '<div class="rc-d">Ses prérequis ne sont pas encore tous acquis : on ne sait pas encore ce qu\'elle apporte.</div>' : cardBody(t)}
       <div class="rc-g"><div><span>Coût</span><b>${pr(t.cost)}</b></div><div><span>Durée</span><b>${dur(researchTime(t) / researchSpeed())}</b></div></div>
-      ${reqs ? `<div class="rc-r"><span class="rc-rk">Prérequis</span>${reqs}</div>` : ''}
+      ${reqs || t.need ? `<div class="rc-r"><span class="rc-rk">Prérequis</span>${reqs}${t.need ? `<span class="rc-need"></span>` : ''}</div>` : ''}
       ${act}`;
   }
   const go = el.querySelector('.rc-go');
-  if (go) { go.classList.toggle('no', state.rp < t.cost); go.querySelector('b').textContent = pr(t.cost); }
+  if (go) { go.classList.toggle('no', state.rp < t.cost || (t.need && rate() < t.need)); go.querySelector('b').textContent = pr(t.cost); }
+  const nd = el.querySelector('.rc-need');
+  if (nd) { const ok = rate() >= t.need, tx = `${ok ? '✓' : '✕'} Production ${fmt(t.need)} AM/s${ok ? '' : ` (actuelle ${fmt(rate())})`}`; nd.className = `rc-need ${ok ? 'ok' : 'no'}`; if (nd.textContent !== tx) nd.textContent = tx; }
   if (s0 === 'run') {
     el.querySelector('.rc-bar i').style.width = `${(researchProgress() * 100).toFixed(1)}%`;
     el.querySelector('.rc-left').textContent = `Reste ${dur(state.res.left / researchSpeed())}`;
@@ -1110,7 +1113,7 @@ function renderHud() {
     boss.hidden = !!gateT;
     boss.classList.remove('gated');
     if (!gateT) {
-      $('#boss-title').textContent = p.lastPlayable ? `Phase ${p.num} · masse critique du germe` : `Phase ${p.num} · masse critique vers ${p.next}`;
+      $('#boss-title').textContent = p.lastPlayable ? `Phase ${p.num} · masse critique du germe` : state.phase === 0 ? 'Expédition vers le système solaire · carburant' : `Phase ${p.num} · masse critique vers ${p.next}`;
       $('#boss-num').textContent = `${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM`;
       $('#boss-fill').style.width = `${(p.progress * 100).toFixed(3)}%`;
       $('#boss-sub').textContent = p.ready ? `Prête : le passage consommera ${fmt(p.mass)} AM du stock` : net > 0 ? `Atteinte dans ${etaS} au rythme actuel` : 'Production à l\'arrêt';

@@ -18,11 +18,11 @@ let t = 0;
 const marks = [];
 const fmtT = (s) => `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`;
 const sci = (x) => x.toExponential(2);
-function mark(what) { marks.push([t, what]); console.log(`${fmtT(t).padStart(8)}  ${what.padEnd(46)} prod ${sci(rate())} AM/s · ${sci(rpRate())} PR/s · stock ${sci(state.am)}`); }
+function mark(what) { marks.push([t, what]); console.log(`${fmtT(t).padStart(8)}  ${what.padEnd(46)} prod ${sci(rate())} AM/s · ${sci(rpRate())} PR/s · stock ${sci(state.am)} · PRst ${sci(state.rp)}`); }
 
 function pickResearch() {
   if (state.res) return;
-  const open = ALL_TECHS.filter((x) => techStatus(x) === 'open' && !(x.effect && x.effect.doctrine && G.doctrine()));
+  const open = ALL_TECHS.filter((x) => techStatus(x) === 'open' && !(x.need && rate() < x.need) && !(x.effect && x.effect.doctrine && G.doctrine()));
   open.sort((a, b) => a.cost - b.cost);
   const x = open[0];
   if (x && state.rp >= x.cost) { research(x.id); }
@@ -49,7 +49,7 @@ function buyBuildings() {
     if (!best) return;
     const c = costOf(best, 1);
     // On n'achète que si ça se rembourse avant d'avoir la masse critique (sinon on épargne).
-    if (c > state.am || (left < Infinity && bestPb > Math.max(120, left * 0.6))) return;
+    if (c > state.am || (left < Infinity && bestPb > Math.max(900, left * 0.6))) return;
     buy(best.id, 1);
   }
 }
@@ -107,14 +107,15 @@ while (t < HMAX * 3600) {
   tick(DT); t += DT;
   pickResearch(); buyTiers(); chores(); doColonize(); buyBuildings();
   for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !seen.has(b.id)) { seen.add(b.id); mark(`1re ${b.name}${b.planet ? ` (${b.planet})` : ''}`); }
-  for (const x of ALL_TECHS) if (hasTech(x.id) && !seen.has(x.id)) { seen.add(x.id); if (x.unlock || x.id === 'w-germe' || x.effect === 'auto0' || x.effect === 'auto1') mark(`  recherche ${x.name}`); }
+  for (const x of ALL_TECHS) if (hasTech(x.id) && !seen.has(x.id)) { seen.add(x.id); if (process.env.ALLT || x.unlock || x.id === 'w-germe' || x.effect === 'auto0' || x.effect === 'auto1') mark(`  recherche ${x.name}`); }
   const info = phaseInfo();
   if (info.ready) {
     const ph = state.phase;
     if (expand()) mark(state.wormOpen ? '=== TROU DE VER OUVERT (fin de l\'alpha)' : `=== PHASE ${ph + 2} atteinte`);
+    if (process.env.P1 && state.phase >= 1) break;
     if (state.wormOpen) break;
   }
   if (state.explored.length && !seen.has('ex' + state.explored.length)) { seen.add('ex' + state.explored.length); mark(`  exploré ${state.explored[state.explored.length - 1]}`); }
-  if (t - lastLog >= 1800) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}, chantier ${JSON.stringify(state.yard.lv)}, minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
+  if (t - lastLog >= (process.env.P1 ? 600 : 1800)) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}, chantier ${JSON.stringify(state.yard.lv)}, minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
 }
 console.log(`\nFin à ${fmtT(t)} · recherches ${state.techs.length}/${ALL_TECHS.length} · paliers ${state.ups.length}`);

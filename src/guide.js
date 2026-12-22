@@ -7,6 +7,8 @@ import { laserMult, coilCenter, crewUsed } from './systems.js';
 
 const own = (id) => state.owned[id] || 0;
 const y = () => state.yard;
+// Annonce d'un module débloqué : « vous avez débloqué ça », sur le bouton de construction.
+const unlocked = (b, tech, t, x) => ({ id: `new-${b}`, page: null, sel: `#pr-list [data-buy="${b}"]`, when: () => hasTech(tech) && own(b) === 0, t: `Débloqué : ${t}`, x, until: () => own(b) >= 1 });
 
 export const GUIDE_STEPS = [
   // ---------- Premiers pas ----------
@@ -47,21 +49,35 @@ export const GUIDE_STEPS = [
   { id: 'sky', page: null, sel: '#skyhit:not([hidden])', t: 'Événement du ciel',
     x: 'Quelque chose passe dans le ciel : <b>cliquez vite</b> pour en profiter, il ne reste pas longtemps.', until: () => false, once: true },
 
+  // ---------- Rythme : production demandée, automatisation, expédition ----------
+  { id: 'need', page: 'tree', sel: '#rt-card .rc-need', t: 'Une production minimale', ok: true,
+    x: 'Les recherches qui ouvrent un <b>nouveau module</b> demandent aussi un niveau de production. Pas de raccourci : bien régler ce que vous avez déjà, c\'est ce qui y mène.' },
+  { id: 'autonew', page: '*', sel: '#tree-btn', when: () => hasTech('t-part'), t: 'L\'automatisation arrive', ok: true,
+    x: 'Lasers, pièges, laboratoires, accélérateurs : ça fait beaucoup à tenir. La partie <b>Automatisation</b> de l\'arbre s\'ouvre : chaque recherche rend un module capable de se régler seul, un peu moins bien qu\'à la main.' },
+  { id: 'exped', page: null, sel: '#boss:not([hidden])', when: () => hasTech('l-nav') && state.phase === 0, t: 'L\'expédition', ok: true,
+    x: 'Berceau et la Lune n\'ont plus qu\'un but : réunir le <b>carburant</b> de l\'expédition. Poussez chaque module au maximum ; jauge pleine, l\'expédition part vers le système solaire.' },
+
   // ---------- Modules ----------
+  unlocked('magneto', 't-mag', 'les pièges magnétiques', 'Une deuxième source : des pièges qui captent les antiprotons du champ de Berceau. Construisez-en un, il a son propre réglage.'),
+  unlocked('accel', 't-part', 'les accélérateurs', 'Des faisceaux qui se percutent dans un anneau. Construisez-en un pour découvrir l\'anneau à combos.'),
+  unlocked('vide', 't-qed', 'l\'extraction du vide', 'Des plateformes qui arrachent des particules au vide : la matière des meilleures recettes des accélérateurs.'),
+  unlocked('catapulte', 't-orb', 'la catapulte lunaire', 'Un rail qui lance des cargos de la Lune vers Berceau, à condition de bien calculer leur trajectoire.'),
+  unlocked('collune', 't-col', 'le collisionneur lunaire', 'Un anneau autour de la Lune : des collisions plus propres, qui rendent de plus en plus si on garde la même recette.'),
+  unlocked('capteur', 't-capt', 'les capteurs d\'astéroïdes', 'Des remorqueurs qui capturent seuls les astéroïdes de passage.'),
   { id: 'abl', page: 'inst', sel: '#in-cards .ab.lock', t: 'Automatiser plus tard', ok: true,
     x: 'Ce bloc indique la recherche (ligne <b>Automatisation</b> de l\'arbre) qui permettra au module de se régler seul.' },
-  { id: 'mag', page: 'inst', tab: 'magneto', sel: '#in-cards [data-tool] .pin-in', when: () => own('magneto') >= 1, lead: true, t: 'Les bobines',
-    x: 'Les trois bobines dérivent. Ramenez chaque curseur <b>au plus près du centre</b> : plus elles sont centrées, plus les pièges rendent ; déséquilibré, le nuage fuit. Ce réglage aussi peut s\'épingler sur la vue 3D.', until: () => coilCenter(state) >= 0.9 || (state.coilFix || 0) >= 1 },
-  { id: 'acc', page: 'inst', tab: 'accel', sel: '#in-cards [data-pcv="accel"]', when: () => own('accel') >= 1, lead: true, t: 'Faire collisionner',
-    x: 'Deux paquets partent vers le <b>point de collision</b> (zone verte) ; le cercle se referme quand ils arrivent. <b>Cliquez dans l\'anneau</b> au contact : combo +1, le faisceau accélère. Manqué, ils refont un tour ; trois ratés d\'affilée et le combo retombe à zéro.', until: () => state.acc.combo >= 3 },
+  { id: 'mag', page: 'inst', tab: 'magneto', sel: '#in-cards [data-tool] .pin-in', when: () => own('magneto') >= 1, lead: true, t: 'Le réglage des pièges',
+    x: 'Voilà vos pièges. Leurs trois bobines <b>dérivent</b> : ramenez chaque curseur <b>au plus près du centre</b> : plus elles sont centrées, plus les pièges rendent ; déséquilibré, le nuage fuit. Ce réglage aussi peut s\'épingler sur la vue 3D.', until: () => coilCenter(state) >= 0.9 || (state.coilFix || 0) >= 1 },
+  { id: 'acc', page: 'inst', tab: 'accel', sel: '#in-cards [data-pcv="accel"]', when: () => own('accel') >= 1, lead: true, t: 'L\'anneau à combos',
+    x: 'Voilà l\'anneau. Deux paquets partent vers le <b>point de collision</b> (zone verte) ; le cercle se referme quand ils arrivent. <b>Cliquez dans l\'anneau</b> au contact : combo +1, le faisceau accélère. Manqué, ils refont un tour ; trois ratés d\'affilée et le combo retombe à zéro.', until: () => state.acc.combo >= 3 },
   { id: 'rec', page: 'inst', tab: 'accel', sel: '#in-cards [data-tool] .pin-ch', when: () => own('vide') >= 1 || Object.values(state.part || {}).some((v) => v > 0), t: 'Les recettes', ok: true,
     x: 'Les meilleures recettes rendent plus mais <b>consomment des particules</b> (en haut de la page). Sans réserve, le rendement retombe.' },
-  { id: 'vide', page: 'inst', tab: 'vide', sel: '#in-cards [data-tool] .psl.wv', when: () => own('vide') >= 1, lead: true, t: 'Régler le vide',
-    x: 'Trois ondes répartissent les particules arrachées au vide. Bougez les ondes pour que le spectre tombe dans la bande de la particule voulue : chaque curseur bouge aussi les autres, et deux ondes proches interfèrent. La répartition suit en direct.', until: () => (state.vac.n || 0) >= 1 },
+  { id: 'vide', page: 'inst', tab: 'vide', sel: '#in-cards [data-tool] .psl.wv', when: () => own('vide') >= 1, lead: true, t: 'Le réglage du vide',
+    x: 'Voilà la chambre du vide. Trois ondes répartissent les particules arrachées au vide. Bougez les ondes pour que le spectre tombe dans la bande de la particule voulue : chaque curseur bouge aussi les autres, et deux ondes proches interfèrent. La répartition suit en direct.', until: () => (state.vac.n || 0) >= 1 },
   { id: 'labs', page: 'inst', tab: 'labo', sel: '#in-cards [data-tool] .pin-in', when: () => own('labo') >= 1 && state.guide.v.inst, t: 'Les chercheurs',
     x: 'Répartissez les chercheurs avec + et − : théorie = plus de points, ingénierie = recherches plus rapides, observation = plus d\'événements du ciel.', until: () => crewUsed(state) >= 1 },
-  { id: 'cat', page: 'inst', tab: 'catapulte', sel: '#in-cards [data-pcv="catapulte"]', when: () => own('catapulte') >= 1, lead: true, t: 'Viser le couloir',
-    x: 'Vue du dessus : les cargos partent de la Lune. <b>Tirez la poignée blanche</b> pour que la trajectoire passe dans le <b>couloir vert</b>, puis <b>Calculer</b>. Le calcul ne reste bon qu\'un temps : il faudra le refaire. Les soutes, dessous, choisissent ce que portent les cargos.', until: () => state.traj.n >= 1 },
+  { id: 'cat', page: 'inst', tab: 'catapulte', sel: '#in-cards [data-pcv="catapulte"]', when: () => own('catapulte') >= 1, lead: true, t: 'La trajectoire des cargos',
+    x: 'Voilà la catapulte, vue du dessus : les cargos partent de la Lune. <b>Tirez la poignée blanche</b> pour que la trajectoire passe dans le <b>couloir vert</b>, puis <b>Calculer</b>. Le calcul ne reste bon qu\'un temps : il faudra le refaire. Les soutes, dessous, choisissent ce que portent les cargos.', until: () => state.traj.n >= 1 },
   { id: 'coll', page: 'inst', tab: 'collune', sel: '#in-cards [data-tool] .pin-ch', when: () => own('collune') >= 1, lead: true, t: 'Les campagnes', ok: true,
     x: 'Choisissez une recette et <b>gardez-la</b> : le rendement monte avec la durée de la campagne. En changer repart de zéro.' },
   { id: 'pinx', page: null, sel: '#pins .fw', when: () => (state.pins || []).some((id) => state.crews.includes({ laser: 'autoaim', magneto: 'autocoil', accel: 'autosync', vide: 'autofocus', collune: 'autorecipe', dyson: 'autodyson' }[id])), t: 'Plus besoin du raccourci', ok: true,
