@@ -511,12 +511,29 @@ function bindWheelNav(cv) {
   }, { passive: true });
 }
 const PLANET_NAME = (id) => (bodies[id] ? bodies[id].def.name : id);
+// Navigation tactile : un niveau vers le haut (dir > 0) ou vers l'astre au centre (dir < 0), sans passer par la molette.
+const downOf = () => (view === 'galaxie' ? 'system' : view === 'system' ? centerTarget() : null);
+export function navStep(dir) { if (trans || paused) return false; const to = dir > 0 ? parentOf(view) : downOf(); if (!to) return false; onViewCb(to); return true; }
+export function navTargets() { const up = parentOf(view), dn = downOf(); return { up, down: dn, upName: up && (LABEL[up] || PLANET_NAME(up)), downName: dn && (LABEL[dn] || PLANET_NAME(dn)) }; }
 
 function bindPointer() {
   const cv = renderer.domElement;
   bindWheelNav(cv);
   let down = null;
-  cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+  // Pincer au bout du zoom (deux doigts) : on change de niveau, comme la molette.
+  const touches = new Map(); let pinch0 = 0;
+  const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  cv.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; touches.set(e.pointerId, [e.clientX, e.clientY]); if (touches.size === 2) { pinch0 = spread(); down = null; } });
+  cv.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size !== 2 || !pinch0) return;
+    const r = spread() / pinch0, d = camera.position.distanceTo(controls.target);
+    if (r < 0.62 && d >= controls.maxDistance * 0.97 && navStep(1)) pinch0 = 0;
+    else if (r > 1.6 && d <= controls.minDistance * 1.05 && navStep(-1)) pinch0 = 0;
+  });
+  const lift = (e) => { touches.delete(e.pointerId); if (touches.size < 2) pinch0 = 0; };
+  cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
+  cv.addEventListener('pointerdown', (e) => { down = touches.size > 1 ? null : { x: e.clientX, y: e.clientY }; });
   // Un clic sur l'astre suivi produit de l'antimatière ; un clic sur un autre astre y emmène la caméra.
   cv.addEventListener('pointerup', (e) => {
     if (!down) return;

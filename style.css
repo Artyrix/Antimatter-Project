@@ -1902,3 +1902,94 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 #res .buff i { font-style: normal; font-size: 10px; opacity: .8; } #res .buff b { font-weight: 700; color: #fff1c4; } #res .buff em { font-style: normal; color: #c9b98a; font-size: 10px; }
 #res .buff s { position: absolute; left: 0; bottom: 0; height: 1px; background: #ffe08c; }
 #res .buff.bk-click { color: #6fe8ff; background: rgba(111, 232, 255, .1); border-color: rgba(111, 232, 255, .35); } #res .buff.bk-click b { color: #d4f8ff; } #res .buff.bk-click s { background: #6fe8ff; }
+
+/* =================== v0.50 : téléphone (paysage, page mise en page sur 1024 px) =================== */
+#turn, #tnav { display: none; }
+#fs-btn { background: none; border: 1px solid var(--line-2); color: var(--dim); font: inherit; font-size: 15px; line-height: 1; padding: 3px 9px; cursor: pointer; }
+#fs-btn:hover { color: var(--text); }
+#fs-btn[hidden] { display: none; }
+html.fs #fs-btn { color: var(--accent); }
+html:not(.phone) #fs-btn { display: none; }
+html.phone, html.phone body { touch-action: manipulation; -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+html.phone input, html.phone textarea { -webkit-user-select: text; user-select: text; }
+html.phone #scene canvas, html.phone #rt-grid, html.phone .fw-head { touch-action: none; }
+/* Portrait : on demande de tourner le téléphone. */
+html.portrait #turn { display: flex; position: fixed; inset: 0; z-index: 200; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 30px;
+  background: #05060e; color: var(--text); text-align: center; }
+#turn i { font-style: normal; font-size: 54px; color: var(--accent); line-height: 1; }
+#turn b { font-size: 20px; letter-spacing: .18em; text-transform: uppercase; }
+#turn span { font-size: 15px; color: var(--dim); }
+#turn button { margin-top: 10px; padding: 12px 26px; font: inherit; font-size: 15px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #061018; background: var(--accent); border: 0; clip-path: var(--cut-s); }
+#turn button[hidden] { display: none; }
+/* Barre du haut compacte. */
+html.phone #topbar { height: 50px; padding: 0 10px; }
+html.phone .brand span { display: none; }
+html.phone #res { width: 300px; height: 56px; }
+html.phone #res .rk { display: none; }
+html.phone #res #am { font-size: 24px; }
+html.phone #res .ru { font-size: 12px; }
+html.phone #res .rr { font-size: 11px; margin-top: 3px; }
+html.phone #rp { left: calc(50% + 162px); height: 50px; gap: 7px; }
+html.phone #rp i { font-size: 18px; }
+html.phone #rp b { font-size: 16px; }
+html.phone #rp em { font-size: 10.5px; }
+html.phone #toppart { right: calc(50% + 150px); height: 50px; }
+html.phone #toppart .tp { width: 78px; }
+html.phone #toppart canvas.atom { width: 32px; height: 32px; }
+html.phone #topore { left: calc(50% + 268px); height: 50px; }
+html.phone #menu { gap: 6px; }
+html.phone #sound { gap: 6px; }
+html.phone #menu button, html.phone #fs-btn, html.phone #more { min-width: 40px; height: 36px; padding: 0 8px; font-size: 0; }
+html.phone #mute::before { content: '♪'; font-size: 17px; }
+html.phone #mute.off { text-decoration: none; }
+html.phone #mute.off::before { content: '♪̸'; }
+html.phone #opt-btn::before { content: '⚙'; font-size: 17px; }
+html.phone #fs-btn::before { content: '⛶'; font-size: 18px; }
+html.phone #more::before { content: '⋯'; font-size: 18px; }
+html.phone #more-menu { top: 44px; }
+html.phone #more-menu button { font-size: 13px; height: auto; padding: 8px 10px; }
+html.phone #toasts { top: 60px; }
+/* Menu de gauche : icônes plus petites, défile s'il ne tient pas. */
+html.phone #rail { top: 50px; width: 66px; padding: 6px 4px 10px; gap: 2px; overflow-y: auto; scrollbar-width: none; }
+html.phone #rail::-webkit-scrollbar { display: none; }
+html.phone #rail button { padding: 7px 0 5px; flex: none; }
+html.phone #rail .tree-btn .ic, html.phone #rail button i { font-size: 18px; }
+html.phone #rail button span { font-size: 8.5px; letter-spacing: .08em; }
+html.phone #rail .tree-btn em { top: 2px; right: 4px; }
+/* Objectifs : l'étape en cours seulement. */
+html.phone #obj { left: 72px; bottom: 8px; width: 270px; padding: 8px 10px; gap: 4px; }
+html.phone #obj .ob.next, html.phone #obj .ob-all { display: none; }
+html.phone #obj .ob b { font-size: 12.5px; }
+html.phone #obj .ob span { font-size: 11px; }
+/* Fenêtre Production : plus étroite. */
+html.phone #prod { width: 360px; }
+html.phone .fw-head { height: 42px; }
+html.phone .fw-min { width: 38px; height: 38px; }
+html.phone #pr-qty b { padding: 8px 10px; }
+/* Pages : sous la barre compacte, et elles défilent si elles ne tiennent pas en hauteur. */
+html.phone .page { top: 50px; overflow-y: auto; overflow-x: hidden; align-items: flex-start; overscroll-behavior: contain; touch-action: pan-y; }
+html.phone .pg-in { width: calc(100% - 84px); margin-left: 72px; margin-right: 10px; padding: 12px 0 16px; min-height: 100%; height: auto; }
+html.phone .pg-head { padding-bottom: 8px; margin-bottom: 8px; }
+html.phone #inst .pg-in { width: calc(100% - 84px); margin-left: 72px; margin-right: 10px; padding-top: 12px; }
+/* Navigation tactile entre les niveaux de la vue 3D. */
+html.phone #tnav:not([hidden]) { display: flex; position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 7; gap: 6px; }
+#tnav button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--accent); background: rgba(6, 8, 18, .86); border: 1px solid var(--line-2); }
+#tnav button[hidden] { display: none; }
+#tnav i { font-style: normal; font-size: 11px; }
+html.phone #pr-hint { display: none; }
+/* Fenêtres de déblocage : plus basses, défilent au besoin. */
+html.phone #modal { place-items: start center; overflow-y: auto; padding: 10px 0; }
+html.phone .m-box { width: 560px; max-width: calc(100% - 20px); margin: auto 0; padding: 14px 24px 16px; }
+html.phone .m-box .hex { width: 52px; height: 60px; font-size: 26px; margin: 8px auto 6px; }
+html.phone .m-name { font-size: 22px; }
+html.phone .m-desc { margin: 8px 0 12px; font-size: 13px; line-height: 1.45; }
+html.phone .m-box .cta { min-height: 42px; }
+/* Gestes des mini-jeux : le doigt ne fait pas défiler la page. */
+html.phone canvas[data-pcv], html.phone #md-cv, html.phone [data-drill], html.phone [data-hit], html.phone #syst canvas { touch-action: none; }
+html.phone input[type=range] { touch-action: pan-x; min-height: 28px; }
+html.phone #gd { width: 270px; padding: 9px 11px 8px; }
+html.phone #gd .gd-t { font-size: 14px; }
+html.phone #gd p { font-size: 12px; line-height: 1.4; }
+html.phone #gd .gd-a button { padding: 8px 10px; }
+html.phone .navhint { display: none; }
