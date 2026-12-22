@@ -2112,3 +2112,7 @@ html.phone .mg p, html.phone .st-leg { display: none; }
 @media (max-width: 1500px) { #topore em:not(.red) { display: none; } }
 /* God Mode : un bandeau discret en haut de l'écran */
 body.god::after { content: 'GOD MODE'; position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 2px 12px; font: 700 11px Rajdhani, sans-serif; letter-spacing: .3em; color: #061018; background: #ffb070; pointer-events: none; }
+.st-road { grid-column: 1 / -1; max-width: 640px; gap: 8px; }
+.sr { display: flex; gap: 10px; align-items: center; padding: 7px 10px; background: rgba(255, 255, 255, .03); font-size: 13px; color: #cfd6ea; box-shadow: inset 2px 0 0 rgba(140, 150, 180, .3); }
+.sr i { font-style: normal; width: 14px; color: #6d7695; } .sr.ok { opacity: .6; box-shadow: inset 2px 0 0 #7fffd4; } .sr.ok i { color: #7fffd4; }
+.sr .ab-t { margin-left: 8px; }

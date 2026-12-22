@@ -2647,6 +2647,7 @@ function initStar() {
     else if ((b = g('[data-mbuy]'))) { const k = b.dataset.mbuy; if (!buyMega(state, k, hasEffect)) { toast('Il manque de l\'antimatière ou du minerai (Préparer : les mineurs vont le chercher).', 3, 'error'); return; } Sfx.upgrade(); invalidate(); if (k === 'inj') { banner('Germe de trou de ver', 'Il naît près de l\'étoile'); } save(); }
     else if ((b = g('[data-mord]'))) { state.sp.order = state.sp.order === b.dataset.mord ? null : b.dataset.mord; Sfx.tick(); save(); }
     else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
+    else if ((b = g('[data-page]'))) { openPage(b.dataset.page); return; }
     else return;
     starSig = ''; yardSig = ''; renderStar();
   });
@@ -2669,10 +2670,23 @@ function megaCard(k) {
     <div class="ic-st" data-sl="out:${k}"></div>` : ''}</div>`;
 }
 function renderStar() {
-  $('#star-btn').hidden = !starOpen();
+  $('#star-btn').hidden = state.phase < 1;
   const w = $('#star');
   if (w.hidden) return;
   const sp = state.sp;
+  // Avant la recherche « Sphère de Dyson » : le chemin pour y arriver.
+  if (!starOpen()) {
+    const lv = spLv(state), stp = (ok, html) => `<div class="sr${ok ? ' ok' : ''}"><i>${ok ? '✓' : '·'}</i><span>${html}</span></div>`;
+    const html = `<div class="yc st-road"><div class="yk">Pour bâtir autour de l'étoile</div>
+      <p class="yd-p">La sphère de Dyson et les mégastructures (extracteur du vide, stations polaires, injecteur du germe) se gèrent sur cette page. Elle s'ouvre avec la recherche <b>Sphère de Dyson</b>.</p>
+      ${stp(lv >= 1, `Poser le <b>chantier spatial</b> <button class="ab-t" data-page="yard">Chantier ›</button>`)}
+      ${stp(lv >= 2, `Chantier niveau 2 : <b>baie de minage</b> (${SP_LV[2].explored} mondes explorés)`)}
+      ${stp(lv >= 3, `Chantier niveau 3 : <b>dock d'assemblage</b> (${SP_LV[3].explored} mondes explorés + minerai)`)}
+      ${stp(hasTech('t-dys'), `Recherche <b>Sphère de Dyson</b> <button class="ab-t" data-tech="t-dys">${T['t-dys'].name} ›</button>`)}
+      ${stp(false, 'Ici : dessiner le plan de la sphère, puis rechercher et construire les mégastructures')}</div>`;
+    if (starSig !== 'road' + html) { starSig = 'road' + html; $('#st-body').innerHTML = html; }
+    return;
+  }
   const sig = JSON.stringify([state.techs.length, sp.mega, sp.order, tool, Math.floor(state.am / Math.max(1, megaCost(state, 'ext').am) * 4), ORE_IDS.map((o) => Math.floor(state.ore[o]))]);
   if (sig !== starSig) {
     starSig = sig;
