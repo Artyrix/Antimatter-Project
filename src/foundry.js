@@ -50,12 +50,13 @@ export function quench(s) {
 export function pour(s, i) {
   const F = s.fond, L = F.lines[i];
   if (!L || L.st !== 'ready') return false;
-  F.parts[L.k]++; F.made++; F.poured++; L.st = 'idle'; L.melt = 0; L.wait = 0;
+  const n = s.bigCrucible ? 2 : 1;
+  F.parts[L.k] += n; F.made += n; F.poured++; L.st = 'idle'; L.melt = 0; L.wait = 0;
   return true;
 }
 
 // auto : { on, plus } — le fondeur automatique.
-export function tickFond(s, dt, { auto = {}, ships = 0 } = {}) {
+export function tickFond(s, dt, { auto = {}, ships = 0, fast = false, leg = CARGO_LEG, big = false } = {}) {
   const F = s.fond;
   let changed = false;
   // Navettes : les nouvelles rejoignent la flotte ; chacune fait raffinerie → fonderie → raffinerie.
@@ -72,10 +73,10 @@ export function tickFond(s, dt, { auto = {}, ships = 0 } = {}) {
         if (t > 0.01) { sh.load[o] = t; s.ore[o] -= t; room -= t; }
       }
       if (CARGO_CAP - room < 1) { for (const o in sh.load) s.ore[o] += sh.load[o]; sh.load = {}; sh.left = 3; continue; }
-      sh.ph = 'go'; sh.left = CARGO_LEG; changed = true;
+      sh.ph = 'go'; sh.left = sh.dur = leg; changed = true;
     } else if (sh.ph === 'go') {
       for (const [o, t] of Object.entries(sh.load)) F.hop[o] = Math.min(HOP_MAX * 1.5, F.hop[o] + t);
-      sh.load = {}; sh.ph = 'back'; sh.left = CARGO_LEG; changed = true;
+      sh.load = {}; sh.ph = 'back'; sh.left = sh.dur = leg; changed = true;
     } else { sh.ph = 'load'; sh.left = 0; }
   }
   // Fondeur automatique : il vise le creuset chargé le moins avancé, ou chauffe vers le prochain à charger.
@@ -89,7 +90,7 @@ export function tickFond(s, dt, { auto = {}, ships = 0 } = {}) {
     }
   }
   // Four : la température suit la puissance avec de l'inertie ; la trempe la fait chuter.
-  const tg = targetT(F.pow), k = tg > F.T ? 0.07 : 0.05;
+  const tg = targetT(F.pow), k = (tg > F.T ? 0.07 : 0.05) * (fast ? 2 : 1);
   F.T += (tg - F.T) * Math.min(1, dt * k);
   if (F.quench > 0) { const d = Math.min(F.quench, dt * QUENCH_DT / 1.5); F.T -= d; F.quench -= d; }
   F.T = Math.max(T_ROOM, F.T);

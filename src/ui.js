@@ -159,6 +159,7 @@ export function init(callbacks) {
     const n = e.target.closest('.rn[data-id]');
     if (n) { pickTech = n.dataset.id; $('#rt-cardw').hidden = false; Sfx.tick(); cardSig = ''; treeSig = ''; refresh(true); }
   });
+  $('#rt-trees').addEventListener('click', (e) => { const b = e.target.closest('[data-tree]'); if (!b) return; e.stopPropagation(); setTree(+b.dataset.tree); pickTech = null; Sfx.tick(); refresh(true); });
   $('#rt-card').addEventListener('click', (e) => {
     const br = e.target.closest('[data-br]'), gl = e.target.closest('[data-goal]');
     if (br || gl) {
@@ -482,7 +483,7 @@ function openPage(p) {
   Sfx.tick();
   hideTip();
   treeSig = ''; cardSig = ''; featSig = null; beltSig = ''; instSig = ''; yardSig = '';
-  if (p === 'tree') { treeView = null; renderTree(); }
+  if (p === 'tree') { treeView = null; if (treeIdx !== (state.phase >= 1 ? 1 : 0)) setTree(state.phase >= 1 ? 1 : 0); renderTree(); }
   refresh(true);
 }
 function toggleTree(on) {
@@ -497,27 +498,36 @@ function toggleTree(on) {
 //  3. dans une même case (ligne × colonne), les recherches sont empilées dans l'ordre de leurs prérequis,
 //     pour que les liens se croisent le moins possible.
 // Lignes : [domaine de Berceau, catégories du système qui le prolongent] — ordre choisi pour que les domaines liés soient voisins.
-const ROWS = CATS.map((c) => c.id);
+const ROWS_ALL = CATS.map((c) => c.id);
 const CAT_BY = Object.fromEntries(CATS.map((c) => [c.id, c]));
 const TR = { X0: 260, CW: 210, SLOT: 112, PAD: 30 };
-let LAYOUT = null;
+// Deux arbres séparés : l'arbre I (Berceau et Lune) et l'arbre II (le système solaire, puis le trou de ver).
+// Un prérequis pris dans l'autre arbre se lit comme un lien depuis le cœur de l'arbre.
+const LAYOUTS = [null, null];
+let treeIdx = 0;
+const treeOfTech = (t) => (t.sys ? 1 : 0);
+function setTree(i) { if (i === treeIdx) return; treeIdx = i; treeView = null; treeSig = ''; cardSig = ''; $('#rt-rowlab').innerHTML = ''; }
+function focusTech(id) { const t = T[id]; if (!t) return; setTree(treeOfTech(t)); fitTree(true); focusTech(id); }
 function treeLayout() {
-  if (LAYOUT) return LAYOUT;
-  const ALL = [...TECHS, ...SYS_TECHS];
+  if (LAYOUTS[treeIdx]) return LAYOUTS[treeIdx];
+  const ALL = treeIdx === 0 ? [...TECHS] : [...SYS_TECHS];
+  const IN = new Set(ALL.map((t) => t.id));
   // Colonnes par phase : la phase I d'abord, puis le système, puis le trou de ver ; dans une phase,
   // la colonne = la plus longue chaîne de prérequis de cette même phase. Les liens vont toujours de gauche à droite.
   const phOf = (t) => (t.p3 ? 2 : t.sys ? 1 : 0);
   const ld = new Map();
   const dep = (t) => {
     if (ld.has(t.id)) return ld.get(t.id);
-    const same = t.req.map((r) => T[r]).filter((q) => phOf(q) === phOf(t));
+    const same = t.req.filter((r) => IN.has(r)).map((r) => T[r]).filter((q) => phOf(q) === phOf(t));
     const d = same.length ? Math.max(...same.map(dep)) + 1 : 0;
     ld.set(t.id, d); return d;
   };
   ALL.forEach(dep);
-  const span = [0, 1, 2].map((p) => Math.max(0, ...ALL.filter((t) => phOf(t) === p).map((t) => ld.get(t.id))) + 1);
+  const phs = [0, 1, 2].filter((p) => ALL.some((t) => phOf(t) === p));
+  const span = [0, 1, 2].map((p) => (phs.includes(p) ? Math.max(0, ...ALL.filter((t) => phOf(t) === p).map((t) => ld.get(t.id))) + 1 : 0));
   const base = [0, span[0], span[0] + span[1]];
   const depth = new Map(ALL.map((t) => [t.id, base[phOf(t)] + ld.get(t.id)]));
+  const ROWS = ROWS_ALL.filter((c) => ALL.some((t) => t.cat === c));
   const rowOf = (t) => ROWS.indexOf(t.cat);
   const cells = new Map();
   for (const t of ALL) { const k = `${rowOf(t)}|${depth.get(t.id)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
@@ -532,21 +542,21 @@ function treeLayout() {
     for (let r = 0; r < ROWS.length; r++) {
       const ts = cells.get(`${r}|${d}`);
       if (!ts) continue;
-      const bary = (t) => { const ps = t.req.map((q) => P.get(q)).filter(Boolean); return ps.length ? ps.reduce((a, p) => a + p[1], 0) / ps.length : rows[r].cy + (t.off || 0); };
+      const bary = (t) => { const ps = t.req.filter((q) => IN.has(q)).map((q) => P.get(q)).filter(Boolean); return ps.length ? ps.reduce((a, p) => a + p[1], 0) / ps.length : rows[r].cy + (t.off || 0); };
       ts.sort((a, b) => bary(a) - bary(b) || (a.off || 0) - (b.off || 0));
       ts.forEach((t, k) => P.set(t.id, [TR.X0 + d * TR.CW, rows[r].cy + (k - (ts.length - 1) / 2) * TR.SLOT]));
     }
   }
   // Le cœur (l'antimatière) reste en y = 0, à hauteur des catégories de Berceau : tout est décalé d'autant.
-  const roots = ALL.filter((t) => !t.req.length).map((t) => P.get(t.id)[1]);
+  const roots = ALL.filter((t) => !t.req.some((q) => IN.has(q))).map((t) => P.get(t.id)[1]);
   const oy = roots.reduce((a, b) => a + b, 0) / roots.length;
   for (const [k, v] of P) P.set(k, [v[0], v[1] - oy]);
   for (const r of rows) { r.y0 -= oy; r.y1 -= oy; r.cy -= oy; }
   // Débuts de phase (x), pour les séparations verticales.
-  const phX = base.map((b) => TR.X0 + b * TR.CW - TR.CW / 2);
+  const phK = phs, phX = phs.map((p) => TR.X0 + base[p] * TR.CW - TR.CW / 2);
   const colOf = new Map(ALL.map((t) => [t.id, depth.get(t.id)]));
-  LAYOUT = { ALL, P, rows, phX, phOf, rowOf, colOf, maxD, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2 - oy, y1: total / 2 - oy };
-  return LAYOUT;
+  LAYOUTS[treeIdx] = { ALL, IN, ROWS, P, rows, phX, phK, phOf, rowOf, colOf, maxD, x1: TR.X0 + maxD * TR.CW + 120, y0: -total / 2 - oy, y1: total / 2 - oy };
+  return LAYOUTS[treeIdx];
 }
 const laneOf = (t) => CAT_BY[t.cat];
 const gatePhase = (t) => (t.p3 ? 2 : t.sys ? 1 : t.phase || 0);
@@ -708,7 +718,10 @@ function renderTree() {
   fitTree(false);
   const st = new Map(ALL.map((t) => [t.id, nodeState(t)]));
   const goal = goalTech();
-  const sig = `${state.techs.join(',')}|${state.phase}|${state.res ? state.res.id : ''}|${pickTech}`;
+  const sig = `${treeIdx}|${state.techs.join(',')}|${state.phase}|${state.res ? state.res.id : ''}|${pickTech}`;
+  { const tb = $('#rt-trees'); tb.hidden = state.phase < 1;
+    const h = ['Arbre I · Berceau et Lune', 'Arbre II · Système solaire'].map((n, i) => `<button class="${i === treeIdx ? 'on' : ''}" data-tree="${i}">${n}</button>`).join('');
+    if (!tb.hidden && tb.innerHTML !== h) tb.innerHTML = h; }
   if (sig !== treeSig) {
     treeSig = sig;
     const pos = (t) => P.get(t.id);
@@ -744,7 +757,7 @@ function renderTree() {
     const links = [];
     for (const t of ALL) {
       const s0 = st.get(t.id), c = laneOf(t).color;
-      const reqs = t.req.length ? t.req.map((r) => T[r]) : [null];
+      const inr = t.req.filter((r) => L.IN.has(r)), reqs = inr.length ? inr.map((r) => T[r]) : [null];
       for (const p of reqs) {
         const ps = p ? st.get(p.id) : 'done';
         const [x1, y1] = p ? pos(p) : [0, 0], [x2, y2] = pos(t);
@@ -759,7 +772,7 @@ function renderTree() {
     // Titres des phases, en haut de chaque colonne de phase.
     L.phX.forEach((x, k) => {
       const lock = k > state.phase;
-      names += `<div class="rt-phase${lock ? ' lock' : ''}" style="left:${x + 18}px;top:${L.y0 - 34}px">${PHASE_LABEL[k]}</div>`;
+      names += `<div class="rt-phase${L.phK[k] > state.phase ? ' lock' : ''}" style="left:${x + 18}px;top:${L.y0 - 34}px">${PHASE_LABEL[L.phK[k]]}</div>`;
     });
 
     const nodes = ALL.map((t) => {
@@ -772,7 +785,7 @@ function renderTree() {
     }).join('');
     const world = $('#rt-world');
     world.innerHTML = `<svg class="rt-links" style="overflow:visible">${svg.join('')}</svg>${names}
-      <div class="rt-core"><b>✺</b><span>Antimatière</span></div>${nodes}`;
+      <div class="rt-core"><b>${treeIdx ? '☉' : '✺'}</b><span>${treeIdx ? 'Système solaire' : 'Antimatière'}</span></div>${nodes}`;
     // Brouillard : grand ouvert sur ce qui est connu, léger sur les silhouettes (on devine la forme de l'arbre).
     fogHoles = [{ x: 0, y: 0, r: 190 }];
     for (const t of ALL) {
@@ -807,7 +820,7 @@ function renderOverview(st) {
   const el = $('#rt-card');
   const { ALL } = treeLayout();
   const goal = goalTech();
-  const sig = `ov|${state.techs.join(',')}|${state.phase}|${goal}|${state.res ? state.res.id : ''}`;
+  const sig = `ov|${treeIdx}|${state.techs.join(',')}|${state.phase}|${goal}|${state.res ? state.res.id : ''}`;
   if (cardSig === sig) return;
   cardSig = sig;
   const done = ALL.filter((t) => hasTech(t.id)).length;
@@ -815,7 +828,7 @@ function renderOverview(st) {
     const d = ts.filter((t) => hasTech(t.id)).length, known = ts.some((t) => st.get(t.id) !== 'hidden');
     return `<button class="ov-b${known ? '' : ' dim'}" data-br="${key}" style="--c:${L.color}"><div><b>${known ? L.name : 'Branche inconnue'}</b><span>${known ? L.role : 'À découvrir plus loin dans l\'arbre.'}</span></div><em>${d}/${ts.length}</em><i style="width:${(d / ts.length * 100).toFixed(0)}%"></i></button>`;
   };
-  const list = CATS.map((C0) => [C0, ALL.filter((t) => t.cat === C0.id), C0.id]);
+  const list = CATS.filter((C0) => ALL.some((t) => t.cat === C0.id)).map((C0) => [C0, ALL.filter((t) => t.cat === C0.id), C0.id]);
   const known = list.filter(([, ts]) => ts.some((t) => st.get(t.id) !== 'hidden'));
   const unk = list.filter((x) => !known.includes(x));
   const brs = known.map(([L, ts, k]) => branch(L, ts, k)).join('')
@@ -841,7 +854,7 @@ function drawMiniView(full) {
     m.setAttribute('viewBox', `0 0 ${W} ${H}`); m.style.height = `${H}px`; m.dataset.ok = '1';
     const goal = goalTech();
     let h = L.phX.slice(1).map((x) => `<line x1="${sx(x)}" y1="0" x2="${sx(x)}" y2="${H}" class="mp"/>`).join('');
-    for (const t of ALL) for (const r of t.req) { const a = P.get(r), b = P.get(t.id); h += `<line x1="${sx(a[0])}" y1="${sy(a[1])}" x2="${sx(b[0])}" y2="${sy(b[1])}" class="ml"/>`; }
+    for (const t of ALL) for (const r of t.req) { const a = P.get(r), b = P.get(t.id); if (!a) continue; h += `<line x1="${sx(a[0])}" y1="${sy(a[1])}" x2="${sx(b[0])}" y2="${sy(b[1])}" class="ml"/>`; }
     for (const t of ALL) {
       const [x, y] = P.get(t.id), s0 = nodeState(t), c = laneOf(t).color;
       h += `<circle cx="${sx(x)}" cy="${sy(y)}" r="${t.id === goal ? 4.5 : 3}" class="mn ${s0}${t.id === goal ? ' goal' : ''}" style="--c:${c}"/>`;
@@ -2147,7 +2160,7 @@ function onAutoBlockClick(e) {
   const b = e.target.closest('.ab [data-crew-t], .ab [data-tech], .ab [data-crew-add], .ab [data-crew-rm]');
   if (!b) return;
   e.stopPropagation();
-  if (b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+  if (b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
   if (b.dataset.crewRm) { removeCrew(state, b.dataset.crewRm); Sfx.tick(); invalidate(); instSig = ''; pinSig = ''; save(); refresh(true); return; }
   if (b.dataset.crewAdd ? !addCrew(state, b.dataset.crewAdd, hasEffect) : !toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4, 'warn'); return; }
   Sfx.tick(); invalidate(); instSig = ''; yardSig = ''; beltSig = ''; sysSig = ''; save(); refresh(true);
@@ -2370,7 +2383,7 @@ function onInstClick(e) {
   else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
   else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }
   else if ((b = g('[data-page]'))) { openPage(b.dataset.page); return; }
-  else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+  else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
   else return;
   Sfx.tick(); invalidate(); instSig = ''; save(); renderInst();
 }
@@ -2625,7 +2638,7 @@ function onYardClick(e) {
     Sfx.capture();
   }
   else if ((b = g('[data-autob]'))) { state.yard.autoBuild = state.yard.autoBuild === b.dataset.autob ? null : b.dataset.autob; if (!state.yard.autoBuild) b.checked = false; Sfx.tick(); }
-  else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
+  else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; focusTech(pickTech); refresh(true); return; }
   else return;
   yardSig = ''; save(); renderYard();
 }
@@ -2682,7 +2695,7 @@ function goObjective(o) {
   Sfx.tick();
   if (typeof o.go === 'function') o = { go: o.go() };
   if (o.go.page === 'sys' && Object.keys(state.survey).length) { sysSel = Object.keys(state.survey)[0]; sysSig = ''; }
-  if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(o.go.tech); if (p) centerTree(p[0], p[1]); } refresh(true); return; }
+  if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; focusTech(o.go.tech); } refresh(true); return; }
   if (o.go.page) { if (o.go.b) { instTab = o.go.b; instSig = ''; } openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }
   if (o.go.sys) { openPage(null); selectSystem(o.go.sys); }
@@ -2865,7 +2878,7 @@ function renderFond() {
   const sig = JSON.stringify([F.ships.length, F.lines.map((L) => [L.on, L.st]), cargosOwned(state), state.techs.length, state.crews, state.yard.queue.length]);
   if (sig === fondSig) return;
   fondSig = sig;
-  const nf = cargosOwned(state), cap = cargoFleet();
+  const nf = cargosOwned(state), cap = cargoFleet(hasEffect);
   const lines = F.lines.map((L, i) => { const P = PIECES[L.k];
     return `<div class="fl-c${L.on ? '' : ' off'}" style="--c:${P.c}"><div class="fl-h"><i>${P.icon}</i><b>${P.name}</b><span>${deg(P.band[0])} – ${deg(P.band[1])}</span>
       <button class="fl-on${L.on ? ' on' : ''}" data-fline="${i}">${L.on ? 'Allumé' : 'Éteint'}</button></div>
@@ -2903,7 +2916,7 @@ function drawFond() {
   set('[data-fo="parts"]', PIECE_IDS.map((k) => `<div class="oreq" style="--c:${PIECES[k].c}"><i>${PIECES[k].icon}</i><div><b>${fmt(F.parts[k])}</b><span>${PIECES[k].name}</span></div><em>${PIECES[k].use}</em></div>`).join(''));
   set('#fd-ships', F.ships.map((s) => { const t = s.ph === 'go' ? 'Vers la fonderie' : s.ph === 'back' ? 'Retour à la raffinerie' : 'Chargement';
     const ld = Object.entries(s.load || {}).map(([o, n]) => `${Math.round(n)} ${ORE[o].icon}`).join(' ');
-    return `<div class="yq"><i>⇋</i><b>${t}${ld ? ` · ${ld}` : ''}</b><div class="ic-bar"><s style="width:${s.ph === 'load' ? 0 : ((1 - Math.max(0, s.left) / CARGO_LEG) * 100).toFixed(1)}%"></s></div><em>${s.ph === 'load' ? (s.left > 0 ? 'attend du minerai' : '') : dur(Math.max(0, s.left))}</em></div>`; }).join('') || '<div class="yq none">Aucune navette : fabriquez-en au chantier stellaire.</div>');
+    return `<div class="yq"><i>⇋</i><b>${t}${ld ? ` · ${ld}` : ''}</b><div class="ic-bar"><s style="width:${s.ph === 'load' ? 0 : ((1 - Math.max(0, s.left) / (s.dur || CARGO_LEG)) * 100).toFixed(1)}%"></s></div><em>${s.ph === 'load' ? (s.left > 0 ? 'attend du minerai' : '') : dur(Math.max(0, s.left))}</em></div>`; }).join('') || '<div class="yq none">Aucune navette : fabriquez-en au chantier stellaire.</div>');
   F.lines.forEach((L, i) => {
     const b = q(`[data-fb="${i}"]`), st = q(`[data-fs="${i}"]`), btn = q(`[data-pour="${i}"]`); if (!b) return;
     const inb = inBand(F.T, L.k), left = POUR_WIN - L.wait;

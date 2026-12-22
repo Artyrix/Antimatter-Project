@@ -352,10 +352,12 @@ export function tick(dt) {
   const r = rpRate() * dt;
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
+  Object.defineProperty(state, 'bigBay', { value: hasEffect('bigbay'), configurable: true, enumerable: false });
+  Object.defineProperty(state, 'bigCrucible', { value: hasEffect('bigcrucible'), configurable: true, enumerable: false });
   if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
   if (fondOpen()) {
     const nh = state.yard.hangar.cargo || 0; state.yard.hangar.cargo = 0;
-    if (tickFond(state, dt, { auto: { on: simAll || autoOn('autofond'), plus: hasEffect('autoplus_f') }, ships: state.fond.ships.length + nh })) invalidate();
+    if (tickFond(state, dt, { auto: { on: simAll || autoOn('autofond'), plus: hasEffect('autoplus_f') }, ships: state.fond.ships.length + nh, fast: hasEffect('fastfurnace'), leg: hasEffect('cargofast') ? 30 : 50 })) invalidate();
   }
   const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair, plus: auto.plusD });
 
@@ -388,7 +390,7 @@ export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES
 export function buildProbe(k) {
   if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || !Object.values(state.yard.lv).some((x) => x > 0)) return false;
   if (k === 'mine' && minesOwned(state) >= mineFleet(state, hasEffect)) return false;
-  if (k === 'cargo' && cargosOwned(state) >= cargoFleet()) return false;
+  if (k === 'cargo' && cargosOwned(state) >= cargoFleet(hasEffect)) return false;
   if (k === 'dyson' && state.owned.dyson + dysonPending() >= NCELL) return false;
   const c = probeCostOf(k);
   if (!canPay(state, c)) return false;

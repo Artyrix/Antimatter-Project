@@ -1960,3 +1960,9 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .fl-b s { background: var(--c); } .fl-b s.ok { background: #7fffd4; } .fl-b s.red { background: #ff7a7a; }
 .fl-a { display: flex; align-items: center; justify-content: space-between; font-size: 12px; } .fl-a em { font-style: normal; color: #9aa4c4; }
 .fd-ores .oreq { grid-template-columns: 20px 1fr; } .fd-ores:has(.oreq em) .oreq { grid-template-columns: 20px 130px 1fr; }
+/* v0.48 : deux arbres de recherche */
+#rt-trees { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 4px; }
+#rt-trees[hidden] { display: none; }
+#rt-trees button { padding: 7px 16px; font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .06em; color: #9aa4c4; background: rgba(9, 11, 22, .88);
+  border: 1px solid rgba(255, 255, 255, .1); cursor: pointer; }
+#rt-trees button.on { color: #061018; background: #ffe08c; border-color: #ffe08c; }

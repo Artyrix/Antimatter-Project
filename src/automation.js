@@ -21,7 +21,7 @@ export const TASKS = [
 ];
 export const TASK_EFFS = TASKS.map((t) => t.eff);
 // Équipes : 2, +1 par colonie, +3 avec « Équipes de maintenance ».
-export const crewTotal = (s, hasEffect) => 2 + s.colonies.length + (hasEffect('crews') ? 3 : 0);
+export const crewTotal = (s, hasEffect) => 2 + s.colonies.length + (hasEffect('crews') ? 3 : 0) + (hasEffect('crews2') ? 4 : 0);
 export const crewFree = (s, hasEffect) => crewTotal(s, hasEffect) - s.crews.length;
 export function sanitizeAuto(s, hasEffect, fresh = false) {
   if (!Array.isArray(s.crews)) {

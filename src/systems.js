@@ -103,7 +103,7 @@ export const PROBES = {
 };
 // Flotte minière : nombre maximal de sondes de minage (construites, en vol ou au hangar).
 export const mineFleet = (s, hasEffect) => (hasEffect('minefleet') ? 6 : 3);
-export const cargoFleet = () => 3;
+export const cargoFleet = (hasEffect) => (hasEffect && hasEffect('cargofleet') ? 6 : 3);
 export const cargosOwned = (s) => (s.yard.hangar.cargo || 0) + s.yard.queue.filter((q) => q.k === 'cargo').length + s.yard.line.filter((q) => q && q.k === 'cargo').length + (s.fond ? s.fond.ships.length : 0);
 export const minesOwned = (s) => (s.yard.hangar.mine || 0) + s.yard.queue.filter((q) => q.k === 'mine').length + s.yard.line.filter((q) => q && q.k === 'mine').length + (s.belt ? s.belt.probes.length : 0);
 // Chantier : un par monde (Berceau d'abord, puis un par colonie), améliorable.

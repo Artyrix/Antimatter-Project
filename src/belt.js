@@ -51,11 +51,11 @@ function drill(s, p, dt, hold, auto, plus) {
   if (p.heat >= 1) { p.heat = 1; p.jam = JAM; }
   if (p.jam > 0) p.heat = Math.max(0, p.heat - dt * 0.12);
   if (p.pow < 0.04 || p.jam > 0) return;
-  const u = Math.min(dt * DRILL_RATE * p.pow, BAY - p.bay, dep.size);
+  const bay = s.bigBay ? 60 : BAY, u = Math.min(dt * DRILL_RATE * p.pow, bay - p.bay, dep.size);
   const k = p.pow > g1 ? 0.55 : p.pow >= g0 ? 1 : 0.9;
   p.bay += u; p.pur += u * dep.q * k * (auto && !hold ? (plus ? 0.95 : 0.85) : 1); dep.size -= u;
   if (dep.size <= 0.01) { const i = s.belt.deps.indexOf(dep); s.belt.deps[i] = newDeposit(s.belt.seq++); }
-  if (p.bay >= BAY - 0.01 || dep.size <= 0.01 || !s.belt.deps.includes(dep)) { p.phase = 'back'; p.left = p.dur = BELT_FLIGHT; }
+  if (p.bay >= bay - 0.01 || dep.size <= 0.01 || !s.belt.deps.includes(dep)) { p.phase = 'back'; p.left = p.dur = BELT_FLIGHT; }
 }
 export function launchMine(s, depId) {
   if (!(s.yard.hangar.mine > 0) || !s.belt.deps.some((d) => d.id === depId)) return false;

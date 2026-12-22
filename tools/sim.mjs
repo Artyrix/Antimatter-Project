@@ -94,7 +94,7 @@ function chores() {
     if (G.probeOpen('mine') && S.minesOwned(state) < S.mineFleet(state, G.hasEffect) && G.probeCostOf('mine').am < state.am * 0.2) G.buildProbe('mine');
     while (state.yard.hangar.mine > 0 && G.beltOpen()) BE.launchMine(state, BE.bestDeposit(state).id);
     if (state.fond) state.fond.lines[0].on = state.owned.dyson >= 12 && state.fond.parts.col < 3; // collecteurs : juste pour les cases d'éruption
-    if (G.probeOpen('cargo') && S.cargosOwned(state) < S.cargoFleet() && G.probeCostOf('cargo').am < state.am * 0.2) G.buildProbe('cargo');
+    if (G.probeOpen('cargo') && S.cargosOwned(state) < S.cargoFleet(G.hasEffect) && G.probeCostOf('cargo').am < state.am * 0.2) G.buildProbe('cargo');
     if (G.probeOpen('dyson')) {
       const c = G.probeCostOf('dyson');
       const pb = c.am / Math.max(1e-12, prodEach('dyson'));

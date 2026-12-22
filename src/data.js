@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.47.0';
+export const VERSION = '0.48.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -482,6 +482,20 @@ export const SYS_TECHS = [
     name: 'Fonderie orbitale', desc: "Des navettes portent le minerai raffiné jusqu'à une fonderie en orbite : son four coule les panneaux, les structures et les collecteurs dont l'essaim de Dyson a besoin." },
   { id: 'g-fondeur', lane: 5, cost: 9000, req: ['g-fonderie'], effect: 'autofond', icon: '♨', color: '#ffb070',
     name: 'Fondeur automatique', desc: "Le four se règle seul d'un creuset à l'autre et coule les pièces à temps (un peu moins vite qu'à la main)." },
+  { id: 'g-navettes', lane: 5, cost: 15000, req: ['g-fonderie'], effect: 'cargofleet', icon: '⇋', color: '#ffb070',
+    name: 'Flotte de fret', desc: "Six navettes de fret au lieu de trois : la fonderie ne manque plus de minerai." },
+  { id: 'g-propul', lane: 5, cost: 12000, req: ['g-fonderie'], effect: 'cargofast', icon: '⇋', color: '#ffb070',
+    name: 'Propulsion ionique', desc: "Les navettes font le trajet entre la ceinture et la fonderie 40 % plus vite." },
+  { id: 'g-induction', lane: 5, cost: 10000, req: ['g-fonderie'], effect: 'fastfurnace', icon: '♨', color: '#ffb070',
+    name: 'Four à induction', desc: "Le four suit la puissance deux fois plus vite : on passe d'un creuset à l'autre sans attendre." },
+  { id: 'g-creusets', lane: 5, cost: 40000, req: ['g-induction'], effect: 'bigcrucible', icon: '♨', color: '#ffb070',
+    name: 'Creusets doubles', desc: "Chaque coulée donne deux pièces au lieu d'une, pour la même charge de minerai." },
+  { id: 'au-fond', lane: 5, cost: 25000, req: ['g-fondeur'], effect: 'autoplus_f', icon: '♨', color: '#6fe8ff',
+    name: 'Fondeur expert', desc: "Le fondeur automatique vise le cœur de chaque plage et coule sans attendre." },
+  { id: 'g-forage', lane: 5, cost: 8000, req: ['g-minage'], effect: 'bigbay', icon: '⛏', color: '#d8c39a',
+    name: 'Soutes renforcées', desc: "Les sondes de minage remontent 60 tonnes de minerai au lieu de 40." },
+  { id: 'g-equipes-2', lane: 5, cost: 60000, req: ['g-equipes', 'au-flotte'], effect: 'crews2', icon: '⚇', color: '#7fffd4',
+    name: 'Équipages du système', desc: "Quatre équipes d'automatisation de plus, recrutées dans tout le système solaire." },
   { id: 'g-flotte-m', lane: 5, cost: 12000, req: ['g-minage'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
     name: 'Flotte minière', desc: "Six sondes de minage au lieu de trois." },
   { id: 'g-equipes', lane: 5, cost: 2000, req: ['g-obs'], effect: 'crews', icon: '⚇', color: '#7fffd4',
@@ -521,13 +535,13 @@ export const CATS = [
   { id: 'etoile', name: 'Étoile et trou de ver', color: '#ffe08c', role: 'L\'essaim de Dyson, la catalyse de l\'étoile, puis le trou de ver.' },
 ];
 export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'autodrill', 'autocrane', 'autosep',
-  'autodyson', 'autorepair', 'autofond', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d', 'autoplus_m'];
+  'autodyson', 'autorepair', 'autofond', 'autoplus_f', 'crews2', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d', 'autoplus_m'];
 function catOf(t) {
   if (typeof t.effect === 'string' && AUTO_EFFS.includes(t.effect)) return 'auto';
   if (!t.sys) return t.id === 'l-nav' ? 'nav' : ['optique', 'magnet', 'part', 'ciel', 'lune'][t.lane];
   if (t.lane <= 3) return 'col';
   if (t.lane === 4) return 'etoile';
-  return ['g-minage', 'g-flotte-m', 'g-fonderie'].includes(t.id) ? 'ceinture' : 'nav';
+  return ['g-minage', 'g-flotte-m', 'g-fonderie', 'g-navettes', 'g-propul', 'g-induction', 'g-creusets', 'g-forage'].includes(t.id) ? 'ceinture' : 'nav';
 }
 // Recherches du système : à l'échelle des points produits à ce stade (le trou de ver a déjà ses prix).
 for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; if (!t.p3 && t.id !== 'w-germe') t.cost *= SYS_COST_K; }
