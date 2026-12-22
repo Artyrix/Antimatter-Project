@@ -143,7 +143,7 @@ export const flareEvery = (s, E) => FL_EVERY / (1 + 0.6 * (powerSplit(s, E).got.
 // ---------- Actions ----------
 export function upgradeSp(s) {
   const lv = spLv(s), L = SP_LV[lv + 1];
-  if (!L || s.am < L.am || s.explored.length < L.explored || !hasOre(s, L.ore)) return false;
+  if (!L || s.am < L.am || (s.explored.length < L.explored && !s.god) || !hasOre(s, L.ore)) return false;
   s.am -= L.am; payOre(s, L.ore); s.sp.lv = lv + 1;
   return true;
 }

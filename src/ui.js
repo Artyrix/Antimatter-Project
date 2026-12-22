@@ -5,7 +5,7 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, autoOn, sysAuto, rateBase, placeSeed, MOD_EFFS, events as gameEvents, surveyClick, endSurvey, yardOpen, spLv, upgradeSp, probeCostOf, probeOpen, buildProbe, fleetFull, PROBE_LV, exploreTargets, launchProbe, spAm,
+  AUTO, autoOn, sysAuto, GOD, godSwitch, rateBase, placeSeed, MOD_EFFS, events as gameEvents, surveyClick, endSurvey, yardOpen, spLv, upgradeSp, probeCostOf, probeOpen, buildProbe, fleetFull, PROBE_LV, exploreTargets, launchProbe, spAm,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
@@ -48,6 +48,9 @@ export function init(callbacks) {
       Sfx.setMuted(false); Music.setMuted(false); $('#mute').classList.remove('off');
     });
   }
+  $('#god-btn').textContent = GOD ? 'Quitter le God Mode (retour à la vraie partie)' : 'Passer en God Mode';
+  if (GOD) { $('#god-n').textContent = 'God Mode actif : cette copie garde ses progrès pour la prochaine fois.'; document.body.classList.add('god'); }
+  $('#god-btn').addEventListener('click', () => godSwitch(!GOD));
   $('#opt-btn').addEventListener('click', () => { opts.hidden = !opts.hidden; Sfx.tick(); });
   opts.querySelector('.fw-x').addEventListener('click', () => { opts.hidden = true; Sfx.tick(); });
   $('#mute').addEventListener('click', () => {

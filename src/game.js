@@ -3,12 +3,14 @@ import { sanitizeAuto } from './automation.js';
 import { freshSpace, sanitizeSpace, tickSpace, spLv, upgradeSp, SP_LV, fleetMax, fleetCount, probeCost as spProbeCost, extRate, INJ_GOAL, NCELL, builtCount } from './space.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
-import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, YARD_QMAX } from './systems.js';
+import { freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, YARD_QMAX, partCap } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS, P2X } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
 // Parties d'essai : #slot-<nom> joue sur une sauvegarde à part (chargée par tools/charger.html), jamais la vraie.
 export const SLOT = typeof location !== 'undefined' && !DEV ? (location.hash.match(/^#slot-([\w-]+)/) || [])[1] || null : null;
+// God Mode : copie de la partie (#slot-god) où tout est gratuit et immédiat, pour tester sans toucher la vraie.
+export const GOD = SLOT === 'god';
 const KEY = DEV ? 'antimatiere.dev3' : SLOT ? `antimatiere.slot.${SLOT}` : 'antimatiere.save.v3';
 const OLD_KEYS = ['antimatiere.save.v2', 'antimatiere.save.v1'];
 const OFFLINE_CAP = 12 * 3600; // secondes
@@ -218,6 +220,23 @@ function pumpQueue() {
   }
 }
 // Une seule recherche à la fois : les points sont dépensés au lancement, la technologie arrive à la fin.
+// God Mode : stocks toujours pleins (antimatière, points de recherche, particules, minerai), recherche et chantier immédiats.
+const GOD_AM = 1e18;
+function godFill() {
+  state.god = true;
+  if (state.am < GOD_AM) { state.total += GOD_AM - state.am; state.am = GOD_AM; }
+  if (state.rp < 1e15) state.rp = 1e15;
+  if (state.part) for (const k of Object.keys(state.part)) state.part[k] = Math.max(state.part[k], partCap(state));
+  for (const k of Object.keys(state.ore || {})) state.ore[k] = Math.max(state.ore[k], 1e5);
+  if (state.res) state.res.left = 0;
+  for (const it of state.yard ? state.yard.line : []) if (it) it.left = 0;
+}
+/** Copie la partie en cours dans la sauvegarde du God Mode, puis l'ouvre ; ou revient à la vraie partie. */
+export function godSwitch(on) {
+  if (on) { save(); try { const c = JSON.parse(JSON.stringify(state)); c.god = true; localStorage.setItem('antimatiere.slot.god', JSON.stringify(c)); } catch { return; } location.hash = '#slot-god'; }
+  else location.hash = '';
+  location.reload();
+}
 export function research(id) {
   const t = T[id];
   if (!t || state.res || techStatus(t) !== 'open' || state.rp < t.cost || (t.need && rate() < t.need)) return false;
@@ -344,6 +363,7 @@ export const drillHold = { id: null };
 export const events = []; // sondes arrivées, etc. (lues par l'interface)
 export function tick(dt) {
   state.playTime = (state.playTime || 0) + dt;
+  if (GOD) godFill();
   runAuto(dt);
   const auto = AUTO();
   const r0 = tickSystems(state, dt, { hasTech, auto, onBuilt: (k) => events.push({ type: 'built', k }) });
