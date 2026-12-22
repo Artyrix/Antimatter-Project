@@ -136,14 +136,24 @@ export function init(callbacks) {
   });
   // Glisser pour se déplacer, molette pour zoomer (autour du pointeur).
   let drag = null;
-  $('#rt-grid').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, vx: treeView.x, vy: treeView.y, moved: false }; });
+  // Deux doigts : pincer pour zoomer autour du milieu des doigts.
+  const tp = new Map(); let pin = null;
+  const zoomAt = (mx, my, z1) => { const z0 = treeView.z; z1 = Math.max(0.55, Math.min(1.6, z1)); treeView.x = mx - (mx - treeView.x) * (z1 / z0); treeView.y = my - (my - treeView.y) * (z1 / z0); treeView.z = z1; applyTreeView(); };
+  const pinState = () => { const [a, b] = [...tp.values()]; const r = $('#rt-grid').getBoundingClientRect(); return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2 - r.left, my: (a[1] + b[1]) / 2 - r.top }; };
+  $('#rt-grid').addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') { tp.set(e.pointerId, [e.clientX, e.clientY]); if (tp.size === 2) { pin = { ...pinState(), z: treeView.z }; drag = { moved: true, x: 0, y: 0, vx: 0, vy: 0, pinch: true }; return; } }
+    drag = { x: e.clientX, y: e.clientY, vx: treeView.x, vy: treeView.y, moved: false };
+  });
   window.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (tp.has(e.pointerId)) { tp.set(e.pointerId, [e.clientX, e.clientY]); if (pin && tp.size === 2) { const q = pinState(); zoomAt(q.mx, q.my, pin.z * q.d / pin.d); return; } }
+    if (!drag || drag.pinch) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
     if (drag.moved) { treeView.x = drag.vx + dx; treeView.y = drag.vy + dy; applyTreeView(); $('#rt-grid').classList.add('dragging'); }
   });
-  window.addEventListener('pointerup', () => { setTimeout(() => { drag = null; }, 0); $('#rt-grid').classList.remove('dragging'); });
+  const tpUp = (e) => { tp.delete(e.pointerId); if (tp.size < 2) pin = null; };
+  window.addEventListener('pointercancel', (e) => { tpUp(e); drag = null; });
+  window.addEventListener('pointerup', (e) => { tpUp(e); if (drag && drag.pinch && tp.size) return; setTimeout(() => { drag = null; }, 0); $('#rt-grid').classList.remove('dragging'); });
   $('#rt-grid').addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = $('#rt-grid').getBoundingClientRect();
@@ -2838,7 +2848,7 @@ function initBelt() {
     else if ((el = g('[data-cid]'))) {
       const id = +el.dataset.cid, c = state.belt.cont.find((x) => x.id === id);
       const first = state.belt.cont.find((x) => contSel.has(x.id));
-      if (e.ctrlKey || e.metaKey) { if (first && first.ore !== c.ore) contSel.clear(); contSel.has(id) ? contSel.delete(id) : contSel.add(id); }
+      if (e.ctrlKey || e.metaKey || document.documentElement.classList.contains('phone')) { if (first && first.ore !== c.ore) contSel.clear(); contSel.has(id) ? contSel.delete(id) : contSel.add(id); }
       else if (contSel.size === 1 && contSel.has(id)) contSel.clear();
       else { contSel.clear(); contSel.add(id); }
       Sfx.tick();

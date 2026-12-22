@@ -5,6 +5,7 @@ import * as Scene from './scene.js';
 import * as UI from './ui.js';
 import * as Sfx from './audio.js';
 import * as Music from './music.js';
+import { initMobile } from './mobile.js';
 
 Sfx.init();
 Music.init(Sfx.getPrefs());
@@ -123,6 +124,7 @@ function step(now) {
     if (DEV) console.warn('image longue', JSON.stringify(e));
   }
 }
+initMobile();
 requestAnimationFrame(frame);
 
 // L'économie avance en temps réel, même si l'onglet est en arrière-plan.
