@@ -21,7 +21,7 @@ import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpe
 import { duration, fmt, am, pr, unitOf, fmtLive, liveDecimals } from './format.js';
 import * as Sfx from './audio.js';
 import { makeFloat } from './float.js';
-import { FEATS, checkFeats } from './feats.js';
+import { FEATS, FEAT_CATS, checkFeats } from './feats.js';
 import { currentObjectives } from './objectives.js';
 import { ORE, ORE_IDS, BAY, CONT, YARD_SLOTS, REF_Q, REF_T, BELT_FLIGHT, GANGUE, W_GANGUE, RARE_USE, ICE_USE, greenOf, launchMine, recallMine, sepYield, bestCut, feedRefinery, yardMetal } from './belt.js';
 import * as Music from './music.js';
@@ -88,6 +88,7 @@ export function init(callbacks) {
   $('#inst').addEventListener('input', instInput);
   $('#pins').addEventListener('input', instInput);
   $('#pins').addEventListener('click', onPinClick);
+  $('#ft-cats').addEventListener('click', (e) => { const b = e.target.closest('[data-fcat]'); if (!b) return; featCat = b.dataset.fcat; Sfx.tick(); renderFeats(); });
   $('#pins').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
   $('#inst').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
   window.addEventListener('pointerup', () => { if (instDrag) { if (instDrag.dataset.wave != null) { state.vac.n = (state.vac.n || 0) + 1; const r0 = vacNow(); logPush('vide', `Réglage · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')} · énergie ${Math.round(r0.eff * 100)} %`); } instDrag = null; save(); } });
@@ -107,8 +108,8 @@ export function init(callbacks) {
     const cv = instTab === 'dyson' && e.target.closest('#md-cv'); if (!cv) return;
     const i = dyPick(cv, e); if (i == null) return;
     const c = state.dyson.cells[i];
-    if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3); return; } dyPlace(state, i); Sfx.buy(3); }
-    else if (c === CELL.DMG) { if (!dyRepair(state, i)) { toast(`Il faut ${REPAIR_METAL} t de métal pour réparer (ceinture d'astéroïdes).`, 3); return; } Sfx.upgrade(); }
+    if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3, 'error'); return; } dyPlace(state, i); Sfx.buy(3); }
+    else if (c === CELL.DMG) { if (!dyRepair(state, i)) { toast(`Il faut ${REPAIR_METAL} t de métal pour réparer (ceinture d'astéroïdes).`, 3, 'error'); return; } Sfx.upgrade(); }
     else return;
     invalidate(); instSig = ''; save();
   });
@@ -122,7 +123,7 @@ export function init(callbacks) {
   $('#rwin').addEventListener('click', (e) => {
     const u = e.target.closest('[data-unq]');
     if (u) { dequeue(u.dataset.unq); Sfx.tick(); refresh(); return; }
-    if (e.target.closest('#rw-x')) { if (cancelResearch()) { Sfx.tick(); toast('Recherche annulée : les points sont rendus.', 4); refresh(); } return; }
+    if (e.target.closest('#rw-x')) { if (cancelResearch()) { Sfx.tick(); toast('Recherche annulée : les points sont rendus.', 4, 'info'); refresh(); } return; }
     if (e.target.closest('.fw-body')) toggleTree(true);
   });
   window.addEventListener('keydown', (e) => {
@@ -168,7 +169,7 @@ export function init(callbacks) {
     }
     const b = e.target.closest('[data-act]');
     if (!b) return;
-    if (b.dataset.act === 'go' && T[pickTech].need && rate() < T[pickTech].need) toast(`Il faut produire au moins <b>${fmt(T[pickTech].need)} AM/s</b> pour lancer cette recherche.`, 3);
+    if (b.dataset.act === 'go' && T[pickTech].need && rate() < T[pickTech].need) toast(`Il faut produire au moins <b>${fmt(T[pickTech].need)} AM/s</b> pour lancer cette recherche.`, 3, 'warn');
     else if (b.dataset.act === 'go' && research(pickTech)) { Sfx.upgrade(); }
     else if (b.dataset.act === 'cancel' && cancelResearch()) Sfx.tick();
     else if (b.dataset.act === 'queue' && enqueue(pickTech)) Sfx.tick();
@@ -1041,8 +1042,8 @@ function announceResearch() {
   while (state.resDone && state.resDone.length) {
     const t = T[state.resDone.shift()];
     if (!t) continue;
-    Sfx.unlock(true);
-    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}${PHASE_GATES.includes(t.id) ? '<br>La jauge de passage vers la phase suivante apparaît en haut de l\'écran.' : ''}`, 7);
+    if (t.unlock) Sfx.unlock(true);
+    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}${PHASE_GATES.includes(t.id) ? '<br>La jauge de passage vers la phase suivante apparaît en haut de l\'écran.' : ''}`, 7, t.unlock || PHASE_GATES.includes(t.id) ? 'unlock' : 'ok');
     treeSig = ''; cardSig = ''; listSig = '';
   }
 }
@@ -1227,12 +1228,12 @@ function guidePlace() {
 function initGuide() {
   $('#gd').addEventListener('click', (e) => {
     const b = e.target.closest('[data-gd]'); if (!b || !gdShown) return;
-    if (b.dataset.gd === 'off') { state.guide.off = true; toast('Guide coupé. Paramètres › Guide pour le remettre.', 4); syncGuideOpt(); }
+    if (b.dataset.gd === 'off') { state.guide.off = true; toast('Guide coupé. Paramètres › Guide pour le remettre.', 4, 'info'); syncGuideOpt(); }
     else state.guide.done.push(gdShown.id);
     Sfx.tick(); save(); gdKey = ''; renderGuide();
   });
   $('#gd-on').addEventListener('change', (e) => { state.guide.off = !e.target.checked; save(); renderGuide(); });
-  $('#gd-reset').addEventListener('click', () => { state.guide.done = []; state.guide.off = false; syncGuideOpt(); save(); gdKey = ''; renderGuide(); toast('Les explications reviendront au fil de la partie.', 3); });
+  $('#gd-reset').addEventListener('click', () => { state.guide.done = []; state.guide.off = false; syncGuideOpt(); save(); gdKey = ''; renderGuide(); toast('Les explications reviendront au fil de la partie.', 3, 'info'); });
   syncGuideOpt();
   const loop = () => { requestAnimationFrame(loop); guidePlace(); };
   requestAnimationFrame(loop);
@@ -1314,13 +1315,30 @@ export function floatText(x, y, g) {
   setTimeout(() => f.remove(), 1100);
 }
 
-export function toast(html, secs = 6) {
+// Notifications, en bas au centre : une couleur, un picto et un son par sorte.
+const TOAST_K = {
+  info: ['Info', '#8fb4ff', 'i'], ok: ['Réussi', '#7fffd4', '✓'], unlock: ['Débloqué', '#ffe08c', '◆'], feat: ['Haut fait', '#c6a8ff', '★'],
+  event: ['Ciel', '#6fe8ff', '✧'], system: ['Système', '#8fd8e8', '◎'], warn: ['Attention', '#ffb86b', '!'], error: ['Impossible', '#ff6a5a', '✕'],
+};
+const TOAST_MAX = 4;
+export function toast(html, secs = 6, kind = 'info') {
+  const [lab, col, ic] = TOAST_K[kind] || TOAST_K.info, box = $('#toasts');
+  // Même message encore affiché : on le relance avec un compteur plutôt que de l'empiler.
+  for (const o of box.children) if (o.dataset.h === html && !o.classList.contains('out')) {
+    const n = (+o.dataset.n || 1) + 1; o.dataset.n = n; o.querySelector('.tn-n').textContent = `×${n}`;
+    clearTimeout(o._t1); clearTimeout(o._t2); arm(o, secs); return;
+  }
+  const m = /^<b>(.*?)<\/b>(?:<br>)?([\s\S]*)$/.exec(html);
   const t = document.createElement('div');
-  t.className = 'toast';
-  t.innerHTML = html;
-  $('#toasts').appendChild(t);
-  setTimeout(() => t.classList.add('out'), secs * 1000);
-  setTimeout(() => t.remove(), secs * 1000 + 600);
+  t.className = `toast tk-${kind}`; t.dataset.h = html; t.style.setProperty('--tc', col); t.style.setProperty('--tt', `${secs}s`);
+  t.innerHTML = `<i class="tn-i">${ic}</i><div class="tn-b"><div class="tn-k">${lab}<span class="tn-n"></span></div>${m ? `<div class="tn-t">${m[1].replace(/^★\s*/, '')}</div>${m[2] ? `<div class="tn-x">${m[2]}</div>` : ''}` : `<div class="tn-x solo">${html}</div>`}</div><s class="tn-bar"></s>`;
+  t.addEventListener('click', () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); });
+  box.appendChild(t);
+  while (box.children.length > TOAST_MAX) box.firstElementChild.remove();
+  arm(t, secs);
+  Sfx.notify(kind);
+  function arm(el, sec) { el.style.setProperty('--tt', `${sec}s`); const bar = el.querySelector('.tn-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    el._t1 = setTimeout(() => el.classList.add('out'), sec * 1000); el._t2 = setTimeout(() => el.remove(), sec * 1000 + 450); }
 }
 
 export function banner(title, sub) {
@@ -1347,7 +1365,7 @@ export function asteroidReward(manual, x, y) {
   const k = (manual ? (hasEffect('traj') ? 2 : 1) : 0.5) * (hasEffect('mine') ? 3 : 1);
   if (manual && Math.random() < 0.45 && rate() > 0) {
     addBuff('prod', 7, 45, 'Flux ×7');
-    toast('<b>Astéroïde capturé</b><br>Noyau riche en antiprotons piégés : production ×7 pendant 45 s.');
+    toast('<b>Astéroïde capturé</b><br>Noyau riche en antiprotons piégés : production ×7 pendant 45 s.', 6, 'event');
   } else {
     const g = Math.max(13, Math.min(state.am * 0.15, rate() * 900) + 13) * k;
     state.am += g; state.total += g;
@@ -1355,7 +1373,7 @@ export function asteroidReward(manual, x, y) {
     state.rp += rp; state.rpTotal += rp;
     toast(manual
       ? `<b>Astéroïde capturé</b><br>Minerai raffiné : +${am(g)} et +${pr(rp)}.`
-      : `<b>Interception automatique</b><br>Les capteurs ont détourné l'astéroïde : +${am(g)} et +${pr(rp)}.`);
+      : `<b>Interception automatique</b><br>Les capteurs ont détourné l'astéroïde : +${am(g)} et +${pr(rp)}.`, 6, 'event');
     if (x != null) floatText(x, y, g);
   }
   save();
@@ -1365,7 +1383,7 @@ export function asteroidAlert() { Sfx.anomaly(); }
 
 export function offlineReport(r) {
   if (r && r.secs > 60 && r.gain > 0) {
-    toast(`<b>Pendant votre absence</b><br>${duration(r.secs)} de production : +${am(r.gain)}.`, 9);
+    toast(`<b>Pendant votre absence</b><br>${duration(r.secs)} de production : +${am(r.gain)}.`, 9, 'info');
   }
 }
 export { clickValue };
@@ -1431,7 +1449,7 @@ function endEvent(mode) {
   if (mode === 'auto') {
     const n = gainOre(k.ore, 2);
     state.captured = (state.captured || 0) + 1;
-    toast(`<b>${k.name} captée</b><br>${CAP_NAME[k.cap]} ont récupéré ${n} ${ORE[k.ore].name.toLowerCase()}.`, 4);
+    toast(`<b>${k.name} captée</b><br>${CAP_NAME[k.cap]} ont récupéré ${n} ${ORE[k.ore].name.toLowerCase()}.`, 4, 'event');
     save();
   }
   setTimeout(() => { evCur = null; }, 1800);
@@ -1853,16 +1871,16 @@ function eventReward(k, x, y, n) {
   Sfx.capture();
   const r = Math.random(), rr = rate(), dm = 1;
   const mat = `<br><span class="tmat">+${n} ${ORE[k.ore].icon} ${ORE[k.ore].name}</span>`;
-  if (r < 0.35 && rr > 0) { addBuff('prod', 5, 60 * dm, `${k.name} · production ×5`); toast(`<b>${k.name}</b><br>Production ×5 pendant ${Math.round(60 * dm)} s.${mat}`); }
-  else if (r < 0.55) { addBuff('click', 25, 20 * dm, `${k.name} · tirs ×25`); toast(`<b>${k.name}</b><br>Chaque tir manuel rapporte ×25 pendant ${Math.round(20 * dm)} s : cliquez la planète !${mat}`); }
+  if (r < 0.35 && rr > 0) { addBuff('prod', 5, 60 * dm, `${k.name} · production ×5`); toast(`<b>${k.name}</b><br>Production ×5 pendant ${Math.round(60 * dm)} s.${mat}`, 6, 'event'); }
+  else if (r < 0.55) { addBuff('click', 25, 20 * dm, `${k.name} · tirs ×25`); toast(`<b>${k.name}</b><br>Chaque tir manuel rapporte ×25 pendant ${Math.round(20 * dm)} s : cliquez la planète !${mat}`, 6, 'event'); }
   else if (r < 0.75 && state.res) {
     const cut = state.res.left * 0.35; state.res.left -= cut;
-    toast(`<b>${k.name}</b><br>Une intuition soudaine : la recherche en cours avance de ${dur(cut / researchSpeed())}.${mat}`);
+    toast(`<b>${k.name}</b><br>Une intuition soudaine : la recherche en cours avance de ${dur(cut / researchSpeed())}.${mat}`, 6, 'event');
   } else {
     const g = Math.max(20, Math.min(state.am * 0.12, rr * 600) + 20);
     state.am += g; state.total += g;
     const rp = Math.max(5, rpRate() * 90); state.rp += rp; state.rpTotal += rp;
-    toast(`<b>${k.name}</b><br>Énergie captée : +${am(g)} et +${pr(rp)}.${mat}`);
+    toast(`<b>${k.name}</b><br>Énergie captée : +${am(g)} et +${pr(rp)}.${mat}`, 6, 'event');
     floatText(x, y, g);
   }
   save();
@@ -1984,7 +2002,7 @@ function onPinClick(e) {
   const b = e.target.closest('[data-pinx], [data-pingo], [data-dbest]');
   if (b && b.dataset.pinx) { togglePin(b.dataset.pinx); Sfx.tick(); renderInst(); return; }
   if (b && b.dataset.pingo) { instTab = b.dataset.pingo; instSig = ''; openPage('inst'); return; }
-  if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
+  if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2, 'error'); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
   onInstClick(e); pinSig = '';
 }
 // Réglages épinglés : mi-oscilloscope (tracé à persistance, graduations, valeurs en tête), mi-scène vivante,
@@ -2074,7 +2092,7 @@ function onAutoBlockClick(e) {
   if (!b) return;
   e.stopPropagation();
   if (b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
-  if (!toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4); return; }
+  if (!toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4, 'warn'); return; }
   Sfx.tick(); invalidate(); instSig = ''; yardSig = ''; beltSig = ''; sysSig = ''; save(); refresh(true);
 }
 const bOpen = (id) => state.owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
@@ -2287,10 +2305,10 @@ function onInstClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
-  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); toast('Réglage épinglé sur la vue 3D. La page Modules le retire ou l\'ouvre en grand.', 3); } else renderInst(); return; }
+  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); toast('Réglage épinglé sur la vue 3D. La page Modules le retire ou l\'ouvre en grand.', 3, 'info'); } else renderInst(); return; }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
-  else if ((b = g('[data-ccalc]'))) { if (!trajOrbit(state.traj.rp, state.traj.om, moonAng(state))) { toast('Trajectoire impossible : rapprochez la poignée de la planète.', 2); return; } if (trajCompute(state, hasEffect('catfast'))) Sfx.tick(); }
+  else if ((b = g('[data-ccalc]'))) { if (!trajOrbit(state.traj.rp, state.traj.om, moonAng(state))) { toast('Trajectoire impossible : rapprochez la poignée de la planète.', 2, 'error'); return; } if (trajCompute(state, hasEffect('catfast'))) Sfx.tick(); }
 
   else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
   else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }
@@ -2537,7 +2555,7 @@ function onYardClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-yup]'))) { if (!upgradeYard(b.dataset.yup)) return; Sfx.upgrade(); }
-  else if ((b = g('[data-build]'))) { if (!buildProbe(b.dataset.build)) { toast('Il manque de l\'antimatière, des particules, un chantier, ou la file est pleine.', 3); return; } Sfx.buy(2); }
+  else if ((b = g('[data-build]'))) { if (!buildProbe(b.dataset.build)) { toast('Il manque de l\'antimatière, des particules, un chantier, ou la file est pleine.', 3, 'error'); return; } Sfx.buy(2); }
   else if ((b = g('[data-tgt]'))) { exploPick = b.dataset.tgt; Sfx.tick(); }
   else if ((b = g('[data-place]'))) { const r0 = placeStage(state, +b.dataset.place); if (r0 === 'hit') Sfx.capture(); else if (r0 === 'miss') Sfx.tick(); else return; drawYard(); save(); return; }
   else if ((b = g('[data-launch]'))) {
@@ -2556,17 +2574,17 @@ function onYardClick(e) {
 function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
-    if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Modules › Dyson.`, 4);
-    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Modules › Dyson, ${REPAIR_METAL} métal).`}`, 5);
-    if (ev.type === 'built' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4);
+    if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Modules › Dyson.`, 4, 'system');
+    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Modules › Dyson, ${REPAIR_METAL} métal).`}`, 5, 'warn');
+    if (ev.type === 'built' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4, 'system');
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
-      Sfx.unlock(true); toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9);
+      toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9, 'system');
       sysSel = ev.to; sysSig = ''; listSig = '';
     }
     if (ev.type === 'surveyed') {
       const p = PL[ev.to], w = state.worlds[ev.to], tr = w.trait && traitOf(p.type, w.trait);
       Sfx.unlock(true); banner(p.name, 'Monde exploré');
-      toast(`<b>${p.name} : ${PTYPES[p.type].name.toLowerCase()}</b><br>Richesse ×${String(w.rich).replace('.', ',')}${tr ? ` · site remarquable : ${tr.name}` : ''}`, 9);
+      toast(`<b>${p.name} : ${PTYPES[p.type].name.toLowerCase()}</b><br>Richesse ×${String(w.rich).replace('.', ',')}${tr ? ` · site remarquable : ${tr.name}` : ''}`, 9, 'system');
       sysSig = ''; listSig = '';
     }
   }
@@ -2580,7 +2598,7 @@ function renderObjectives() {
   $('#ob-t').textContent = state.wormOpen ? 'Fin de l\'alpha' : `Objectifs · Phase ${P.num}`;
   $('#ob-n').textContent = `${done}/${total}`;
   // Annonce d'un objectif atteint (pas au chargement).
-  if (objDone !== null && done > objDone && done <= total) { Sfx.unlock(false); toast(`<b>Objectif atteint</b><br>${left.length ? `Suivant : ${left[0].t}.` : 'Tous les objectifs de la phase sont faits.'}`, 5); }
+  if (objDone !== null && done > objDone && done <= total) { toast(`<b>Objectif atteint</b><br>${left.length ? `Suivant : ${left[0].t}.` : 'Tous les objectifs de la phase sont faits.'}`, 5, 'ok'); }
   objDone = done;
   const show = left.slice(0, 3);
   const sig = `${state.phase}|${show.map((o) => o.t).join('|')}`;
@@ -2768,27 +2786,48 @@ function initBelt() {
 function dropInto(i, ids) {
   const r = state.belt.ref[i], cs = ids.map((id) => state.belt.cont.find((c) => c.id === id)).filter(Boolean);
   const n = feedRefinery(state, i, ids);
-  if (!n) { toast(r.q.length >= REF_Q ? 'Cette entrée est pleine.' : `L'entrée ${'AB'[i]} traite déjà ${ORE[r.ore].name.toLowerCase()} : un seul minerai par entrée.`, 3); return; }
+  if (!n) { toast(r.q.length >= REF_Q ? 'Cette entrée est pleine.' : `L'entrée ${'AB'[i]} traite déjà ${ORE[r.ore].name.toLowerCase()} : un seul minerai par entrée.`, 3, 'error'); return; }
   for (const c of cs) contSel.delete(c.id);
-  if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3);
+  if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3, 'warn');
   Sfx.buy(1); save();
 }
 
 // ---------- Hauts faits ----------
 let featSig = null;
+let featCat = 'Production';
+const playT = (x) => { const m = Math.floor((x || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 function renderFeats() {
   const w = $('#feats');
   $('#feat-n').textContent = `${state.ach.length}/${FEATS.length}`;
   if (w.hidden) return;
-  const sig = state.ach.join(',');
-  if (sig === featSig) return;
-  featSig = sig;
-  const cats = [...new Set(FEATS.map((f) => f.cat))];
-  $('#ft-sum').innerHTML = `<b>${state.ach.length}</b> sur ${FEATS.length} · bonus de production <b>+${state.ach.length} %</b>`;
-  $('#ft-list').innerHTML = cats.map((c) => `<div class="ft-c">${c}</div><div class="ft-g">${FEATS.filter((f) => f.cat === c).map((f) => {
-    const on = state.ach.includes(f.id);
-    return `<div class="ft ${on ? 'on' : ''}" title="${on || !f.secret ? f.desc : 'Haut fait secret'}"><i>${on ? '★' : f.secret ? '?' : '☆'}</i><div><b>${on || !f.secret ? f.name : 'Secret'}</b><span>${on || !f.secret ? f.desc : 'À découvrir en jouant.'}</span></div></div>`;
-  }).join('')}</div>`).join('');
+  const has = (f) => state.ach.includes(f.id), at = state.achAt || {};
+  const sig = `${state.ach.join(',')}|${featCat}`;
+  if (sig !== featSig) {
+    featSig = sig;
+    const N = state.ach.length, P = N / FEATS.length;
+    $('#ft-sum').innerHTML = `<div class="fs-k">Hauts faits</div><div class="fs-n"><b>${N}</b><span>/ ${FEATS.length}</span></div>
+      <div class="fs-bar"><s style="width:${(P * 100).toFixed(1)}%"></s></div>
+      <div class="fs-g"><div><span>Bonus de production</span><b>+${N} %</b></div><div><span>Complété</span><b>${Math.round(P * 100)} %</b></div></div>`;
+    $('#ft-cats').innerHTML = FEAT_CATS.map((c) => { const L = FEATS.filter((f) => f.cat === c.id), n = L.filter(has).length;
+      return `<button class="fc${c.id === featCat ? ' on' : ''}${n === L.length ? ' full' : ''}" data-fcat="${c.id}" style="--fc:${c.c}"><i>${c.i}</i><b>${c.id}</b><em>${n}/${L.length}</em><s style="width:${(n / L.length * 100).toFixed(0)}%"></s></button>`; }).join('');
+    const last = FEATS.filter(has).sort((x, y) => (at[y.id] ?? -1) - (at[x.id] ?? -1)).slice(0, 4);
+    $('#ft-last').innerHTML = `<div class="fs-k">Derniers obtenus</div>${last.map((f) => { const c = FEAT_CATS.find((k) => k.id === f.cat);
+      return `<div class="fl" style="--fc:${c.c}"><i>${c.i}</i><b>${f.name}</b><span>${at[f.id] != null ? playT(at[f.id]) : '—'}</span></div>`; }).join('') || '<div class="fl-0">Aucun pour l\'instant.</div>'}`;
+    const C = FEAT_CATS.find((k) => k.id === featCat), L = FEATS.filter((f) => f.cat === featCat);
+    $('#ft-h').innerHTML = `<i style="color:${C.c}">${C.i}</i><div><b>${C.id}</b><span>${C.d}</span></div><em>${L.filter(has).length} / ${L.length}</em>`;
+    $('#ft-list').style.setProperty('--fc', C.c);
+    $('#ft-list').innerHTML = L.map((f) => { const on = has(f), hid = f.secret && !on;
+      return `<div class="fk${on ? ' on' : ''}${hid ? ' sec' : ''}" data-fk="${f.id}"><i>${on ? C.i : hid ? '?' : C.i}</i><div class="fk-b"><b>${hid ? 'Secret' : f.name}</b><span>${hid ? 'Un haut fait caché : à découvrir en jouant.' : f.desc}</span>
+        <div class="fk-f">${on ? `<em>Obtenu${at[f.id] != null ? ` · à ${playT(at[f.id])} de jeu` : ''}</em>` : f.prog && !hid ? '<div class="fk-bar"><s></s></div><em class="fk-p"></em>' : '<em>À obtenir</em>'}</div></div></div>`; }).join('');
+  }
+  // Progression en direct.
+  for (const el of $('#ft-list').querySelectorAll('.fk:not(.on)')) {
+    const f = FEATS.find((x) => x.id === el.dataset.fk), p = el.querySelector('.fk-p');
+    if (!p || !f.prog) continue;
+    let [a, b] = [0, 1]; try { [a, b] = f.prog(); } catch { /* rien */ }
+    el.querySelector('.fk-bar s').style.width = `${Math.min(100, a / b * 100).toFixed(1)}%`;
+    const t = `${fmt(Math.min(a, b))} / ${fmt(b)}`; if (p.textContent !== t) p.textContent = t;
+  }
 }
 let featAt = 0;
 function tickFeats() {
@@ -2797,9 +2836,8 @@ function tickFeats() {
   const got = checkFeats();
   if (got.length) {
     invalidate();
-    if (got.length <= 2) for (const f of got) toast(`<b>★ Haut fait : ${f.name}</b><br>${f.desc} Production +1 %.`, 7);
-    else toast(`<b>★ ${got.length} hauts faits obtenus</b><br>${got.map((f) => f.name).join(' · ')}<br>Production +${got.length} %.`, 9);
-    Sfx.unlock(true);
+    if (got.length <= 2) for (const f of got) toast(`<b>${f.name}</b><br>${f.desc} Production +1 %.`, 7, 'feat');
+    else toast(`<b>${got.length} hauts faits obtenus</b><br>${got.slice(0, 3).map((f) => f.name).join(' · ')}${got.length > 3 ? ` et ${got.length - 3} autres` : ''}<br>Production +${got.length} %.`, 9, 'feat');
     save();
   }
 }

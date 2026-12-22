@@ -31,7 +31,7 @@ Scene.init(document.getElementById('scene'), {
   asteroid: {
     alert: (secs, km) => {
       UI.asteroidAlert();
-      UI.toast(`<b>Astéroïde détecté</b><br>Trajectoire calculée : passage au plus près dans ${secs} s, à ${km.toLocaleString('fr-FR')} km d'altitude. Il passe vite : cliquez dessus pour le capturer.`, 8);
+      UI.toast(`<b>Astéroïde détecté</b><br>Trajectoire calculée : passage au plus près dans ${secs} s, à ${km.toLocaleString('fr-FR')} km d'altitude. Il passe vite : cliquez dessus pour le capturer.`, 8, 'event');
     },
     capture: (manual, x, y) => UI.asteroidReward(manual, x, y),
     chance: () => UI.captureChance(),

@@ -141,24 +141,16 @@ function surge(level) {
 // légèrement varié à chaque coup pour ne pas sonner comme une machine.
 // Compteur : une petite note cristalline et feutrée (rien de bruité). Elle monte d'une gamme pentatonique
 // quand la production s'emballe, et alterne entre deux notes voisines pour ne pas marteler.
-const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
-let ctStep = 0;
-function counterTick(t, level, speed = 0) {
-  const base = 523.25; // do5
-  const i = Math.min(PENTA.length - 2, Math.floor(speed * 7));
-  ctStep ^= 1;
-  const f = base * Math.pow(2, PENTA[i + ctStep] / 12);
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.3;
+// v0.43 : un battement grave et feutré, à hauteur fixe (plus de petite gamme qui monte : trop « arcade »).
+function counterTick(t, level) {
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.2;
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.009 * level, t + 0.004);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-  const o = osc('sine', f), o2 = osc('triangle', f * 2), g2 = ctx.createGain();
-  g2.gain.value = 0.18;
-  o.connect(g); o2.connect(g2).connect(g);
-  g.connect(lp).connect(sfx);
-  o.start(t); o2.start(t); o.stop(t + 0.18); o2.stop(t + 0.18);
+  g.gain.exponentialRampToValueAtTime(0.006 * level, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+  const o = osc('sine', rand(196, 202));
+  o.connect(g).connect(lp).connect(sfx);
+  o.start(t); o.stop(t + 0.25);
 }
 
 export function update(lasers, prodRate = 0) {
@@ -170,9 +162,11 @@ export function update(lasers, prodRate = 0) {
 }
 // Un cliquetis du compteur : déclenché par l'affichage, quand un chiffre change réellement.
 // speed : 0 (lent) .. 1 (très rapide) — le déclic devient plus vif et plus aigu quand ça s'emballe.
+let lastCt = 0;
 export function counterStep(level = 0.8, speed = 0) {
-  if (!ok()) return;
-  counterTick(ctx.currentTime, level * rand(0.8, 1), speed);
+  if (!ok() || ctx.currentTime - lastCt < 0.24) return;
+  lastCt = ctx.currentTime; void speed;
+  counterTick(ctx.currentTime, level * rand(0.8, 1));
 }
 
 // ---------- Effets ponctuels ----------
@@ -189,82 +183,103 @@ function bell(f, t, gain = 0.03, dur = 2.2, ratio = 1.41) {
 }
 const ok = () => ctx && ctx.state === 'running';
 
+// ---------- Interface (v0.43) : sons d'instrument de bord, feutrés, sans mélodie ni clochettes ----------
+// Briques : un souffle filtré (air), une note douce à attaque lente (pad), un « tock » grave (corps).
+function air(t, f0, f1, dur, gain, q = 2) {
+  const n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  bp.type = 'bandpass'; bp.Q.value = q;
+  bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  env(g, t, dur * 0.35, gain, dur * 0.65);
+  n.connect(bp).connect(g).connect(sfx); n.start(t); n.stop(t + dur + 0.05);
+}
+function pad(t, f, gain, att, rel, type = 'sine', cut = 1800) {
+  const o = osc(type, f), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+  lp.type = 'lowpass'; lp.frequency.value = cut; lp.Q.value = 0.3;
+  env(g, t, att, gain, rel);
+  o.connect(lp).connect(g).connect(sfx); o.start(t); o.stop(t + att + rel + 0.05);
+}
+function tock(t, f, gain, dur = 0.18) {
+  const o = osc('sine', f), g = ctx.createGain();
+  o.frequency.exponentialRampToValueAtTime(f * 0.55, t + dur);
+  env(g, t, 0.004, gain, dur);
+  o.connect(g).connect(sfx); o.start(t); o.stop(t + dur + 0.05);
+}
+
+// Tir sur la planète : impulsion sourde, un peu d'air.
 export function click() {
   if (!ok()) return;
   const t = ctx.currentTime;
-  const o = osc('sine', 900), g = ctx.createGain();
-  o.frequency.exponentialRampToValueAtTime(110, t + 0.22);
-  env(g, t, 0.004, 0.05, 0.25);
-  o.connect(g).connect(sfx);
-  o.start(t); o.stop(t + 0.3);
-  const n = noise(), hp = ctx.createBiquadFilter(), ng = ctx.createGain();
-  hp.type = 'highpass'; hp.frequency.value = 2500;
-  env(ng, t, 0.002, 0.012, 0.06);
-  n.connect(hp).connect(ng).connect(sfx);
-  n.start(t); n.stop(t + 0.1);
+  tock(t, 150, 0.05, 0.2);
+  air(t, 1800, 600, 0.12, 0.008, 1.2);
 }
-
-const BUY_NOTES = [392, 440, 493.9, 587.3, 659.3, 740, 880];
+// Construction : verrouillage mécanique (deux petits chocs graves).
 export function buy(index = 0) {
   if (!ok()) return;
-  const t = ctx.currentTime;
-  const o = osc('sine', 72), g = ctx.createGain();
-  o.frequency.exponentialRampToValueAtTime(42, t + 0.3);
-  env(g, t, 0.005, 0.12, 0.35);
-  o.connect(g).connect(sfx);
-  o.start(t); o.stop(t + 0.4);
-  bell(BUY_NOTES[index % BUY_NOTES.length], t + 0.02, 0.022, 1.6);
+  const t = ctx.currentTime; void index;
+  tock(t, 110, 0.07, 0.16);
+  tock(t + 0.07, 165, 0.03, 0.12);
+  air(t, 900, 300, 0.1, 0.006, 3);
 }
-
+// Amélioration : une montée feutrée, quinte grave.
 export function upgrade() {
   if (!ok()) return;
   const t = ctx.currentTime;
-  bell(493.9, t, 0.03, 2.4, 2.0);
-  bell(740, t + 0.14, 0.026, 2.8, 2.0);
+  pad(t, 220, 0.02, 0.12, 0.9, 'triangle', 1200);
+  pad(t + 0.1, 330, 0.014, 0.18, 1.1, 'triangle', 1400);
+  air(t, 400, 1600, 0.5, 0.004, 4);
 }
-
-// Nouvelle méthode : ombre grave qui s'ouvre sur une lumière.
+// Nouvelle méthode : ombre grave qui s'ouvre sur une lumière (sans clochettes).
 export function unlock(big = false) {
   if (!ok()) return;
   const t = ctx.currentTime;
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 6;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4;
   lp.frequency.setValueAtTime(120, t);
-  lp.frequency.exponentialRampToValueAtTime(big ? 1600 : 900, t + 2.2);
+  lp.frequency.exponentialRampToValueAtTime(big ? 1400 : 800, t + 1.8);
   const g = ctx.createGain();
-  env(g, t, 1.6, big ? 0.07 : 0.05, big ? 4 : 2.6);
-  for (const f of [82.4, 82.9, 123.5]) { const o = osc('sawtooth', f); o.connect(lp); o.start(t); o.stop(t + 7); }
+  env(g, t, 1.4, big ? 0.05 : 0.035, big ? 3.5 : 2.2);
+  for (const f of [82.4, 82.9, 123.5]) { const o = osc('sawtooth', f); o.connect(lp); o.start(t); o.stop(t + 6); }
   lp.connect(g).connect(sfx);
-  [659.3, 830.6, 987.8, big ? 1244.5 : 0].filter(Boolean)
-    .forEach((f, i) => bell(f, t + 1.5 + i * 0.22, 0.02, 3, 2.0));
-  if (big) setTimeout(() => ok() && chord(0.03, 2, 8), 1800);
+  pad(t + 1.2, 493.9, 0.012, 0.6, 2.5);
+  if (big) { pad(t + 1.5, 740, 0.008, 0.8, 3); setTimeout(() => ok() && chord(0.025, 2, 8), 1800); }
 }
-
 export function anomaly() {
   if (!ok()) return;
   const t = ctx.currentTime;
-  for (const [f, d] of [[880, 0], [932, 0.05]]) {
-    const o = osc('sine', f), g = ctx.createGain();
-    lfo(o.frequency, 6.5, 9);
-    o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 1.6);
-    env(g, t + d, 0.3, 0.014, 1.5);
-    o.connect(g).connect(sfx);
-    o.start(t + d); o.stop(t + 2);
-  }
+  air(t, 600, 2400, 1.2, 0.012, 6);
+  pad(t + 0.2, 880, 0.006, 0.5, 1.2);
 }
-
+// Capture : un souffle qui se referme.
 export function capture() {
   if (!ok()) return;
   const t = ctx.currentTime;
-  [523.3, 659.3, 784, 1046.5, 1318.5].forEach((f, i) => bell(f, t + i * 0.06, 0.016, 1.8, 2.0));
+  air(t, 2600, 500, 0.6, 0.012, 3);
+  tock(t + 0.25, 130, 0.04, 0.25);
 }
-
+// Sélection : petit contact, très discret.
 export function tick() {
   if (!ok()) return;
   const t = ctx.currentTime;
-  const o = osc('sine', 1700), g = ctx.createGain();
-  env(g, t, 0.002, 0.012, 0.04);
-  o.connect(g).connect(sfx);
-  o.start(t); o.stop(t + 0.06);
+  const o = osc('triangle', 1100), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+  lp.type = 'lowpass'; lp.frequency.value = 2200;
+  env(g, t, 0.002, 0.007, 0.05);
+  o.connect(lp).connect(g).connect(sfx); o.start(t); o.stop(t + 0.07);
+}
+
+// Notifications : un son par sorte, court et feutré.
+let lastNote = 0;
+export function notify(kind = 'info') {
+  if (!ok() || ctx.currentTime - lastNote < 0.25) return;
+  const t = ctx.currentTime; lastNote = t;
+  switch (kind) {
+    case 'ok': pad(t, 392, 0.016, 0.03, 0.7); pad(t + 0.12, 523.3, 0.013, 0.04, 1); break; // confirmation douce, montante
+    case 'unlock': pad(t, 196, 0.016, 0.25, 1.4, 'triangle', 900); pad(t + 0.2, 293.7, 0.012, 0.3, 1.6, 'triangle', 1100); pad(t + 0.4, 587.3, 0.006, 0.4, 1.8); break;
+    case 'feat': [329.6, 415.3, 493.9].forEach((f, i) => pad(t + i * 0.08, f, 0.011, 0.35, 2.4)); air(t + 0.2, 3000, 6000, 1.4, 0.003, 5); break; // accord chaud qui s'ouvre
+    case 'event': air(t, 700, 2800, 0.7, 0.01, 5); pad(t + 0.15, 1046.5, 0.004, 0.2, 0.9); break; // souffle qui monte
+    case 'system': pad(t, 261.6, 0.012, 0.08, 0.9, 'triangle', 1000); air(t + 0.05, 1200, 2400, 0.5, 0.004, 6); break;
+    case 'warn': tock(t, 260, 0.03, 0.14); tock(t + 0.18, 260, 0.025, 0.14); break; // deux battements
+    case 'error': tock(t, 140, 0.05, 0.25); air(t, 600, 200, 0.2, 0.005, 1); break; // choc sourd
+    default: pad(t, 659.3, 0.008, 0.01, 0.45); pad(t, 329.6, 0.006, 0.01, 0.5); // info
+  }
 }
 
 // ---------------------------------------------------------------------------
