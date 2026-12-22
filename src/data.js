@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.45.0';
+export const VERSION = '0.46.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -352,7 +352,7 @@ export const TECHS = [
   { id: 'l-chaine', lane: 4, cost: 12000, req: ['l-nav', 'l-auto'], effect: 'autobuild', icon: '⚙', color: '#8fd8e8',
     name: 'Chaîne de montage', desc: "Le chantier stellaire fabrique seul, en continu, le modèle de sonde choisi." },
   { id: 'au-fin', lane: 4, cost: 7000, req: ['l-auto'], effect: 'autoplus_b', icon: '⚙', color: '#6fe8ff',
-    name: 'Asservissements fins', desc: "Les automatismes des modules de Berceau et de la Lune font presque aussi bien qu'à la main : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur jusqu'au combo ×12. Les automates coordonnent jusqu'à 8 modules automatisés au lieu de 4." },
+    name: 'Asservissements fins', desc: "Les automatismes des modules de Berceau et de la Lune font presque aussi bien qu'à la main : lasers au plus près du pic, bobines vite rééquilibrées, synchroniseur jusqu'au combo ×12. Chaque équipe d'automatisation suit 3 systèmes au lieu de 2." },
   { id: 'l-ephem', lane: 4, cost: 1800, req: ['t-orb'], effect: 'catlong', icon: '◷', color: '#cfd6e6',
     name: 'Éphémérides', desc: "Des tables précises du mouvement de la Lune : un calcul de trajectoire reste bon 150 s au lieu de 60." },
   { id: 'l-calcb', lane: 4, cost: 2200, req: ['t-orb', 'l-calc'], effect: 'catfast', icon: '⌁', color: '#cfd6e6',
@@ -483,7 +483,7 @@ export const SYS_TECHS = [
   { id: 'g-equipes', lane: 5, cost: 2000, req: ['g-obs'], effect: 'crews', icon: '⚇', color: '#7fffd4',
     name: 'Équipes de maintenance', desc: "Trois équipes de plus à affecter aux automatisations des modules (chaque système développé en donne aussi une)." },
   { id: 'au-flotte', lane: 5, cost: 20000, req: ['g-equipes'], effect: 'autoplus_m', icon: '⚙', color: '#6fe8ff',
-    name: 'Automates de système', desc: "Les automates coordonnent jusqu'à 18 modules automatisés dans tout l'empire au lieu de 8 : au-delà, ils décrochent et les modules rendent moins." },
+    name: 'Automates de système', desc: "Chaque équipe d'automatisation de module suit 4 systèmes au lieu de 3 : moins d'équipes pour tenir la cadence d'un grand empire." },
   { id: 'au-mission', lane: 5, cost: 6000, req: ['g-mission'], effect: 'autoplus_y', icon: '➹', color: '#6fe8ff',
     name: 'Navigation autonome', desc: "Les lancements automatiques calculent un bien meilleur tir (vols plus courts) et la fabrication continue peut dépenser jusqu'à 20 % du stock." },
   { id: 'au-carto', lane: 5, cost: 9000, req: ['g-carto'], effect: 'autoplus_s', icon: '▦', color: '#6fe8ff',

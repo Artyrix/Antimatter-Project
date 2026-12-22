@@ -103,8 +103,8 @@ export const GUIDE_STEPS = [
   { id: 'colo', page: null, sel: '#pr-sys', when: () => state.explored.length > 0 && !state.colonies.length, t: 'Débloqué : un nouveau système', ok: true,
     x: 'Un système découvert se bâtit <b>directement d\'ici</b> : choisissez-le en haut de la fenêtre Production (ou d\'un clic sur la vue du système stellaire), puis construisez comme à Berceau. Sa fiche montre les méthodes que son monde <b>favorise</b> ou pénalise, et sa <b>richesse</b>.' },
 
-  { id: 'modsys', page: 'inst', sel: '#in-sys', when: () => state.colonies.length > 0, t: 'Débloqué : les modules de chaque système', ok: true,
-    x: 'Chaque système a <b>ses propres modules</b> : son pic laser, ses bobines, son anneau… Choisissez le système en haut de la page Modules (ou dans la fenêtre Production). Une automatisation y prend <b>une équipe par module et par système</b>, et plus il y a de modules automatisés dans l\'empire, plus il faut d\'<b>améliorations</b> pour que les automates suivent.' },
+  { id: 'autocharge', page: 'inst', sel: '#in-cards .ab', when: () => state.colonies.length > 0, t: 'Débloqué : la charge des automates', ok: true,
+    x: 'Les modules restent <b>communs à tous les systèmes</b>. Mais chaque système où une méthode est bâtie <b>alourdit</b> son automate : une équipe en suit 2 (3, puis 4 avec les améliorations). Ajoutez des équipes avec <b>+ équipe</b> pour suivre la cadence ; s\'il en manque, l\'automate décroche et le module rend moins.' },
 
   // ---------- Ceinture ----------
   { id: 'belt', page: '*', sel: '#belt-btn:not([hidden])', when: () => hasTech('g-minage'), lead: true, t: 'La ceinture d\'astéroïdes',

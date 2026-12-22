@@ -28,14 +28,23 @@ export function sanitizeAuto(s, hasEffect, fresh = false) {
     s.crews = [];
     if (!fresh) for (const t of TASKS) if (hasEffect(t.eff) && s.crews.length < crewTotal(s, hasEffect)) s.crews.push(t.eff);
   }
-  s.crews = s.crews.filter((e) => typeof e === 'string' && TASK_EFFS.includes(e.split('@')[0]));
+  // (v0.45 : « tâche@système » → la tâche seule ; une tâche de module peut avoir plusieurs équipes)
+  s.crews = s.crews.filter((e) => typeof e === 'string').map((e) => e.split('@')[0]).filter((e) => TASK_EFFS.includes(e));
   delete s.rules;
 }
-// key : la tâche, suivie de « @système » pour un module d'un autre système que Berceau.
-export function toggleCrew(s, key, hasEffect) {
-  if (s.crews.includes(key)) { s.crews = s.crews.filter((e) => e !== key); return true; }
-  if (!hasEffect(key.split('@')[0]) || crewFree(s, hasEffect) <= 0) return false;
-  s.crews.push(key); return true;
+// Tâches de module : on ajoute ou retire une équipe à la fois (plusieurs équipes pour suivre plus de systèmes).
+export function addCrew(s, eff, hasEffect) {
+  if (!hasEffect(eff) || crewFree(s, hasEffect) <= 0) return false;
+  s.crews.push(eff); return true;
+}
+export function removeCrew(s, eff) {
+  const i = s.crews.lastIndexOf(eff); if (i < 0) return false;
+  s.crews.splice(i, 1); return true;
+}
+export function toggleCrew(s, eff, hasEffect) {
+  if (s.crews.includes(eff)) { s.crews = s.crews.filter((e) => e !== eff); return true; }
+  if (!hasEffect(eff) || crewFree(s, hasEffect) <= 0) return false;
+  s.crews.push(eff); return true;
 }
 
 // Qualité de l'automatisation : niveau 2 avec la recherche d'amélioration de son groupe.

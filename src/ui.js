@@ -5,16 +5,16 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, autoOn, rateBase, modOf, modSystems, allPartRates, allPartUse, crewKey, autoQ, autoLevel, AUTO_CAP, MODULE_IDS, MOD_EFFS, modAutoCount, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, autoOn, rateBase, MOD_EFFS, PER_CREW, autoLevel, crewsOn, autoLoad, autoNeed, autoQ, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
 import { GUIDE_STEPS, PAGE_NAME } from './guide.js';
-import { TASKS, crewTotal, crewFree, toggleCrew, PLUS } from './automation.js';
+import { TASKS, crewTotal, crewFree, toggleCrew, addCrew, removeCrew, PLUS } from './automation.js';
 import { chamber, spectrum, waveFreqs, vacShares } from './vacuum.js';
 import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
-import { partCap, sysMult } from './systems.js';
+import { partCap, sysMult, nAll } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, coilQ, coilCenter, COIL_OK, accPhi, accW, accMult, ACC_ZW, ACC_W0, ACC_MISS, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
   CREW, crewMax, crewUsed, setCrew, obsMult, campMult, labSpeed, TRAJ, moonAng, zoneAng, trajOrbit, trajQuality, trajMult, trajCompute, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
@@ -72,16 +72,16 @@ export function init(callbacks) {
   // Collision au moment de l'appui (pas au relâchement) : le timing est au plus juste.
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.target.closest('[data-hit]')) return;
-    const ph0 = accPhi(MS(), accEx()), r0 = hitPackets(MS(), accEx());
-    if (r0 === 'hit') { reacts.push(Math.round((ACC_ZW - ph0) / accW(MS()) * 1000)); if (reacts.length > 10) reacts.shift(); }
+    const ph0 = accPhi(state, accEx()), r0 = hitPackets(state, accEx());
+    if (r0 === 'hit') { reacts.push(Math.round((ACC_ZW - ph0) / accW(state) * 1000)); if (reacts.length > 10) reacts.shift(); }
     if (r0 === 'hit') Sfx.capture(); else Sfx.tick();
     invalidate();
   });
   const instInput = (e) => {
     const t = e.target;
-    if (t.dataset.freq) MS().lfreq = +t.value;
-    else if (t.dataset.coil) { setCoil(MS(), +t.dataset.coil, +t.value); state.coilFix = (state.coilFix || 0) + 1; }
-    else if (t.dataset.wave) MS().vac.s[+t.dataset.wave] = +t.value;
+    if (t.dataset.freq) state.lfreq = +t.value;
+    else if (t.dataset.coil) { setCoil(state, +t.dataset.coil, +t.value); state.coilFix = (state.coilFix || 0) + 1; }
+    else if (t.dataset.wave) state.vac.s[+t.dataset.wave] = +t.value;
     else return;
     invalidate();
   };
@@ -91,7 +91,7 @@ export function init(callbacks) {
   $('#ft-cats').addEventListener('click', (e) => { const b = e.target.closest('[data-fcat]'); if (!b) return; featCat = b.dataset.fcat; Sfx.tick(); renderFeats(); });
   $('#pins').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
   $('#inst').addEventListener('pointerdown', (e) => { if (e.target.matches('input[type=range]')) instDrag = e.target; });
-  window.addEventListener('pointerup', () => { if (instDrag) { if (instDrag.dataset.wave != null) { MS().vac.n = (MS().vac.n || 0) + 1; const r0 = vacNow(); logPush('vide', `Réglage · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')} · énergie ${Math.round(r0.eff * 100)} %`); } instDrag = null; save(); } });
+  window.addEventListener('pointerup', () => { if (instDrag) { if (instDrag.dataset.wave != null) { state.vac.n = (state.vac.n || 0) + 1; const r0 = vacNow(); logPush('vide', `Réglage · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')} · énergie ${Math.round(r0.eff * 100)} %`); } instDrag = null; save(); } });
   startAtoms();
   $('#yard').addEventListener('click', onYardClick);
   $('#yard').addEventListener('input', (e) => { const k = e.target.dataset.shot; if (k === 'a') shotA = +e.target.value; else if (k === 'p') shotP = +e.target.value; else if (k === 'c') shotC = +e.target.value; });
@@ -265,7 +265,7 @@ function prodHtml(loc, rows) {
       else if (nt.ready) tierBox = `<div class="tier"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">${nt.u.desc}</div></div><button data-up="${nt.u.id}"></button></div>`;
       else { const need = TIERS_N[tier]; tierBox = `<div class="tier off"><div><div class="a">Palier ${nt.u.badge} · ${nt.u.name}</div><div class="b">Se débloque à ${need} ${need > 1 ? b.units : b.unit}.</div></div></div>`; }
       const auto = canAuto(b) ? `<label class="auto"><input type="checkbox" data-auto="${b.id}" ${state.auto[b.id] ? 'checked' : ''}><span></span>Achat automatique <em>${hasEffect('autotier') ? 'méthode et paliers · ' : ''}au plus 10 % du stock</em></label>` : '';
-      const cmd = CMD_IDS.includes(b.base || b.id) && (!b.base || MODULE_IDS.includes(b.base)) ? `<button class="cmd" data-page="inst" data-b="${b.base || b.id}">⚙ Module : ${cmdSummary(b.base || b.id)} ›</button>` : '';
+      const cmd = CMD_IDS.includes(b.id) ? `<button class="cmd" data-page="inst" data-b="${b.id}">⚙ Module : ${cmdSummary(b.id)} ›</button>` : '';
       more = `<div class="more"><p>${b.desc}</p><div class="st"></div><div class="fd"></div>${cmd}${tierBox}${b.id === 'dyson' ? '' : auto}</div>`;
     }
     return `<div class="it${op ? ' open' : ''}" data-id="${b.id}" style="--c:${b.color}">
@@ -401,7 +401,7 @@ function renderList() {
       if (se) { se.querySelector('s i').style.width = `${Math.min(100, part * 100).toFixed(1)}%`; const t = b.res === 'rp' ? 'recherche' : `${(part * 100).toLocaleString('fr-FR', { maximumFractionDigits: part < 0.1 ? 1 : 0 })} %`; const em = se.querySelector('em'); if (em.textContent !== t) em.textContent = t; } }
     const q = qtyOf(b), c = costOf(b, q), ok = state.am >= c;
     const bt = it.querySelector('.buy');
-    if ((b.base || b.id) === 'magneto') it.classList.toggle('alert', coilMult(modOf(b.planet)) < 0.85);
+    if (b.id === 'magneto') it.classList.toggle('alert', coilMult(state) < 0.85);
     if (!bt.classList.contains('yardbtn')) {
       bt.classList.toggle('ok', ok); bt.classList.toggle('no', !ok);
       bt.querySelector('span').textContent = q > 1 ? `Construire ×${q}` : 'Construire';
@@ -1514,9 +1514,9 @@ function nmColor(nm) {
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 function label(x, txt, X, Y, c = '#9aa4c4') { if (pinSmall) return; x.fillStyle = c; x.font = '600 12px Rajdhani'; x.fillText(txt, X, Y); }
 function drawModule(id, x, W, H, dt) {
-  const t = performance.now() / 1000, n = MS().owned[id] || 0, a = AN(id);
+  const t = performance.now() / 1000, n = nAll(state, id), a = AN(id);
   if (id === 'laser') {
-    const pk = laserPeak(MS()), ab = absorb(MS().lfreq, pk), nm = 400 + MS().lfreq * 600, col = nmColor(nm);
+    const pk = laserPeak(state), ab = absorb(state.lfreq, pk), nm = 400 + state.lfreq * 600, col = nmColor(nm);
     const R = W * 1.1, cx = W / 2, cy = H * 0.72 + R;
     const g = x.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.04);
     g.addColorStop(0, '#0c2a3a'); g.addColorStop(0.92, '#164d63'); g.addColorStop(1, 'rgba(111,232,255,0)');
@@ -1539,11 +1539,11 @@ function drawModule(id, x, W, H, dt) {
     label(x, `faisceau ${nm.toFixed(0)} nm · absorption ${Math.round(ab * 100)} %`, 12, 38, rgba(col, 1));
     label(x, `énergie déposée ≈ ${fmt(n * 1.2e12 * ab)} J/s`, 12, 56);
   } else if (id === 'magneto') {
-    const leak = (1 - coilCenter(MS())) * 0.35, cx = W / 2, cy = H * 0.52, rx = W * 0.36, ry = H * 0.26;
+    const leak = (1 - coilCenter(state)) * 0.35, cx = W / 2, cy = H * 0.52, rx = W * 0.36, ry = H * 0.26;
     for (let k = 1; k <= 5; k++) { x.strokeStyle = `rgba(159,180,255,${0.05 + k * 0.025})`; x.lineWidth = 1; x.beginPath(); x.ellipse(cx, cy, rx * (0.35 + k * 0.16), ry * (0.5 + k * 0.12), 0, 0, Math.PI * 2); x.stroke(); }
     [0, 1, 2].forEach((k) => {
       // Couleur continue : rouge loin du centre, de plus en plus vert en s'en approchant ; halo quand c'est parfait.
-      const v = MS().coils[k], q = coilQ(MS(), k), px = cx + (k - 1) * rx * 0.95;
+      const v = state.coils[k], q = coilQ(state, k), px = cx + (k - 1) * rx * 0.95;
       const rc = [Math.round(255 + (127 - 255) * q), Math.round(122 + (255 - 122) * q), Math.round(122 + (212 - 122) * q)].join(',');
       x.shadowColor = `rgba(${rc},1)`; x.shadowBlur = 4 + 12 * q * q; x.strokeStyle = `rgba(${rc},${0.55 + 0.4 * q})`; x.lineWidth = 3 + v * 4;
       x.beginPath(); x.ellipse(px, cy, 10, ry * 1.25, 0, 0, Math.PI * 2); x.stroke(); x.shadowBlur = 0;
@@ -1569,7 +1569,7 @@ function drawModule(id, x, W, H, dt) {
     if (!x.canvas.dataset.hit) x.canvas.dataset.hit = '1';
     drawCollider(x, W, H);
   } else if (id === 'vide') {
-    const pr0 = partRates(MS(), hasTech), ids = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
+    const pr0 = partRates(state, hasTech), ids = PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
     const tot = ids.reduce((s0, k) => s0 + (pr0[k] || 0), 0), y1 = H * 0.25, y2 = H * 0.75, x0 = W * 0.06, x1 = W * 0.68;
     x.fillStyle = 'rgba(200,210,240,.25)'; x.fillRect(x0, y1 - 6, x1 - x0, 6); x.fillRect(x0, y2, x1 - x0, 6);
     a.acc += dt * Math.min(90, 6 + Math.log10(tot + 1) * 18);
@@ -1589,11 +1589,11 @@ function drawModule(id, x, W, H, dt) {
     // Réservoirs de chaque particule.
     ids.forEach((k, i) => {
       const bx = W * 0.8, bh = (H * 0.6) / ids.length - 8, by = H * 0.2 + i * (bh + 8), f = Math.min(1, state.part[k] / partCap(state));
-      x.strokeStyle = PARTS[k].c; x.globalAlpha = MS().vfocus === k ? 1 : 0.5; x.strokeRect(bx, by, W * 0.15, bh); x.globalAlpha = 0.45; x.fillStyle = PARTS[k].c; x.fillRect(bx, by + bh * (1 - f), W * 0.15, bh * f); x.globalAlpha = 1;
+      x.strokeStyle = PARTS[k].c; x.globalAlpha = state.vfocus === k ? 1 : 0.5; x.strokeRect(bx, by, W * 0.15, bh); x.globalAlpha = 0.45; x.fillStyle = PARTS[k].c; x.fillRect(bx, by + bh * (1 - f), W * 0.15, bh * f); x.globalAlpha = 1;
       label(x, `${PARTS[k].icon} ${fmt(Math.floor(state.part[k]))}`, bx + 4, by + 13, '#eef1ff');
     });
     label(x, `${n} station${n > 1 ? 's' : ''} · ${fmt(tot)} particules arrachées au vide par seconde`, 12, 20, '#eef1ff');
-    label(x, `priorité : ${PARTS[MS().vfocus].name.toLowerCase()}`, 12, 38, PARTS[MS().vfocus].c);
+    label(x, `priorité : ${PARTS[state.vfocus].name.toLowerCase()}`, 12, 38, PARTS[state.vfocus].c);
   } else if (id === 'labo') {
     const zones = [['theo', 'Théorie'], ['eng', 'Ingénierie'], ['obs', 'Observation']], zw = W / 3;
     zones.forEach(([k, nm2], i) => {
@@ -1624,7 +1624,7 @@ function drawModule(id, x, W, H, dt) {
     const r0 = [W * 0.08, gy - 4], r1 = [W * 0.45, gy - H * 0.32];
     x.strokeStyle = 'rgba(207,214,230,.6)'; x.lineWidth = 3; x.beginPath(); x.moveTo(...r0); x.lineTo(...r1); x.stroke(); x.lineWidth = 1;
     const iv = Math.max(0.18, 5 / Math.sqrt(n + 1));
-    a.acc += dt; if (a.acc > iv && n) { a.acc = 0; const sl = MS().cargo, tot = sl.reg + sl.he3 + sl.ice || 1, rr = Math.random() * tot; a.p.push({ u: 0, k: rr < sl.reg ? 'reg' : rr < sl.reg + sl.he3 ? 'he3' : 'ice' }); }
+    a.acc += dt; if (a.acc > iv && n) { a.acc = 0; const sl = state.cargo, tot = sl.reg + sl.he3 + sl.ice || 1, rr = Math.random() * tot; a.p.push({ u: 0, k: rr < sl.reg ? 'reg' : rr < sl.reg + sl.he3 ? 'he3' : 'ice' }); }
     a.p = a.p.filter((p) => (p.u += dt * 0.45) < 2);
     for (const p of a.p) {
       let px, py, s0 = 5;
@@ -1633,11 +1633,11 @@ function drawModule(id, x, W, H, dt) {
       x.fillStyle = CARGO[p.k].c; x.fillRect(px - s0, py - s0 * 0.6, s0 * 2, s0 * 1.2);
     }
     label(x, `${n} catapulte${n > 1 ? 's' : ''} · ${fmt(60 / iv)} cargos lancés par minute`, 12, 20, '#eef1ff');
-    label(x, `soutes : ${MS().cargo.reg} régolithe · ${MS().cargo.he3} hélium-3 · ${MS().cargo.ice} glace`, 12, 38);
+    label(x, `soutes : ${state.cargo.reg} régolithe · ${state.cargo.he3} hélium-3 · ${state.cargo.ice} glace`, 12, 38);
   } else if (id === 'collune') {
     const cx = W / 2, cy = H * 0.54, R = Math.min(W, H) * 0.42;
     [0.15, 0.35, 0.6, 0.8, 1].forEach((k, i) => { x.strokeStyle = `rgba(230,215,168,${0.1 + i * 0.04})`; x.lineWidth = i === 4 ? 2 : 1; x.beginPath(); x.arc(cx, cy, R * k, 0, Math.PI * 2); x.stroke(); });
-    const rec = recipeOf(MS(), 'collune'), c = rec.part ? PARTS[rec.part].c : '#e6d7a8';
+    const rec = recipeOf(state, 'collune'), c = rec.part ? PARTS[rec.part].c : '#e6d7a8';
     const rate0 = Math.min(10, 0.6 + Math.log2(n + 1) * 1.1);
     a.acc += dt * rate0;
     while (a.acc > 1) { a.acc--; a.fx.push({ life: 1, tr: Array.from({ length: Math.round(rnd(6, 20) * (1 + rec.x * 0.2)) }, () => [rnd(0, 6.28), rnd(0.4, 1.1) * (Math.random() < 0.5 ? 1 : -1)]) }); }
@@ -1649,7 +1649,7 @@ function drawModule(id, x, W, H, dt) {
     }
     x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, 3, 0, Math.PI * 2); x.fill();
     label(x, `${n} collisionneur${n > 1 ? 's' : ''} · ${rate0.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} événements montrés par seconde (${fmt(rate0 * 4e7)} réels)`, 12, 20, '#eef1ff');
-    label(x, `${rec.name.toLowerCase()} · campagne ${x2(campMult(MS()))}`, 12, 38, c);
+    label(x, `${rec.name.toLowerCase()} · campagne ${x2(campMult(state))}`, 12, 38, c);
   }
 }
 function drawSpark(id) {
@@ -1706,7 +1706,7 @@ function drawDyson(fit) {
   label(x, `${state.owned.dyson} panneau${state.owned.dyson > 1 ? 'x' : ''} sur ${NCELL} · ${am(modProd('dyson'))}/s · réseau ${x2(dysonMult(state))}`, 12, 20, '#eef1ff');
 }
 function drawSpectrum(f) {
-  const [x, W, H] = f, pk = laserPeak(MS()), b = H - 18;
+  const [x, W, H] = f, pk = laserPeak(state), b = H - 18;
     x.strokeStyle = 'rgba(140,190,255,.15)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
     // spectre visible en fond, très discret
     const g = x.createLinearGradient(0, 0, W, 0); ['#7a3cff', '#3c7aff', '#3cffb0', '#e8ff3c', '#ff9c3c', '#ff3c3c'].forEach((c, i) => g.addColorStop(i / 5, c));
@@ -1714,7 +1714,7 @@ function drawSpectrum(f) {
     x.strokeStyle = '#ff6a5a'; x.lineWidth = 2; x.beginPath();
     for (let i = 0; i <= W; i += 2) { const f = i / W, y = b - absorb(f, pk) * (b - 14); i ? x.lineTo(i, y) : x.moveTo(i, y); }
     x.stroke();
-    const fx = MS().lfreq * W, ok = absorb(MS().lfreq, pk);
+    const fx = state.lfreq * W, ok = absorb(state.lfreq, pk);
     x.strokeStyle = ok > 0.6 ? '#7fffd4' : '#ffffff'; x.lineWidth = 2; x.beginPath(); x.moveTo(fx, 4); x.lineTo(fx, b); x.stroke();
     x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('400 nm', 4, H - 4); x.textAlign = 'right'; x.fillText('1 000 nm', W - 4, H - 4); x.textAlign = 'left';
   }
@@ -1722,11 +1722,11 @@ function drawSpectrum(f) {
 const WAVE_C = ['#ff8ce6', '#8cc8ff', '#c8ff8c'];
 const vIds = () => PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech));
 // Répartition affichée : en cours de réglage, l'aperçu ; sinon le réglage validé.
-function vacNow() { const ids = vIds(); return vacShares(chamber(MS().vac.seed, ids), MS().vac.s, ids); }
+function vacNow() { const ids = vIds(); return vacShares(chamber(state.vac.seed, ids), state.vac.s, ids); }
 const vacFx = { p: [], acc: 0, last: 0 };
 function drawVacScene(x, W, H) {
   const now = performance.now() / 1000, dt = Math.min(0.1, now - (vacFx.last || now)); vacFx.last = now;
-  const big = H > 220, top = big ? 30 : 20, ids = vIds(), { sh, eff } = vacNow(), n = MS().owned.vide || 0, live = instDrag && instDrag.dataset.wave != null, auto = autoOn('autofocus');
+  const big = H > 220, top = big ? 30 : 20, ids = vIds(), { sh, eff } = vacNow(), n = nAll(state, 'vide'), live = instDrag && instDrag.dataset.wave != null, auto = autoOn('autofocus');
   x.fillStyle = '#05070e'; x.fillRect(0, 0, W, H);
   x.strokeStyle = 'rgba(140,170,220,.06)'; x.lineWidth = 1; for (let i = 1; i < 12; i++) { x.beginPath(); x.moveTo(i * W / 12, top); x.lineTo(i * W / 12, H); x.stroke(); } for (let j = 1; j < 5; j++) { x.beginPath(); x.moveTo(0, top + j * (H - top) / 5); x.lineTo(W, top + j * (H - top) / 5); x.stroke(); }
   const y1 = top + (H - top) * 0.2, y2 = top + (H - top) * 0.82, x0 = W * 0.05, x1 = W * 0.66;
@@ -1746,7 +1746,7 @@ function drawVacScene(x, W, H) {
   x.textAlign = 'right'; x.fillStyle = live ? '#ffe08c' : auto ? '#7fffd4' : '#8f9abb'; x.fillText(live ? 'RÉGLAGE EN COURS' : auto ? 'RÉGLAGE AUTOMATIQUE' : 'TROIS ONDES COUPLÉES', W - 6, big ? 16 : 10.5); x.textAlign = 'left';
 }
 function drawVacSpec(x, W, H) {
-  const ids = vIds(), v = MS().vac, C = chamber(v.seed, ids), sp = spectrum(C, v.s), n = sp.length, big = H > 140, b = H - (big ? 16 : 13), top = 4;
+  const ids = vIds(), v = state.vac, C = chamber(v.seed, ids), sp = spectrum(C, v.s), n = sp.length, big = H > 140, b = H - (big ? 16 : 13), top = 4;
   x.fillStyle = '#05070e'; x.fillRect(0, 0, W, H);
   let mx = 2.2; for (const q of sp) mx = Math.max(mx, q);
   for (const k of ids) { const B0 = C.bands[k], c = PARTS[k].c, a0 = (B0.c - 2 * B0.w) * W, a1 = (B0.c + 2 * B0.w) * W;
@@ -1762,9 +1762,9 @@ function drawVacSpec(x, W, H) {
 // ---------- Catapulte : vue du dessus, trajectoire à tirer jusqu'au couloir de capture ----------
 let catDrag = null; const catFx = [];
 function catGeom(cv) { const W = cv.clientWidth, H = cv.clientHeight, top = H > 220 ? 30 : 20; return { cx: W / 2, cy: top + (H - top) / 2, k: Math.min(W, H - top) / 2 / (TRAJ.RM + 0.45), top }; }
-function catPick(cv, e) { const g = catGeom(cv), r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; MS().traj.rp = Math.max(1.05, Math.min(TRAJ.RM - 0.3, Math.hypot(mx - g.cx, my - g.cy) / g.k)); MS().traj.om = Math.atan2(my - g.cy, mx - g.cx); MS().traj.set = true; }
+function catPick(cv, e) { const g = catGeom(cv), r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; state.traj.rp = Math.max(1.05, Math.min(TRAJ.RM - 0.3, Math.hypot(mx - g.cx, my - g.cy) / g.k)); state.traj.om = Math.atan2(my - g.cy, mx - g.cx); state.traj.set = true; }
 function drawCatapult(x, W, H, cv) {
-  const t = MS().traj, g = catGeom(cv), big = H > 220, TAU = Math.PI * 2, mA = moonAng(MS()), zA = zoneAng(MS()), P = (r, th) => [g.cx + Math.cos(th) * r * g.k, g.cy + Math.sin(th) * r * g.k];
+  const t = state.traj, g = catGeom(cv), big = H > 220, TAU = Math.PI * 2, mA = moonAng(state), zA = zoneAng(state), P = (r, th) => [g.cx + Math.cos(th) * r * g.k, g.cy + Math.sin(th) * r * g.k];
   x.fillStyle = '#05070e'; x.fillRect(0, 0, W, H);
   x.strokeStyle = 'rgba(140,170,220,.06)'; x.lineWidth = 1; for (let i = 1; i < 14; i++) { x.beginPath(); x.moveTo(i * W / 14, g.top); x.lineTo(i * W / 14, H); x.stroke(); } for (let j = 1; j < 7; j++) { x.beginPath(); x.moveTo(0, g.top + j * (H - g.top) / 7); x.lineTo(W, g.top + j * (H - g.top) / 7); x.stroke(); }
   x.strokeStyle = 'rgba(207,214,230,.25)'; x.setLineDash([4, 6]); x.beginPath(); x.arc(g.cx, g.cy, TRAJ.RM * g.k, 0, TAU); x.stroke(); x.setLineDash([]);
@@ -1780,7 +1780,7 @@ function drawCatapult(x, W, H, cv) {
   if (pts) { x.strokeStyle = inZ ? '#7fffd4' : '#ff9c7a'; x.setLineDash([6, 5]); x.lineWidth = 1.6; line(pts); x.setLineDash([]); }
   // Cargos en vol sur le calcul (au jugé sans calcul) : 4 s de vol, un départ toutes les 3 s.
   const now = state.playTime || 0, fl = cp || trajOrbit(3, mA + Math.PI * 0.8, mA, 90);
-  if (fl && MS().owned.catapulte > 0) for (let k = 0; k < 2; k++) { const f = ((now / TRAJ.CARGO_T) % 1 + k) * TRAJ.CARGO_T / 4; if (f > 1) continue; const [r, th] = fl[Math.min(fl.length - 1, Math.floor(f * (fl.length - 1)))], [px, py] = P(r, th);
+  if (fl && state.owned.catapulte > 0) for (let k = 0; k < 2; k++) { const f = ((now / TRAJ.CARGO_T) % 1 + k) * TRAJ.CARGO_T / 4; if (f > 1) continue; const [r, th] = fl[Math.min(fl.length - 1, Math.floor(f * (fl.length - 1)))], [px, py] = P(r, th);
     x.fillStyle = cp ? '#ffe08c' : '#ff9c7a'; x.beginPath(); x.arc(px, py, big ? 3.5 : 2.6, 0, TAU); x.fill(); }
   { const [hx, hy] = P(t.rp, t.om), s0 = big ? 6 : 4.5; x.fillStyle = '#eef1ff'; x.fillRect(hx - s0, hy - s0, 2 * s0, 2 * s0); x.strokeStyle = 'rgba(238,241,255,.4)'; x.beginPath(); x.arc(hx, hy, s0 * 2.4 + 2 * Math.sin(performance.now() / 250), 0, TAU); x.stroke(); }
   { const [mx, my] = P(TRAJ.RM, mA); x.fillStyle = '#b9bcc8'; x.beginPath(); x.arc(mx, my, Math.max(5, g.k * 0.26), 0, TAU); x.fill(); }
@@ -1794,16 +1794,16 @@ function drawCatapult(x, W, H, cv) {
 // d'approche se resserre sur la zone. Clic dans la zone = collision : combo, faisceau plus rapide, nouveau point.
 const accFx = { list: [], n: null, fails: null, lost: null };
 function accWatch() {
-  const a = MS().acc, now = performance.now();
+  const a = state.acc, now = performance.now();
   if (accFx.n !== null && a.n > accFx.n) accFx.list.push({ k: 'hit', z: a.lz, t0: now, c: a.combo, tr: Array.from({ length: 16 }, () => [Math.random() * 6.283, 0.5 + Math.random()]) });
   if (accFx.fails !== null && (a.fails || 0) > accFx.fails) accFx.list.push({ k: 'miss', z: a.z, t0: now });
   if (accFx.lost !== null && (a.lost || 0) > accFx.lost) accFx.list.push({ k: 'lost', z: a.z, t0: now });
   accFx.n = a.n; accFx.fails = a.fails || 0; accFx.lost = a.lost || 0;
   accFx.list = accFx.list.filter((f) => now - f.t0 < 1400);
 }
-const accEx = () => Math.min(0.15, Math.max(0, (Date.now() - (MS().acc.tw || Date.now())) / 1000));
+const accEx = () => Math.min(0.15, Math.max(0, (Date.now() - (state.acc.tw || Date.now())) / 1000));
 function drawCollider(x, W, H) {
-  const a = MS().acc, now = performance.now(), T = now / 1000, phi = accPhi(MS(), accEx()), w = accW(MS()), TAU = Math.PI * 2;
+  const a = state.acc, now = performance.now(), T = now / 1000, phi = accPhi(state, accEx()), w = accW(state), TAU = Math.PI * 2;
   const big = H > 300, top = big ? 30 : 22, cx = W / 2, cy = top + (H - top) / 2, rx = Math.min(W * 0.44, (H - top) * 0.42), ry = rx;
   const sc = Math.max(1, Math.min(1.8, ry / 60)), P = (an) => [cx + Math.cos(an) * rx, cy + Math.sin(an) * ry];
   const arc = (a0, a1) => { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * 24)); x.beginPath(); for (let i = 0; i <= n; i++) { const [px, py] = P(a0 + (a1 - a0) * i / n); i ? x.lineTo(px, py) : x.moveTo(px, py); } };
@@ -1853,14 +1853,14 @@ function drawCollider(x, W, H) {
   const fs = big ? 14 : 11, by = big ? 16 : 11.5, sq = big ? 15 : 11;
   x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, top - 6);
   x.font = `700 ${fs}px Rajdhani`; x.fillStyle = a.combo ? '#d8c8ff' : '#8f9abb'; x.fillText(`COMBO ×${a.combo}`, big ? 10 : 6, by);
-  x.fillStyle = '#8f9abb'; x.fillText(`VITESSE ${x2(w / ACC_W0)} · PRODUCTION ${x2(accMult(MS()))}`, big ? 110 : 78, by);
+  x.fillStyle = '#8f9abb'; x.fillText(`VITESSE ${x2(w / ACC_W0)} · PRODUCTION ${x2(accMult(state))}`, big ? 110 : 78, by);
   x.textAlign = 'right'; x.fillText('RATÉS', W - 8 - ACC_MISS * sq, by); x.textAlign = 'left';
   for (let i = 0; i < ACC_MISS; i++) { x.fillStyle = i < a.miss ? '#ff7a7a' : 'rgba(255,255,255,.12)'; x.fillRect(W - 8 - (ACC_MISS - i) * sq + 3, big ? 6 : 4, sq - 4, sq - 4); }
 }
 function drawInst() {
   const fit = (cv) => { const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1); if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H); return [x, W, H]; };
   const now = performance.now();
-  if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); const m = multHist[id] || (multHist[id] = []); m.push(sysMult(MS(), id)); if (m.length > 120) m.shift(); } }
+  if (now - histAt > 1000) { histAt = now; for (const id of CMD_IDS) { const h = modHist[id] || (modHist[id] = []); h.push(modProd(id)); if (h.length > 120) h.shift(); const m = multHist[id] || (multHist[id] = []); m.push(sysMult(state, id)); if (m.length > 120) m.shift(); } }
   accWatch(); logWatch();
   if (!page) drawPins(); else if (page === 'inst' && instTab !== 'dyson') drawPins('#in-cards canvas[data-pcv]');
   if ($('#inst').hidden) return;
@@ -1876,7 +1876,7 @@ function drawInst() {
     const [x, W, H] = fit(cv), b = H - 16, T0 = 3600, y = (tt) => b - (0.9 * (1 - Math.exp(-tt / 900))) / 0.9 * (b - 10);
     x.strokeStyle = 'rgba(140,190,255,.15)'; x.beginPath(); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
     x.strokeStyle = '#e6d7a8'; x.lineWidth = 2; x.beginPath(); for (let i = 0; i <= W; i += 2) { const yy = y(i / W * T0); i ? x.lineTo(i, yy) : x.moveTo(i, yy); } x.stroke();
-    const cx2 = Math.min(1, (MS().camp || 0) / T0) * W; x.fillStyle = '#fff'; x.beginPath(); x.arc(cx2, y(Math.min(T0, MS().camp || 0)), 4, 0, Math.PI * 2); x.fill();
+    const cx2 = Math.min(1, (state.camp || 0) / T0) * W; x.fillStyle = '#fff'; x.beginPath(); x.arc(cx2, y(Math.min(T0, state.camp || 0)), 4, 0, Math.PI * 2); x.fill();
     x.fillStyle = '#6d7695'; x.font = '600 11px Rajdhani'; x.fillText('0', 2, H - 3); x.textAlign = 'right'; x.fillText('1 h', W - 2, H - 3); x.textAlign = 'left';
   }
 }
@@ -1946,13 +1946,13 @@ let instSig = '', instTab = 'laser', instDrag = null;
 const TAB_NAME = { laser: 'Lasers', magneto: 'Pièges', accel: 'Accélérateurs', vide: 'Vide', labo: 'Laboratoires', catapulte: 'Catapulte', collune: 'Collisionneur', dyson: 'Dyson' };
 const x2 = (v) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
 function cmdSummary(id) {
-  if (id === 'laser') return `fréquence ${x2(laserMult(MS()))}`;
-  if (id === 'magneto') return `bobines ${x2(coilMult(MS()))}`;
-  if (id === 'accel') { const r = recipeOf(MS(), id); return `${r.name.toLowerCase()}${MS().acc.combo ? ` · combo ×${MS().acc.combo}` : ''}`; }
-  if (id === 'collune') { const r = recipeOf(MS(), id); return `${r.name.toLowerCase()} · campagne ${x2(campMult(MS()))}`; }
+  if (id === 'laser') return `fréquence ${x2(laserMult(state))}`;
+  if (id === 'magneto') return `bobines ${x2(coilMult(state))}`;
+  if (id === 'accel') { const r = recipeOf(state, id); return `${r.name.toLowerCase()}${state.acc.combo ? ` · combo ×${state.acc.combo}` : ''}`; }
+  if (id === 'collune') { const r = recipeOf(state, id); return `${r.name.toLowerCase()} · campagne ${x2(campMult(state))}`; }
   if (id === 'vide') { const { sh } = vacNow(); const k = vIds().reduce((a0, q) => (sh[q] > sh[a0] ? q : a0), vIds()[0]); return `${PARTS[k].name.toLowerCase()} ${Math.round(sh[k] * 100)} %`; }
   if (id === 'labo') return `${crewUsed(state)} / ${crewMax(state)} chercheurs`;
-  if (id === 'catapulte') return MS().traj.valid > 0 ? `trajectoire ${Math.round(MS().traj.q * 100)} % · ${Math.ceil(MS().traj.valid)} s` : 'trajectoire à calculer';
+  if (id === 'catapulte') return state.traj.valid > 0 ? `trajectoire ${Math.round(state.traj.q * 100)} % · ${Math.ceil(state.traj.valid)} s` : 'trajectoire à calculer';
   if (id === 'dyson') return `réseau ${x2(dysonMult(state))}${state.dyson.pend ? ` · ${state.dyson.pend} à poser` : ''}`;
   return '';
 }
@@ -1965,15 +1965,15 @@ let pinSig = '';
 const pinSlider = (attr, v, extra = '', cls = '') => `<div class="psl ${cls}">${extra}<input type="range" ${attr} min="0" max="1" step="0.001" value="${v}"></div>`;
 function pinBody(id) {
   const cv = `<div class="pin-scr"><canvas class="pin-cv" data-pcv="${id}"></canvas></div>`;
-  if (id === 'laser') return `${cv}<div class="pin-lab"><span>Fréquence des lasers</span><em data-pl="nm"></em></div>${pinSlider('data-freq="1"', MS().lfreq, '<i class="psl-pk" data-pl="pk"></i>', 'spec')}`;
-  if (id === 'magneto') return `${cv}${[0, 1, 2].map((k) => `<div class="pin-lab"><span>Bobine ${k + 1}</span><em data-pl="coil:${k}"></em></div>${pinSlider(`data-coil="${k}"`, MS().coils[k], '<i class="psl-z"></i>')}`).join('')}`;
-  if (id === 'accel') return `<div class="pin-scr"><canvas class="pin-cv acc" data-pcv="accel" data-hit="1" title="Cliquez quand les paquets entrent dans la zone"></canvas></div><div class="pin-lab"><span>Faisceau</span><em>cliquez dans l'anneau au contact</em></div><div class="pin-ch">${RECIPES.accel.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${MS().recipe.accel === r.id ? 'on' : ''}" data-rec="accel:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
-  if (id === 'vide') { const v = MS().vac;
+  if (id === 'laser') return `${cv}<div class="pin-lab"><span>Fréquence des lasers</span><em data-pl="nm"></em></div>${pinSlider('data-freq="1"', state.lfreq, '<i class="psl-pk" data-pl="pk"></i>', 'spec')}`;
+  if (id === 'magneto') return `${cv}${[0, 1, 2].map((k) => `<div class="pin-lab"><span>Bobine ${k + 1}</span><em data-pl="coil:${k}"></em></div>${pinSlider(`data-coil="${k}"`, state.coils[k], '<i class="psl-z"></i>')}`).join('')}`;
+  if (id === 'accel') return `<div class="pin-scr"><canvas class="pin-cv acc" data-pcv="accel" data-hit="1" title="Cliquez quand les paquets entrent dans la zone"></canvas></div><div class="pin-lab"><span>Faisceau</span><em>cliquez dans l'anneau au contact</em></div><div class="pin-ch">${RECIPES.accel.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.accel === r.id ? 'on' : ''}" data-rec="accel:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
+  if (id === 'vide') { const v = state.vac;
     return `<div class="pin-scr"><canvas class="pin-cv" data-pcv="vide"></canvas></div><div class="pin-scr spec"><canvas class="pin-cv" data-pcv="vspec"></canvas></div>
       ${[0, 1, 2].map((i) => `<div class="pin-lab"><span style="color:${WAVE_C[i]}">Onde ${i + 1}</span><em data-pl="wave:${i}"></em></div><div class="psl wv" style="--w:${WAVE_C[i]}"><input type="range" data-wave="${i}" min="0" max="1" step="0.001" value="${v.s[i]}"></div>`).join('')}`; }
   if (id === 'labo') return `${cv}${Object.entries(CREW).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b>${C0.name}</b><button data-crew="${k}:-1">−</button><em>${state.crew[k]}</em><button data-crew="${k}:1">+</button></div>`).join('')}`;
-  if (id === 'catapulte') return `<div class="pin-scr"><canvas class="pin-cv cat" data-pcv="catapulte" title="Tirez la trajectoire jusqu'au couloir vert"></canvas></div><button class="pin-go" data-ccalc="1">Calculer la trajectoire</button>${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${MS().cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
-  if (id === 'collune') return `${cv}<div class="pin-lab"><span>Recette de la campagne</span></div><div class="pin-ch col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${MS().recipe.collune === r.id ? 'on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
+  if (id === 'catapulte') return `<div class="pin-scr"><canvas class="pin-cv cat" data-pcv="catapulte" title="Tirez la trajectoire jusqu'au couloir vert"></canvas></div><button class="pin-go" data-ccalc="1">Calculer la trajectoire</button>${Object.entries(CARGO).map(([k, C0]) => `<div class="pin-pm" style="--cc:${C0.c}"><b><i>${C0.icon}</i>${C0.name}</b><button data-cargo="${k}:-1">−</button><em>${state.cargo[k]}</em><button data-cargo="${k}:1">+</button></div>`).join('')}`;
+  if (id === 'collune') return `${cv}<div class="pin-lab"><span>Recette de la campagne</span></div><div class="pin-ch col">${RECIPES.collune.map((r) => { const lock = r.tech && !hasTech(r.tech); return `<button class="${state.recipe.collune === r.id ? 'on' : ''}" data-rec="collune:${r.id}" ${lock ? 'disabled' : ''}>${r.name}<em>${x2(r.x)}</em></button>`; }).join('')}</div>`;
   if (id === 'dyson') return `${cv}<button class="pin-go" data-dbest="1">Poser sur la meilleure case</button>`;
   return cv;
 }
@@ -1981,20 +1981,20 @@ const chip = (k, v, cls = '') => `<span><i>${k}</i><b class="${cls}">${v}</b></s
 function pinLive(id) {
   const auto = PIN_AUTO[id] && autoOn(PIN_AUTO[id]) ? chip('Mode', 'automatique', 'ok') : '';
   const prod = chip('Production', `${B[id].res === 'rp' ? pr(modProd(id)) : am(modProd(id))}/s`);
-  if (id === 'laser') { const a = absorb(MS().lfreq, laserPeak(MS())); return chip('Rendement', x2(laserMult(MS())), laserMult(MS()) >= 1.2 ? 'ok' : laserMult(MS()) < 1 ? 'red' : '') + chip('Absorption', `${Math.round(a * 100)} %`) + prod + auto; }
+  if (id === 'laser') { const a = absorb(state.lfreq, laserPeak(state)); return chip('Rendement', x2(laserMult(state)), laserMult(state) >= 1.2 ? 'ok' : laserMult(state) < 1 ? 'red' : '') + chip('Absorption', `${Math.round(a * 100)} %`) + prod + auto; }
   if (id === 'vide') { const { sh, eff } = vacNow(); return vIds().map((k) => chip(PARTS[k].icon, `${Math.round(sh[k] * 100)} %`)).join('') + chip('Énergie', `${Math.round(eff * 100)} %`, eff > 0.75 ? 'ok' : eff < 0.45 ? 'red' : '') + prod + auto; }
-  if (id === 'magneto') return chip('Rendement', x2(coilMult(MS())), coilMult(MS()) >= 1.05 ? 'ok' : coilMult(MS()) < 0.9 ? 'red' : '') + chip('Centrage', `${Math.round(coilCenter(MS()) * 100)} %`) + prod + auto;
-  if (id === 'accel') return chip('Combo', `×${MS().acc.combo}`, MS().acc.combo ? 'ok' : '') + chip('Record', `×${MS().acc.best || 0}`) + prod + auto;
-  if (id === 'collune') return chip('Campagne', dur(MS().camp || 0)) + chip('Rendement', x2(campMult(MS()))) + prod + auto;
+  if (id === 'magneto') return chip('Rendement', x2(coilMult(state)), coilMult(state) >= 1.05 ? 'ok' : coilMult(state) < 0.9 ? 'red' : '') + chip('Centrage', `${Math.round(coilCenter(state) * 100)} %`) + prod + auto;
+  if (id === 'accel') return chip('Combo', `×${state.acc.combo}`, state.acc.combo ? 'ok' : '') + chip('Record', `×${state.acc.best || 0}`) + prod + auto;
+  if (id === 'collune') return chip('Campagne', dur(state.camp || 0)) + chip('Rendement', x2(campMult(state))) + prod + auto;
   if (id === 'dyson') return chip('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + chip('Réseau', x2(dysonMult(state))) + prod + auto;
   if (id === 'labo') return chip('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + prod;
-  if (id === 'catapulte') { const t = MS().traj; return chip('Trajectoire', t.comp ? `calcul ${t.comp.toFixed(1)} s` : t.valid > 0 ? `${Math.round(t.q * 100)} % · ${Math.ceil(t.valid)} s` : 'à calculer', t.valid > 0 ? 'ok' : 'red') + chip('Rendement', x2(trajMult(MS()))) + prod + (PIN_AUTO.catapulte && autoOn('autocat') ? chip('Mode', 'automatique', 'ok') : ''); }
+  if (id === 'catapulte') { const t = state.traj; return chip('Trajectoire', t.comp ? `calcul ${t.comp.toFixed(1)} s` : t.valid > 0 ? `${Math.round(t.q * 100)} % · ${Math.ceil(t.valid)} s` : 'à calculer', t.valid > 0 ? 'ok' : 'red') + chip('Rendement', x2(trajMult(state))) + prod + (PIN_AUTO.catapulte && autoOn('autocat') ? chip('Mode', 'automatique', 'ok') : ''); }
   return prod + auto;
 }
 function renderPins() {
   const box = $('#pins');
   const ids = (state.pins || []).filter((id) => CMD_IDS.includes(id) && bOpen(id));
-  const sig = JSON.stringify([curSys(), ids, state.techs.length, MS().recipe, MS().vfocus, state.crew, MS().cargo, crewMax(state)]);
+  const sig = JSON.stringify([ids, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state)]);
   if (sig !== pinSig) {
     pinSig = sig;
     for (const el of [...box.children]) if (!ids.includes(el.dataset.pinw)) el.remove();
@@ -2014,7 +2014,6 @@ function renderPins() {
         }
         makeFloat(el, `pin-${id}`, { at: 'left', x: px, y: py });
       }
-      el.querySelector('.fw-t').textContent = TAB_NAME[id] + (curSys() !== 'planet' && MODULE_IDS.includes(id) ? ` · ${PL[curSys()].name}` : '');
       if (!(instDrag && el.contains(instDrag))) el.querySelector('.pin-in').innerHTML = pinBody(id);
     });
   }
@@ -2027,13 +2026,13 @@ function toolLive(el, id) {
     if (st.innerHTML !== h) st.innerHTML = h;
     for (const inp of el.querySelectorAll('input[type=range]')) {
       if (inp === instDrag) continue;
-      const v = inp.dataset.freq ? MS().lfreq : inp.dataset.wave ? MS().vac.s[+inp.dataset.wave] : MS().coils[+inp.dataset.coil];
+      const v = inp.dataset.freq ? state.lfreq : inp.dataset.wave ? state.vac.s[+inp.dataset.wave] : state.coils[+inp.dataset.coil];
       if (Math.abs(+inp.value - v) > 0.0005) inp.value = v;
     }
-    for (const c of el.querySelectorAll('[data-pl^="coil:"]')) { const i = +c.dataset.pl.split(':')[1], q = coilQ(MS(), i), t = `${q < 0.97 ? (MS().coils[i] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; if (c.textContent !== t) c.textContent = t; c.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; }
-    for (const c of el.querySelectorAll('[data-pl^="wave:"]')) { const i = +c.dataset.pl.split(':')[1], f = waveFreqs(chamber(MS().vac.seed, vIds()), MS().vac.s)[i], t = `curseur ${Math.round(MS().vac.s[i] * 100)} · position ${Math.round(f * 100)}`; if (c.textContent !== t) c.textContent = t; }
-    const pk = el.querySelector('[data-pl="pk"]'); if (pk) pk.style.left = `${laserPeak(MS()) * 100}%`;
-    const nmE = el.querySelector('[data-pl="nm"]'); if (nmE) { const t = `${(400 + MS().lfreq * 600).toFixed(0)} nm`; if (nmE.textContent !== t) nmE.textContent = t; }
+    for (const c of el.querySelectorAll('[data-pl^="coil:"]')) { const i = +c.dataset.pl.split(':')[1], q = coilQ(state, i), t = `${q < 0.97 ? (state.coils[i] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; if (c.textContent !== t) c.textContent = t; c.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; }
+    for (const c of el.querySelectorAll('[data-pl^="wave:"]')) { const i = +c.dataset.pl.split(':')[1], f = waveFreqs(chamber(state.vac.seed, vIds()), state.vac.s)[i], t = `curseur ${Math.round(state.vac.s[i] * 100)} · position ${Math.round(f * 100)}`; if (c.textContent !== t) c.textContent = t; }
+    const pk = el.querySelector('[data-pl="pk"]'); if (pk) pk.style.left = `${laserPeak(state) * 100}%`;
+    const nmE = el.querySelector('[data-pl="nm"]'); if (nmE) { const t = `${(400 + state.lfreq * 600).toFixed(0)} nm`; if (nmE.textContent !== t) nmE.textContent = t; }
   }
 }
 function togglePin(id) {
@@ -2076,13 +2075,13 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
     for (let j = 1; j < 5; j++) { x.beginPath(); x.moveTo(0, 14 + j * (H - 14) / 5); x.lineTo(W, 14 + j * (H - 14) / 5); x.stroke(); }
     let L = '', R = '', rcol = rc(1);
     if (id === 'laser') {
-      const pk = laserPeak(MS()), b = H - 6, a = absorb(MS().lfreq, pk), nmv = 400 + MS().lfreq * 600, wc = nmColor(nmv);
+      const pk = laserPeak(state), b = H - 6, a = absorb(state.lfreq, pk), nmv = 400 + state.lfreq * 600, wc = nmColor(nmv);
       // L'onde prend la couleur de chaque longueur d'onde le long de l'axe ; le fond ne change pas.
       const sg = x.createLinearGradient(0, 0, W, 0); for (let k = 0; k <= 12; k++) sg.addColorStop(k / 12, rgba(nmColor(400 + k * 50), 1));
       x.shadowColor = rgba(wc, 0.9); x.shadowBlur = 6; x.strokeStyle = sg; x.lineWidth = 1.8; x.beginPath();
       for (let i = 0; i <= W; i += 2) { const y = b - absorb(i / W, pk) * (b - 22) + Math.sin(i * 0.7 + performance.now() / 33) * 0.4; i ? x.lineTo(i, y) : x.moveTo(i, y); }
       x.stroke(); x.shadowBlur = 0;
-      const fx = MS().lfreq * W, y = b - a * (b - 22);
+      const fx = state.lfreq * W, y = b - a * (b - 22);
       x.strokeStyle = rgba(wc, 0.85); x.setLineDash([3, 3]); x.beginPath(); x.moveTo(fx, 14); x.lineTo(fx, H); x.stroke(); x.setLineDash([]);
       x.shadowColor = rgba(wc, 1); x.shadowBlur = 6 + 10 * a; x.fillStyle = rgba(wc, 1); x.beginPath(); x.arc(fx, y, 3 + 1.5 * Math.sin(performance.now() / 160), 0, 7); x.fill(); x.shadowBlur = 0;
       L = `λ ${nmv.toFixed(0)} nm`; R = a > 0.6 ? 'SUR LE PIC' : `ABS ${Math.round(a * 100)} %`; rcol = a > 0.6 ? '#7fffd4' : '#9aa4c4';
@@ -2096,8 +2095,8 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
       const T0 = 3600, b = H - 6, yv = (tt) => b - (1 - Math.exp(-tt / 900)) * (b - 22);
       x.shadowColor = rc(1); x.shadowBlur = 8; x.strokeStyle = rc(0.9); x.lineWidth = 1.6; x.beginPath();
       for (let i = 0; i <= W; i += 2) { const yy = yv(i / W * T0); i ? x.lineTo(i, yy) : x.moveTo(i, yy); } x.stroke(); x.shadowBlur = 0;
-      const c0 = Math.min(1, (MS().camp || 0) / T0) * W; x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(c0, yv(Math.min(T0, MS().camp || 0)), 3.5, 0, 7); x.fill(); x.shadowBlur = 0;
-      L = `CAMPAGNE ${dur(MS().camp || 0)}`; R = x2(campMult(MS()));
+      const c0 = Math.min(1, (state.camp || 0) / T0) * W; x.fillStyle = '#fff'; x.shadowColor = '#fff'; x.shadowBlur = 10; x.beginPath(); x.arc(c0, yv(Math.min(T0, state.camp || 0)), 3.5, 0, 7); x.fill(); x.shadowBlur = 0;
+      L = `CAMPAGNE ${dur(state.camp || 0)}`; R = x2(campMult(state));
     } else if (id === 'dyson') {
       const g = dyGeom(W, H - 14), dd = state.dyson;
       for (let i = 0; i < NCELL; i++) { const [cx, cy] = dyCenter(g, i), c = dd.cells[i]; x.fillStyle = c === CELL.OK ? rc(0.55 + 0.15 * Math.sin(performance.now() / 400 + i)) : c === CELL.DMG ? 'rgba(255,90,90,.6)' : isFlare(dd, i) ? 'rgba(255,156,122,.18)' : rc(0.08);
@@ -2107,12 +2106,12 @@ function drawPins(sel = '#pins canvas[data-pcv]') {
       // Mini-scène : la même animation que le module, en petit, avec des traînées.
       x.save(); x.beginPath(); x.rect(0, 14, W, H - 14); x.clip(); x.translate(0, 7);
       pinSmall = true; drawModule(id, x, W, H - 10, dt); pinSmall = false; x.restore();
-      if (id === 'magneto') { const cc = coilCenter(MS()); L = `CONFINEMENT ${Math.round(cc * 100)} %`; R = x2(coilMult(MS())); rcol = cc >= 0.9 ? '#7fffd4' : cc < 0.5 ? '#ff9c9c' : '#e8d27a'; }
+      if (id === 'magneto') { const cc = coilCenter(state); L = `CONFINEMENT ${Math.round(cc * 100)} %`; R = x2(coilMult(state)); rcol = cc >= 0.9 ? '#7fffd4' : cc < 0.5 ? '#ff9c9c' : '#e8d27a'; }
     }
     // Bandeau de mesure en tête, comme sur un appareil.
     const big = H > 220, hb = big ? 22 : 14;
     x.fillStyle = 'rgba(4,6,12,.85)'; x.fillRect(0, 0, W, hb);
-    x.font = `700 ${big ? 13 : 10}px Rajdhani`; x.textAlign = 'left'; x.fillStyle = id === 'laser' ? rgba(nmColor(400 + MS().lfreq * 600), 1) : ['labo', 'collune', 'dyson', 'vide', 'catapulte'].includes(id) ? rc(1) : rcol; x.fillText(L, big ? 8 : 4, big ? 15.5 : 10.5);
+    x.font = `700 ${big ? 13 : 10}px Rajdhani`; x.textAlign = 'left'; x.fillStyle = id === 'laser' ? rgba(nmColor(400 + state.lfreq * 600), 1) : ['labo', 'collune', 'dyson', 'vide', 'catapulte'].includes(id) ? rc(1) : rcol; x.fillText(L, big ? 8 : 4, big ? 15.5 : 10.5);
     x.textAlign = 'right'; x.fillStyle = rcol; x.fillText(R, W - (big ? 8 : 4), big ? 15.5 : 10.5); x.textAlign = 'left';
   }
 }
@@ -2125,33 +2124,35 @@ function autoBlock(eff) {
   if (!task || !t) return '';
   if (!hasEffect(eff)) return `<div class="ab lock"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name}</em></div>
     <div class="ab-r">À débloquer dans l'arbre, ligne Automatisation : <button class="ab-t" data-tech="${t.id}">${t.name} · ${pr(t.cost)} ›</button></div></div>`;
-  const mod = MOD_EFFS.includes(eff), key = mod ? crewKey(eff, curSys()) : eff;
-  const on = state.crews.includes(key), free = crewFree(state, hasEffect), tot = crewTotal(state, hasEffect), lv2 = pe && hasEffect(pe), lv = mod ? autoLevel() : lv2 ? 2 : 1;
-  const q = mod ? autoQ() : 1, nA = modAutoCount(), where = curSys() === 'planet' ? 'Berceau' : PL[curSys()].name, nxt = lv < 3 ? T[lv === 1 ? 'au-fin' : 'au-flotte'] : null;
-  const qline = mod ? `<div class="ab-r ab-q">${where} · modules automatisés dans l'empire <b class="${q < 1 ? 'red' : ''}">${nA} / ${AUTO_CAP[lv]}</b>${q < 1 ? ` · <b class="red">automates débordés : ${Math.round(q * 100)} %</b>` : ''}${nxt && !hasTech(nxt.id) ? ` · <button class="ab-t" data-tech="${nxt.id}">${nxt.name} : jusqu'à ${AUTO_CAP[lv + 1]} ›</button>` : ''}</div>` : '';
-  return `<div class="ab${on ? ' on' : ''}"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name} · niveau ${lv}</em></div>${qline}
-    <div class="ab-r"><button class="yb${on ? ' go' : ''}" data-crew-t="${key}">${on ? '⚇ En marche · retirer l\'équipe' : free > 0 ? '⚇ Affecter une équipe' : 'Aucune équipe libre'}</button><span>équipes libres <b>${free}</b> / ${tot}</span></div>
-    ${tp && !lv2 && !mod ? `<div class="ab-r">Amélioration : <button class="ab-t" data-tech="${tp.id}">${tp.name} · ${pr(tp.cost)} ›</button></div>` : ''}</div>`;
+  const on = state.crews.includes(eff), free = crewFree(state, hasEffect), tot = crewTotal(state, hasEffect), lv2 = pe && hasEffect(pe);
+  if (MOD_EFFS.includes(eff)) {
+    // Module commun à tous les systèmes : ses équipes doivent suivre chaque système où la méthode est bâtie.
+    const lv = autoLevel(), k = crewsOn(eff), load = autoLoad(eff), need = autoNeed(eff), q = autoQ(eff), nxt = lv < 3 ? T[lv === 1 ? 'au-fin' : 'au-flotte'] : null;
+    return `<div class="ab${k ? ' on' : ''}"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name} · niveau ${lv}</em></div>
+      <div class="ab-r ab-q">À suivre : <b>${load}</b> système${load > 1 ? 's' : ''} · une équipe en suit <b>${PER_CREW[lv]}</b> · il en faut <b>${need}</b>${k ? ` · cadence suivie <b class="${q < 1 ? 'red' : 'ok'}">${Math.round(q * 100)} %</b>` : ''}</div>
+      <div class="ab-r"><button class="yb" data-crew-rm="${eff}" ${k ? '' : 'disabled'}>−</button><b class="ab-n${k && q < 1 ? ' red' : ''}">⚇ ${k} / ${need}</b><button class="yb${k < need && free > 0 ? ' go' : ''}" data-crew-add="${eff}" ${free > 0 && k < need ? '' : 'disabled'}>+ équipe</button><span>équipes libres <b>${free}</b> / ${tot}</span></div>
+      ${nxt && !hasTech(nxt.id) ? `<div class="ab-r">Amélioration : <button class="ab-t" data-tech="${nxt.id}">${nxt.name} : ${PER_CREW[lv + 1]} systèmes par équipe · ${pr(nxt.cost)} ›</button></div>` : ''}</div>`;
+  }
+  return `<div class="ab${on ? ' on' : ''}"><div class="ab-h"><i>⚙</i><b>Automatisation</b><em>${task.name} · niveau ${lv2 ? 2 : 1}</em></div>
+    <div class="ab-r"><button class="yb${on ? ' go' : ''}" data-crew-t="${eff}">${on ? '⚇ En marche · retirer l\'équipe' : free > 0 ? '⚇ Affecter une équipe' : 'Aucune équipe libre'}</button><span>équipes libres <b>${free}</b> / ${tot}</span></div>
+    ${tp && !lv2 ? `<div class="ab-r">Amélioration : <button class="ab-t" data-tech="${tp.id}">${tp.name} · ${pr(tp.cost)} ›</button></div>` : ''}</div>`;
 }
 // Clics des blocs d'automatisation, où qu'ils soient (modules, chantier, ceinture, système).
 function onAutoBlockClick(e) {
-  const b = e.target.closest('.ab [data-crew-t], .ab [data-tech]');
+  const b = e.target.closest('.ab [data-crew-t], .ab [data-tech], .ab [data-crew-add], .ab [data-crew-rm]');
   if (!b) return;
   e.stopPropagation();
   if (b.dataset.tech) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
-  if (!toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4, 'warn'); return; }
+  if (b.dataset.crewRm) { removeCrew(state, b.dataset.crewRm); Sfx.tick(); invalidate(); instSig = ''; pinSig = ''; save(); refresh(true); return; }
+  if (b.dataset.crewAdd ? !addCrew(state, b.dataset.crewAdd, hasEffect) : !toggleCrew(state, b.dataset.crewT, hasEffect)) { toast('Aucune équipe libre : retirez-en une d\'un autre module, ou recherchez « Équipes de maintenance » (une équipe de plus par colonie aussi).', 4, 'warn'); return; }
   Sfx.tick(); invalidate(); instSig = ''; yardSig = ''; beltSig = ''; sysSig = ''; save(); refresh(true);
 }
-// Système dont on règle les modules : celui choisi dans la fenêtre Production (l'étoile et le trou de ver → Berceau).
-const curSys = () => { const v = selOf(); return PL[v] && modSystems().includes(v) ? v : 'planet'; };
-const MS = () => modOf(curSys());
-const MO = (id) => (curSys() === 'planet' || !MODULE_IDS.includes(id) ? id : `${curSys()}-${id}`);
-const bOpen = (id) => MS().owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
+const bOpen = (id) => state.owned[id] > 0 || (B[id].tech ? hasTech(B[id].tech) : true);
 function recipeBody(id) {
   return `<div class="ic-rs">${RECIPES[id].map((r) => {
-      const lock = r.tech && !hasTech(r.tech), on = MS().recipe[id] === r.id;
+      const lock = r.tech && !hasTech(r.tech), on = state.recipe[id] === r.id;
       return `<button class="ic-r${on ? ' on' : ''}${lock ? ' lock' : ''}" data-rec="${id}:${r.id}" ${lock ? 'disabled' : ''}><b>${r.name}</b><span>${lock ? `recherche « ${T[r.tech].name} »` : r.desc}</span>
-        <em>${x2(r.x)}${r.part ? ` · ${PARTS[r.part].icon} ${fmt(r.use * MS().owned[id])}/s` : ''}</em></button>`;
+        <em>${x2(r.x)}${r.part ? ` · ${PARTS[r.part].icon} ${fmt(r.use * nAll(state, id))}/s` : ''}</em></button>`;
     }).join('')}</div><div class="ic-st" data-live="sup:${id}"></div>`;
 }
 // Module : en-tête (chiffres en direct), animation à gauche, réglages + courbe + automatisation à droite.
@@ -2166,21 +2167,21 @@ function logPush(id, t, c = '') {
 // Repère les événements de chaque module (une fois par 200 ms) pour son journal.
 function logWatch() {
   const now = performance.now(); if (now - logAt < 200) return; const dt = logAt ? (now - logAt) / 1000 : 0; logAt = now;
-  const P = logPrev, a = MS().acc;
-  if (MS().owned.laser > 0) { const on = absorb(MS().lfreq, laserPeak(MS())) > 0.6; peakT.all += dt; if (on) peakT.on += dt;
-    if (P.lz !== undefined && on !== P.lz) logPush('laser', on ? `Sur le pic · ${(400 + MS().lfreq * 600).toFixed(0)} nm` : 'Le pic s\'éloigne', on ? 'ok' : 'red'); P.lz = on; }
-  if (MS().owned.magneto > 0) { const c = coilCenter(MS()), b = c >= 0.9 ? 2 : c >= 0.5 ? 1 : 0;
+  const P = logPrev, a = state.acc;
+  if (state.owned.laser > 0) { const on = absorb(state.lfreq, laserPeak(state)) > 0.6; peakT.all += dt; if (on) peakT.on += dt;
+    if (P.lz !== undefined && on !== P.lz) logPush('laser', on ? `Sur le pic · ${(400 + state.lfreq * 600).toFixed(0)} nm` : 'Le pic s\'éloigne', on ? 'ok' : 'red'); P.lz = on; }
+  if (state.owned.magneto > 0) { const c = coilCenter(state), b = c >= 0.9 ? 2 : c >= 0.5 ? 1 : 0;
     if (P.mg !== undefined && b !== P.mg) logPush('magneto', ['Nuage qui fuit', 'Confinement moyen', 'Nuage bien tenu'][b] + ` · ${Math.round(c * 100)} %`, ['red', '', 'ok'][b]); P.mg = b; }
-  if (MS().owned.accel > 0) {
+  if (state.owned.accel > 0) {
     if (P.an !== undefined && a.n > P.an) logPush('accel', `Collision · combo ×${a.combo}`, 'ok');
     if (P.af !== undefined && (a.fails || 0) > P.af) logPush('accel', `Raté ${a.miss || ACC_MISS} / ${ACC_MISS}`, 'red');
     if (P.al !== undefined && (a.lost || 0) > P.al) logPush('accel', 'Faisceau perdu · combo à zéro', 'red');
     P.an = a.n; P.af = a.fails || 0; P.al = a.lost || 0; }
-  for (const [j, [k, v, txt]] of [['vide', MS().vac.want, (v) => { const r0 = vacNow(); return `Réglage automatique · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')}`; }], ['accel', MS().recipe.accel, (v) => `Recette : ${RECIPES.accel.find((r) => r.id === v).name}`],
-    ['collune', MS().recipe.collune, (v) => `Campagne : ${RECIPES.collune.find((r) => r.id === v).name}`], ['labo', JSON.stringify(state.crew), () => `Équipe : ${Object.entries(CREW).map(([q, C0]) => `${C0.name} ${state.crew[q]}`).join(' · ')}`],
-    ['catapulte', JSON.stringify(MS().cargo), () => `Soutes : ${MS().cargo.reg} rég. · ${MS().cargo.he3} He-3 · ${MS().cargo.ice} glace`], ['labo', state.res ? state.res.id : '', (v) => v ? `Recherche lancée : ${T[v].name}` : 'Aucune recherche en cours']].entries()) {
+  for (const [j, [k, v, txt]] of [['vide', state.vac.want, (v) => { const r0 = vacNow(); return `Réglage automatique · ${vIds().map((k) => `${PARTS[k].icon} ${Math.round(r0.sh[k] * 100)} %`).join(' · ')}`; }], ['accel', state.recipe.accel, (v) => `Recette : ${RECIPES.accel.find((r) => r.id === v).name}`],
+    ['collune', state.recipe.collune, (v) => `Campagne : ${RECIPES.collune.find((r) => r.id === v).name}`], ['labo', JSON.stringify(state.crew), () => `Équipe : ${Object.entries(CREW).map(([q, C0]) => `${C0.name} ${state.crew[q]}`).join(' · ')}`],
+    ['catapulte', JSON.stringify(state.cargo), () => `Soutes : ${state.cargo.reg} rég. · ${state.cargo.he3} He-3 · ${state.cargo.ice} glace`], ['labo', state.res ? state.res.id : '', (v) => v ? `Recherche lancée : ${T[v].name}` : 'Aucune recherche en cours']].entries()) {
     const key = 'e' + j; if (P[key] !== undefined && P[key] !== v) logPush(k, txt(v)); P[key] = v; }
-  if (MS().owned.catapulte > 0) { const t = MS().traj;
+  if (state.owned.catapulte > 0) { const t = state.traj;
     if (P.cn !== undefined && t.n > P.cn) logPush('catapulte', `Calcul enregistré · précision ${Math.round(t.q * 100)} % · bon ${Math.round(t.vmax)} s`, t.q > 0.5 ? 'ok' : t.q > 0 ? '' : 'red');
     if (P.cv && !(t.valid > 0) && !t.comp) logPush('catapulte', 'Calcul expiré : la Lune et le couloir ont bougé', 'red');
     P.cn = t.n; P.cv = t.valid > 0; }
@@ -2188,17 +2189,17 @@ function logWatch() {
 }
 const ck = (k, v, c = '') => `<span><i>${k}</i><b class="${c}">${v}</b></span>`;
 function modStats(id) {
-  const p = modProd(id), n = MS().owned[id] || 0, tot = Math.max(1e-9, rateBase()), rp = B[id].res === 'rp', u = (v) => rp ? pr(v) : am(v);
-  let h = ck('Production', `${u(p)}/s`) + ck('Par unité', `${u(n ? p / n : 0)}/s`) + (rp ? '' : ck('Part du total', `${(p / tot * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`)) + ck('Réglage', x2(sysMult(MS(), id)), sysMult(MS(), id) > 1.001 ? 'ok' : sysMult(MS(), id) < 0.999 ? 'red' : '');
-  if (id === 'laser') h += ck('Longueur d\'onde', `${(400 + MS().lfreq * 600).toFixed(0)} nm`) + ck('Absorption', `${Math.round(absorb(MS().lfreq, laserPeak(MS())) * 100)} %`) + ck('Temps sur le pic', peakT.all > 5 ? `${Math.round(peakT.on / peakT.all * 100)} %` : '—');
-  if (id === 'magneto') h += [0, 1, 2].map((k) => ck(`Bobine ${k + 1}`, `${Math.round(coilQ(MS(), k) * 100)} %`, coilQ(MS(), k) >= 0.9 ? 'ok' : coilQ(MS(), k) < 0.5 ? 'red' : '')).join('') + ck('Confinement', `${Math.round(coilCenter(MS()) * 100)} %`);
-  if (id === 'accel') { const a = MS().acc, tr = (a.n || 0) + (a.fails || 0);
-    h += ck('Combo', `×${a.combo}`, a.combo ? 'ok' : '') + ck('Record', `×${a.best || 0}`) + ck('Vitesse', x2(accW(MS()) / ACC_W0)) + ck('Collisions', fmt(a.n || 0)) + ck('Réussite', tr ? `${Math.round((a.n || 0) / tr * 100)} %` : '—')
+  const p = modProd(id), n = nAll(state, id), tot = Math.max(1e-9, rateBase()), rp = B[id].res === 'rp', u = (v) => rp ? pr(v) : am(v);
+  let h = ck('Production', `${u(p)}/s`) + ck('Par unité', `${u(n ? p / n : 0)}/s`) + (rp ? '' : ck('Part du total', `${(p / tot * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`)) + ck('Réglage', x2(sysMult(state, id)), sysMult(state, id) > 1.001 ? 'ok' : sysMult(state, id) < 0.999 ? 'red' : '');
+  if (id === 'laser') h += ck('Longueur d\'onde', `${(400 + state.lfreq * 600).toFixed(0)} nm`) + ck('Absorption', `${Math.round(absorb(state.lfreq, laserPeak(state)) * 100)} %`) + ck('Temps sur le pic', peakT.all > 5 ? `${Math.round(peakT.on / peakT.all * 100)} %` : '—');
+  if (id === 'magneto') h += [0, 1, 2].map((k) => ck(`Bobine ${k + 1}`, `${Math.round(coilQ(state, k) * 100)} %`, coilQ(state, k) >= 0.9 ? 'ok' : coilQ(state, k) < 0.5 ? 'red' : '')).join('') + ck('Confinement', `${Math.round(coilCenter(state) * 100)} %`);
+  if (id === 'accel') { const a = state.acc, tr = (a.n || 0) + (a.fails || 0);
+    h += ck('Combo', `×${a.combo}`, a.combo ? 'ok' : '') + ck('Record', `×${a.best || 0}`) + ck('Vitesse', x2(accW(state) / ACC_W0)) + ck('Collisions', fmt(a.n || 0)) + ck('Réussite', tr ? `${Math.round((a.n || 0) / tr * 100)} %` : '—')
       + ck('Ratés', `${a.miss} / ${ACC_MISS}`, a.miss ? 'red' : '') + ck('Réaction', reacts.length ? `${Math.round(reacts.reduce((s0, v) => s0 + v, 0) / reacts.length)} ms` : '—'); }
-  if (id === 'vide') { const r = partRates(MS(), hasTech); h += PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => ck(PARTS[k].name, `${fmt(r[k])}/s`, MS().vfocus === k ? 'ok' : '')).join(''); }
+  if (id === 'vide') { const r = partRates(state, hasTech); h += PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)).map((k) => ck(PARTS[k].name, `${fmt(r[k])}/s`, state.vfocus === k ? 'ok' : '')).join(''); }
   if (id === 'labo') h += ck('Chercheurs', `${crewUsed(state)} / ${crewMax(state)}`) + ck('Vitesse', x2(labSpeed(state))) + ck('Recherche', state.res ? `${Math.floor(researchProgress() * 100)} %` : 'aucune', state.res ? '' : 'red');
-  if (id === 'catapulte') h += ck('Précision', MS().traj.valid > 0 ? `${Math.round(MS().traj.q * 100)} %` : '—') + ck('Validité', MS().traj.valid > 0 ? `${Math.ceil(MS().traj.valid)} s` : 'expiré', MS().traj.valid > 0 ? '' : 'red') + ck('Cargos arrivés', fmt(MS().traj.arr)) + ck('Cargos perdus', fmt(MS().traj.lost)) + ck('Calculs', fmt(MS().traj.n)) + ck('Soutes', `${MS().cargo.reg + MS().cargo.he3 + MS().cargo.ice} / ${catSlots(MS(), hasEffect)}`) + ck('Bonus accél.', x2(1 + 0.1 * MS().cargo.he3));
-  if (id === 'collune') h += ck('Campagne', dur(MS().camp || 0)) + ck('Rendement', x2(campMult(MS())));
+  if (id === 'catapulte') h += ck('Précision', state.traj.valid > 0 ? `${Math.round(state.traj.q * 100)} %` : '—') + ck('Validité', state.traj.valid > 0 ? `${Math.ceil(state.traj.valid)} s` : 'expiré', state.traj.valid > 0 ? '' : 'red') + ck('Cargos arrivés', fmt(state.traj.arr)) + ck('Cargos perdus', fmt(state.traj.lost)) + ck('Calculs', fmt(state.traj.n)) + ck('Soutes', `${state.cargo.reg + state.cargo.he3 + state.cargo.ice} / ${catSlots(state, hasEffect)}`) + ck('Bonus accél.', x2(1 + 0.1 * state.cargo.he3));
+  if (id === 'collune') h += ck('Campagne', dur(state.camp || 0)) + ck('Rendement', x2(campMult(state)));
   if (id === 'dyson') h += ck('Panneaux', `${state.owned.dyson} / ${NCELL}`) + ck('À poser', String(state.dyson.pend), state.dyson.pend ? 'ok' : '') + ck('Réseau', x2(dysonMult(state)));
   return h + ck('Nombre', String(n));
 }
@@ -2224,7 +2225,7 @@ function modCard(id, help, side) {
   const abs = [...tp.querySelectorAll(':scope > .ab')].map((e) => { e.remove(); return e.outerHTML; }).join('');
   const rest = tp.innerHTML.trim(), cp = (cls, ic, t, inner, em = '') => `<section class="cp ${cls}"><div class="cp-h"><i>${ic}</i>${t}${em ? `<em>${em}</em>` : ''}</div>${inner}</section>`;
   return `<div class="md" style="--c:${b.color}">
-    <div class="md-h"><i>${b.icon}</i><b>${b.name}${curSys() !== 'planet' && MODULE_IDS.includes(id) ? ` · ${PL[curSys()].name}` : ''}</b><span class="md-n">×${MS().owned[id]}</span><div class="md-k" data-live="head:${id}"></div><button class="md-pin${(state.pins || []).includes(id) ? ' on' : ''}" data-pin="${id}" title="Afficher ce réglage dans une petite fenêtre sur la vue 3D">${(state.pins || []).includes(id) ? '◆ Épinglé sur la vue 3D' : '◇ Épingler sur la vue 3D'}</button></div>
+    <div class="md-h"><i>${b.icon}</i><b>${b.name}</b><span class="md-n">×${nAll(state, id)}</span><div class="md-k" data-live="head:${id}"></div><button class="md-pin${(state.pins || []).includes(id) ? ' on' : ''}" data-pin="${id}" title="Afficher ce réglage dans une petite fenêtre sur la vue 3D">${(state.pins || []).includes(id) ? '◆ Épinglé sur la vue 3D' : '◇ Épingler sur la vue 3D'}</button></div>
     <div class="md-b ck">
       <div class="ck-l">${cp('', '?', 'Principe', `<p class="md-help">${help}</p>`)}${rest ? cp('', '⚗', 'Réglages', rest) : ''}${abs ? cp('', '⚙', 'Automatisation', abs) : ''}</div>
       ${id === 'dyson' ? cp('ck-tool', b.icon, 'Sphère dépliée', '<div class="md-a"><canvas id="md-cv"></canvas></div>', 'cliquez une case pour poser') : `<section class="cp ck-tool pin tool" data-tool="${id}" style="--c:${b.color}"><div class="cp-h"><i>${b.icon}</i>${TAB_NAME[id]}<em>le même réglage que l'épingle de la vue 3D</em></div><div class="pin-in">${pinBody(id)}</div><div class="pin-k" data-pl="st"></div></section>`}
@@ -2237,32 +2238,26 @@ function renderInst() {
   const btn = $('#inst-btn'); btn.hidden = !(state.owned.laser > 0);
   const w = $('#inst');
   if (w.hidden) return;
-  const sig = JSON.stringify([curSys(), instTab, state.pins, state.techs.length, MS().recipe, MS().vfocus, state.crew, MS().cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), state.owned[instTab]]);
+  const sig = JSON.stringify([MOD_EFFS.map(autoLoad), instTab, state.pins, state.techs.length, state.recipe, state.vfocus, state.crew, state.cargo, crewMax(state), state.crews, CMD_IDS.map((id) => state.owned[id] > 0), nAll(state, instTab)]);
   if (sig !== instSig) {
     instSig = sig;
-    // Phase II : une puce par système qui a des modules ; les onglets ne montrent que les modules de ce système.
-    const cs = curSys(), tabs = cs === 'planet' ? CMD_IDS : MODULE_IDS.filter((id) => B[`${cs}-${id}`]);
-    if (!tabs.includes(instTab)) instTab = tabs[0];
-    const ms = modSystems(), sysEl = $('#in-sys');
-    sysEl.hidden = state.phase < 1 || ms.length < 2;
-    if (!sysEl.hidden) sysEl.innerHTML = ms.map((id) => { const P = PL[id], n = state.crews.filter((k) => (k.split('@')[1] || 'planet') === id && MOD_EFFS.includes(k.split('@')[0])).length;
-      return `<button class="${id === cs ? 'on' : ''}" data-msys="${id}" style="--c:${P ? PTYPES[P.type].color : '#6fe8ff'}"><i>${P ? PTYPES[P.type].icon : '◉'}</i>${P ? P.name : 'Berceau'}${n ? `<s>⚙ ${n}</s>` : ''}</button>`; }).join('');
-    $('#in-tabs').innerHTML = tabs.map((id) => `<button class="${instTab === id ? 'on' : ''}${bOpen(id) ? '' : ' lock'}" data-itab="${id}" title="${B[id].name}"><i style="color:${B[id].color}">${B[id].icon}</i>${TAB_NAME[id]}${TASKS.some((t) => MOD_AUTO[id] && MOD_AUTO[id].includes(t.eff) && state.crews.includes(MOD_EFFS.includes(t.eff) ? crewKey(t.eff, cs) : t.eff)) ? '<s class="tab-auto">⚙</s>' : ''}</button>`).join('');
+    if (!CMD_IDS.includes(instTab)) instTab = 'laser';
+    $('#in-tabs').innerHTML = CMD_IDS.map((id) => `<button class="${instTab === id ? 'on' : ''}${bOpen(id) ? '' : ' lock'}" data-itab="${id}" title="${B[id].name}"><i style="color:${B[id].color}">${B[id].icon}</i>${TAB_NAME[id]}${TASKS.some((t) => MOD_AUTO[id] && MOD_AUTO[id].includes(t.eff) && state.crews.includes(t.eff)) ? '<s class="tab-auto">⚙</s>' : ''}</button>`).join('');
     const id = instTab;
     let h = '';
-    if (id === 'laser') h = modCard(id, `Le <b>pic d'absorption</b> de ${curSys() === 'planet' ? 'Berceau' : PL[curSys()].name} <b>dérive</b> (jour, nuit, météo). Gardez la fréquence des lasers dessus : sur le pic ×1,3, loin ×0,7.`,
+    if (id === 'laser') h = modCard(id, `Le <b>pic d'absorption</b> <b>dérive</b> (jour, nuit, météo). Gardez la fréquence des lasers de tous les systèmes dessus : sur le pic ×1,3, loin ×0,7.`,
       `<div class="ic-st" data-live="lz"></div>${autoBlock('autoaim')}`);
     else if (id === 'magneto') h = modCard(id, `Trois <b>bobines</b> tiennent le nuage d'antiprotons ; leur courant <b>dérive</b>. Plus chaque bobine est <b>centrée</b>, mieux le nuage est tenu : ×1,1 au centre parfait ; décentrées, elles <b>fuient</b> (jusqu'à ×0,5).`,
       `<div class="ic-st" data-live="coils"></div>${autoBlock('autocoil')}`);
     else if (id === 'accel') h = modCard(id, `Choisissez la <b>recette</b> : deux paquets partent en sens inverse vers un point de collision. <b>Cliquez dans l'anneau</b> quand ils entrent dans la zone : chaque collision ajoute un <b>combo</b> (+10 % de production) et accélère le faisceau. Manqué, ils refont un tour ; trois <b>ratés</b> d'affilée et le faisceau est perdu.`,
       `<div class="ic-st" data-live="sup:accel"></div>${autoBlock('autosync')}${autoBlock('autorecipe')}`);
     else if (id === 'vide') h = modCard(id, `Trois <b>ondes</b> excitent le vide entre les plaques ; chaque particule résonne dans sa <b>bande</b> du spectre, l'énergie qui tombe à côté est perdue. Les ondes sont <b>couplées</b> (un curseur bouge les autres) et <b>interfèrent</b>. Réglez quand vous voulez : la répartition suit les curseurs en direct, et un même réglage redonne la même répartition. Aucun réglage n'est parfait.`,
-      `<div class="ic-st">Réglages faits : <b>${MS().vac.n || 0}</b></div>${autoBlock('autofocus')}`);
+      `<div class="ic-st">Réglages faits : <b>${state.vac.n || 0}</b></div>${autoBlock('autofocus')}`);
     else if (id === 'labo') h = modCard(id, `Répartissez les <b>chercheurs</b> (un de plus à 1, 4, 9, 16… laboratoires) : théorie = points de recherche, ingénierie = vitesse, observation = événements du ciel.`,
       `<div class="ic-st">${Object.values(CREW).map((C0) => `<b style="color:${C0.c}">${C0.name}</b> : ${C0.desc}`).join('<br>')}</div>
        <div class="ic-st">Chercheurs <b>${crewUsed(state)} / ${crewMax(state)}</b> · points ${x2(1 + 0.08 * state.crew.theo)} · vitesse ${x2(1 + 0.06 * state.crew.eng)} · ciel ${x2(obsMult(state))}</div>`);
-    else if (id === 'catapulte') h = modCard(id, `Tirez la <b>trajectoire</b> des cargos (la poignée blanche) pour qu'elle passe dans le <b>couloir vert</b>, puis <b>Calculer</b>. Le calcul prend quelques secondes et reste bon un temps (${hasEffect('catlong') ? 150 : 60} s) : ensuite la Lune et le couloir ont bougé. Sans calcul, la catapulte rend ×0,6 ; avec un calcul parfait, ×1,2. Chaque cargo a <b>${catSlots(MS(), hasEffect)} soutes</b>. Le régolithe fait l'antimatière ; l'hélium-3 renforce les accélérateurs ; la glace donne des deutérons.`,
-      `<div class="ic-st">Catapulte ${x2(MS().cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * MS().cargo.he3)} · deutérons +${fmt((MS().owned.catapulte || 0) * ICE_D * MS().cargo.ice)}/s${MS().cargo.reg + MS().cargo.he3 + MS().cargo.ice < catSlots(MS(), hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>
+    else if (id === 'catapulte') h = modCard(id, `Tirez la <b>trajectoire</b> des cargos (la poignée blanche) pour qu'elle passe dans le <b>couloir vert</b>, puis <b>Calculer</b>. Le calcul prend quelques secondes et reste bon un temps (${hasEffect('catlong') ? 150 : 60} s) : ensuite la Lune et le couloir ont bougé. Sans calcul, la catapulte rend ×0,6 ; avec un calcul parfait, ×1,2. Chaque cargo a <b>${catSlots(state, hasEffect)} soutes</b>. Le régolithe fait l'antimatière ; l'hélium-3 renforce les accélérateurs ; la glace donne des deutérons.`,
+      `<div class="ic-st">Catapulte ${x2(state.cargo.reg / 6)} · accélérateurs ${x2(1 + 0.1 * state.cargo.he3)} · deutérons +${fmt(nAll(state, 'catapulte') * ICE_D * state.cargo.ice)}/s${state.cargo.reg + state.cargo.he3 + state.cargo.ice < catSlots(state, hasEffect) ? ' · <span class="red">des soutes sont vides</span>' : ''}</div>
        ${autoBlock('autocat')}${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
     else if (id === 'collune') h = modCard(id, `Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.`,
       `<div class="ic-st" data-live="camp"></div><div class="ic-st" data-live="sup:collune"></div>${autoBlock('autorecipe')}`);
@@ -2274,7 +2269,7 @@ function renderInst() {
     if (el.innerHTML !== h) el.innerHTML = h; }
   // Valeurs vivantes.
   { const tl = $('#in-cards [data-tool]'); if (tl) toolLive(tl, tl.dataset.tool); }
-  const pr0 = allPartRates(), use = allPartUse();
+  const pr0 = partRates(state, hasTech), use = partUse(state);
   const pids = bOpen('vide') ? PART_IDS.filter((k) => !PARTS[k].tech || hasTech(PARTS[k].tech)) : [];
   const ip = $('#in-parts'), psig = pids.join(',');
   if (ip.dataset.sig !== psig) {
@@ -2291,7 +2286,7 @@ function renderInst() {
   }
   for (const el of $('#in-cards').querySelectorAll('input[type=range]')) {
     if (el === instDrag) continue;
-    const v = el.dataset.freq ? MS().lfreq : el.dataset.wave ? MS().vac.s[+el.dataset.wave] : MS().coils[+el.dataset.coil];
+    const v = el.dataset.freq ? state.lfreq : el.dataset.wave ? state.vac.s[+el.dataset.wave] : state.coils[+el.dataset.coil];
     if (Math.abs(+el.value - v) > 0.0005) el.value = v;
   }
   for (const el of $('#in-cards').querySelectorAll('[data-live]')) {
@@ -2300,17 +2295,17 @@ function renderInst() {
     if (k === 'head') html = modHead(v);
     else if (k === 'stats') html = modStats(v);
     else if (k === 'log') html = (modLog[v] || []).map((e) => `<div><em>${e.h}</em><b class="${e.c}">${e.t}</b></div>`).join('') || '<div class="none">Rien encore : les événements du module s\'afficheront ici.</div>';
-    else if (k === 'lz') html = `Fréquence <b>${(400 + MS().lfreq * 600).toFixed(0)} nm</b> · pic à ${(400 + laserPeak(MS()) * 600).toFixed(0)} nm · rendement <b class="${laserMult(MS()) < 1 ? 'red' : ''}">${x2(laserMult(MS()))}</b>`;
-    else if (k === 'coil') { const q = coilQ(MS(), v); el.textContent = `${q < 0.97 ? (MS().coils[v] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; el.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; continue; }
-    else if (k === 'coils') html = `Confinement <b>${Math.round(coilCenter(MS()) * 100)} %</b> · rendement des pièges <b class="${coilMult(MS()) < 1 ? 'red' : ''}">${x2(coilMult(MS()))}</b>`;
-    else if (k === 'acc') html = `Combo <b class="${MS().acc.combo ? 'ok' : ''}">×${MS().acc.combo}</b> · faisceau ${x2(accW(MS()) / ACC_W0)} · production <b>${x2(accMult(MS()))}</b> · record ×${MS().acc.best || 0} · ratés ${MS().acc.miss} / ${ACC_MISS}`;
+    else if (k === 'lz') html = `Fréquence <b>${(400 + state.lfreq * 600).toFixed(0)} nm</b> · pic à ${(400 + laserPeak(state) * 600).toFixed(0)} nm · rendement <b class="${laserMult(state) < 1 ? 'red' : ''}">${x2(laserMult(state))}</b>`;
+    else if (k === 'coil') { const q = coilQ(state, v); el.textContent = `${q < 0.97 ? (state.coils[v] > 0.5 ? 'trop fort · ' : 'trop faible · ') : ''}centrage ${Math.round(q * 100)} %`; el.className = q >= 0.9 ? 'ok' : q < 0.5 ? 'red' : ''; continue; }
+    else if (k === 'coils') html = `Confinement <b>${Math.round(coilCenter(state) * 100)} %</b> · rendement des pièges <b class="${coilMult(state) < 1 ? 'red' : ''}">${x2(coilMult(state))}</b>`;
+    else if (k === 'acc') html = `Combo <b class="${state.acc.combo ? 'ok' : ''}">×${state.acc.combo}</b> · faisceau ${x2(accW(state) / ACC_W0)} · production <b>${x2(accMult(state))}</b> · record ×${state.acc.best || 0} · ratés ${state.acc.miss} / ${ACC_MISS}`;
     else if (k === 'dy') { const d = state.dyson, dm = d.cells.filter((c) => c === CELL.DMG).length;
       html = `<b class="${d.pend ? 'ok' : ''}">${d.pend}</b> sonde${d.pend > 1 ? 's' : ''} à poser · ${state.owned.dyson} panneaux sur ${NCELL}${dm ? ` · <b class="red">${dm} endommagé${dm > 1 ? 's' : ''}</b>` : ''}<br>Réseau : chaque panneau rend en moyenne <b>${x2(dysonMult(state))}</b> · prochaine éruption dans ${dur(Math.max(0, d.nextFl))} environ`; }
     else if (k === 'dyh') { const i = dyHover, d = state.dyson;
       html = i == null ? 'Survolez une case de la sphère.' : `Case ${Math.floor(i / DW) + 1}·${(i % DW) + 1}${isFlare(d, i) ? ' · <b class="or">éruption</b>' : ''} : ${d.cells[i] === CELL.EMPTY ? `poser ici rapporte <b>${x2(gainAt(d, i))}</b> d'un panneau` : d.cells[i] === CELL.DMG ? `<b class="red">endommagé</b> : cliquez pour réparer (${REPAIR_METAL} métal)` : `panneau en service : ${x2(cellValue(d, i))}`}`; }
-    else if (k === 'camp') html = `Campagne « ${recipeOf(MS(), 'collune').name} » depuis <b>${dur(MS().camp || 0)}</b> · rendement ${x2(campMult(MS()))}`
+    else if (k === 'camp') html = `Campagne « ${recipeOf(state, 'collune').name} » depuis <b>${dur(state.camp || 0)}</b> · rendement ${x2(campMult(state))}`
       + (beltOpen() || state.ore.rare > 0 ? `<br>Cible exotique (terres rares) : ${state.oreOn && state.oreOn.rare ? '<b class="ok">×1,5 active</b>' : '<b class="red">plus de terres rares</b>'}` : '');
-    else if (k === 'sup') { const r = recipeOf(MS(), v); html = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${MS().supply[v] < 0.99 ? 'red' : ''}">${Math.round(MS().supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * MS().supply[v])}` : `Rendement ${x2(r.x)}`; }
+    else if (k === 'sup') { const r = recipeOf(state, v); html = r.part ? `Approvisionnement en ${PARTS[r.part].name.toLowerCase()} : <b class="${state.supply[v] < 0.99 ? 'red' : ''}">${Math.round(state.supply[v] * 100)} %</b> · rendement ${x2(1 + (r.x - 1) * state.supply[v])}` : `Rendement ${x2(r.x)}`; }
     else if (k === 'pp') { if (!(PARTS[v].tech && !hasTech(PARTS[v].tech))) html = `${fmt(pr0[v])}/s produits`; }
     if (html != null && el.innerHTML !== html) el.innerHTML = html;
   }
@@ -2318,17 +2313,17 @@ function renderInst() {
 // Quelles automatisations appartiennent à quel module (pour l'icône ⚙ de l'onglet).
 const MOD_AUTO = { catapulte: ['autocat'], laser: ['autoaim'], magneto: ['autocoil'], accel: ['autosync', 'autorecipe'], vide: ['autofocus'], collune: ['autorecipe'], dyson: ['autodyson', 'autorepair'] };
 // Chiffres en direct de l'en-tête d'un module.
-function modProd(id) { return (prodEach(MO(id)) || 0) * (MS().owned[id] || 0); }
+function modProd(id) { let p = (prodEach(id) || 0) * (state.owned[id] || 0); for (const P of PLANETS) { const c = `${P.id}-${id}`; if (B[c]) p += (prodEach(c) || 0) * (state.owned[c] || 0); } return p; }
 function modHead(id) {
-  const b = B[id], p = modProd(id), n = MS().owned[id] || 0;
+  const b = B[id], p = modProd(id), n = nAll(state, id);
   if (b.res === 'rp') return `<span><b>${pr(p)}</b>/s</span><span>par laboratoire <b>${pr(n ? p / n : 0)}</b>/s</span><span>recherche en cours <b>${state.res ? `${Math.floor(researchProgress() * 100)} %` : '—'}</b></span>`;
   const tot = Math.max(1e-9, rateBase());
-  return `<span><b>${am(p)}</b>/s</span><span>par unité <b>${am(n ? p / n : 0)}</b>/s</span><span>part de la production <b>${(p / tot * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</b></span><span>réglage <b>${x2(sysMult(MS(), id) * (id === 'dyson' ? dysonMult(state) : 1))}</b></span>`;
+  return `<span><b>${am(p)}</b>/s</span><span>par unité <b>${am(n ? p / n : 0)}</b>/s</span><span>part de la production <b>${(p / tot * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</b></span><span>réglage <b>${x2(sysMult(state, id) * (id === 'dyson' ? dysonMult(state) : 1))}</b></span>`;
 }
 // Barre du haut, à gauche : chaque particule apparaît en petit quand elle est débloquée.
 function renderTopParts() {
   const box = $('#toppart');
-  const pr0 = allPartRates(), use = allPartUse();
+  const pr0 = partRates(state, hasTech), use = partUse(state);
   const ids = PART_IDS.filter((k) => (!PARTS[k].tech || hasTech(PARTS[k].tech)) && (pr0[k] > 0 || state.part[k] > 0));
   const oids = ORE_IDS.filter((k) => beltOpen() || state.ore[k] >= 1);
   const sig = ids.join(',') + '|' + oids.join(',');
@@ -2361,15 +2356,14 @@ function renderTopParts() {
 function onInstClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
-  if ((b = g('[data-msys]'))) { selectSystem(b.dataset.msys); instSig = ''; refresh(true); return; }
   if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
   else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); } else renderInst(); return; }
-  else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); MS().recipe[id] = r; }
-  else if ((b = g('[data-focus]'))) MS().vfocus = b.dataset.focus;
-  else if ((b = g('[data-ccalc]'))) { if (!trajOrbit(MS().traj.rp, MS().traj.om, moonAng(MS()))) { toast('Trajectoire impossible : rapprochez la poignée de la planète.', 2, 'error'); return; } if (trajCompute(MS(), hasEffect('catfast'))) Sfx.tick(); }
+  else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
+  else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
+  else if ((b = g('[data-ccalc]'))) { if (!trajOrbit(state.traj.rp, state.traj.om, moonAng(state))) { toast('Trajectoire impossible : rapprochez la poignée de la planète.', 2, 'error'); return; } if (trajCompute(state, hasEffect('catfast'))) Sfx.tick(); }
 
   else if ((b = g('[data-crew]'))) { const [k, d] = b.dataset.crew.split(':'); if (!setCrew(state, k, +d)) return; }
-  else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(MS(), k, +d, catSlots(MS(), hasEffect))) return; }
+  else if ((b = g('[data-cargo]'))) { const [k, d] = b.dataset.cargo.split(':'); if (!setCargo(state, k, +d, catSlots(state, hasEffect))) return; }
   else if ((b = g('[data-page]'))) { openPage(b.dataset.page); return; }
   else if ((b = g('[data-tech]'))) { openPage('tree'); pickTech = b.dataset.tech; cardSig = ''; treeSig = ''; const p = treeLayout().P.get(pickTech); if (p) centerTree(p[0], p[1]); refresh(true); return; }
   else return;
