@@ -1,6 +1,6 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.46.0';
+export const VERSION = '0.47.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
@@ -98,7 +98,7 @@ export const BUILDINGS = [
       ['Déviation gravitationnelle', 'Plus aucun astéroïde ne passe sans être pris.'],
     ] },
 
-  { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 1e8, prod: 5e4,
+  { id: 'dyson', phase: 1, icon: '✺', color: '#ffe08c', cost: 1e8, prod: 5e4, r: 1.07,
     name: 'Essaim de Dyson', unit: 'essaim', units: 'essaims',
     desc: "Des milliards de collecteurs en orbite de l'étoile captent sa lumière. L'énergie, renvoyée par faisceaux, alimente des usines de paires.",
     tiers: [
@@ -424,7 +424,7 @@ export const SYS_TECHS = [
   // Étoile
   { id: 'e-helio', lane: 4, col: 0, cost: 300, req: ['th-dirac'], effect: { global: 1.1 }, icon: '☼', color: '#ffe08c',
     name: 'Héliophysique', desc: "Comprendre les cycles de l'étoile. Toute la production +10 %." },
-  { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio'], unlock: 'dyson', icon: '✺', color: '#ffe08c',
+  { id: 't-dys', lane: 4, col: 1, off: 0, cost: 3000, req: ['e-helio', 'g-fonderie'], unlock: 'dyson', icon: '✺', color: '#ffe08c',
     name: 'Mégastructures', desc: "Des milliards de collecteurs en orbite autour de l'étoile." },
   { id: 'e-ecope', lane: 4, cost: 4000, req: ['t-dys'], effect: 'cap1', icon: '⌓', color: '#ffb070',
     name: 'Écopes coronales', desc: "Des collecteurs plongent dans la couronne au moment des éruptions. Ils captent seuls les éruptions solaires et les sursauts gamma qu'on n'a pas attrapés à temps." },
@@ -478,6 +478,10 @@ export const SYS_TECHS = [
     name: 'Grue automatique', desc: "Les conteneurs qui arrivent partent seuls vers l'entrée de la raffinerie qui traite leur minerai." },
   { id: 'g-separ', lane: 5, cost: 9000, req: ['g-grue'], effect: 'autosep', icon: '⫼', color: '#d8c39a',
     name: 'Séparateur asservi', desc: "La raffinerie règle seule sa coupure et sa sortie, un peu à côté du meilleur réglage." },
+  { id: 'g-fonderie', lane: 5, cost: 4000, req: ['g-minage'], effect: 'fonderie', icon: '♨', color: '#ffb070',
+    name: 'Fonderie orbitale', desc: "Des navettes portent le minerai raffiné jusqu'à une fonderie en orbite : son four coule les panneaux, les structures et les collecteurs dont l'essaim de Dyson a besoin." },
+  { id: 'g-fondeur', lane: 5, cost: 9000, req: ['g-fonderie'], effect: 'autofond', icon: '♨', color: '#ffb070',
+    name: 'Fondeur automatique', desc: "Le four se règle seul d'un creuset à l'autre et coule les pièces à temps (un peu moins vite qu'à la main)." },
   { id: 'g-flotte-m', lane: 5, cost: 12000, req: ['g-minage'], effect: 'minefleet', icon: '⛏', color: '#d8c39a',
     name: 'Flotte minière', desc: "Six sondes de minage au lieu de trois." },
   { id: 'g-equipes', lane: 5, cost: 2000, req: ['g-obs'], effect: 'crews', icon: '⚇', color: '#7fffd4',
@@ -513,17 +517,17 @@ export const CATS = [
   { id: 'auto', name: 'Automatisation', color: '#6fe8ff', role: 'Débloquer puis améliorer l\'automatisation de chaque module ; équipes et achat automatique.' },
   { id: 'nav', name: 'Navigation et exploration', color: '#8fd8e8', role: 'Chantier stellaire, sondes, observatoires et réseau des colonies.' },
   { id: 'col', name: 'Colonies', color: '#d08a62', role: 'Coloniser chaque type de monde, ses méthodes et sa doctrine.' },
-  { id: 'ceinture', name: 'Ceinture d\'astéroïdes', color: '#d8c39a', role: 'Minage, raffinage, métal, terres rares et glace.' },
+  { id: 'ceinture', name: 'Ceinture d\'astéroïdes', color: '#d8c39a', role: 'Minage, raffinage, fonderie orbitale : du minerai aux pièces de l\'essaim.' },
   { id: 'etoile', name: 'Étoile et trou de ver', color: '#ffe08c', role: 'L\'essaim de Dyson, la catalyse de l\'étoile, puis le trou de ver.' },
 ];
 export const AUTO_EFFS = ['autoaim', 'autocoil', 'autosync', 'autocat', 'autofocus', 'autorecipe', 'autobuild', 'autolaunch', 'autosurvey', 'autodrill', 'autocrane', 'autosep',
-  'autodyson', 'autorepair', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d', 'autoplus_m'];
+  'autodyson', 'autorepair', 'autofond', 'auto0', 'auto1', 'autotier', 'crews', 'autoplus_b', 'autoplus_y', 'autoplus_s', 'autoplus_c', 'autoplus_d', 'autoplus_m'];
 function catOf(t) {
   if (typeof t.effect === 'string' && AUTO_EFFS.includes(t.effect)) return 'auto';
   if (!t.sys) return t.id === 'l-nav' ? 'nav' : ['optique', 'magnet', 'part', 'ciel', 'lune'][t.lane];
   if (t.lane <= 3) return 'col';
   if (t.lane === 4) return 'etoile';
-  return ['g-minage', 'g-flotte-m'].includes(t.id) ? 'ceinture' : 'nav';
+  return ['g-minage', 'g-flotte-m', 'g-fonderie'].includes(t.id) ? 'ceinture' : 'nav';
 }
 // Recherches du système : à l'échelle des points produits à ce stade (le trou de ver a déjà ses prix).
 for (const t of SYS_TECHS) { t.sys = true; if (!t.color) t.color = SYS_LANES[t.lane].color; if (!t.p3 && t.id !== 'w-germe') t.cost *= SYS_COST_K; }

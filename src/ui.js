@@ -5,16 +5,17 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, autoOn, rateBase, MOD_EFFS, PER_CREW, autoLevel, crewsOn, autoLoad, autoNeed, autoQ, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, autoOn, rateBase, fondOpen, MOD_EFFS, PER_CREW, autoLevel, crewsOn, autoLoad, autoNeed, autoQ, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
 import { GUIDE_STEPS, PAGE_NAME } from './guide.js';
 import { TASKS, crewTotal, crewFree, toggleCrew, addCrew, removeCrew, PLUS } from './automation.js';
 import { chamber, spectrum, waveFreqs, vacShares } from './vacuum.js';
+import { PIECES, PIECE_IDS, T_ROOM, T_MAX, POUR_WIN, SET_T, QUENCH_ICE, QUENCH_DT, CARGO_LEG, inBand, targetT, pour, quench } from './foundry.js';
 import { DW, DH, NCELL, CELL, REPAIR_METAL, neigh, isFlare, cellValue, gainAt, bestCell, dysonMult, place as dyPlace, repair as dyRepair } from './dyson.js';
 import { GW, GH, around, hazAround, traitOf, HAZ_COST } from './survey.js';
-import { partCap, sysMult, nAll } from './systems.js';
+import { partCap, sysMult, nAll, cargoFleet, cargosOwned } from './systems.js';
 import { PARTS, PART_IDS, RECIPES, PROBES, recipeOf, partRates, partUse, yardSpeed, YARD_MAX, YARD_QMAX, flightTime,
   laserPeak, laserMult, absorb, LASER_W, coilImb, coilMult, coilQ, coilCenter, COIL_OK, accPhi, accW, accMult, ACC_ZW, ACC_W0, ACC_MISS, hitPackets, setCoil, CARGO, catSlots, setCargo, ICE_D,
   CREW, crewMax, crewUsed, setCrew, obsMult, campMult, labSpeed, TRAJ, moonAng, zoneAng, trajOrbit, trajQuality, trajMult, trajCompute, mineFleet, minesOwned, STAGES, STAGE_MISS, stageCursor, placeStage } from './systems.js';
@@ -62,6 +63,7 @@ export function init(callbacks) {
   $('#scene-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(null); });
   $('#feat-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'feats' ? null : 'feats'); });
   $('#belt-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'belt' ? null : 'belt'); });
+  $('#fond-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'fond' ? null : 'fond'); });
   $('#inst-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'inst' ? null : 'inst'); });
   $('#yard-btn').addEventListener('click', (e) => { e.stopPropagation(); openPage(page === 'yard' ? null : 'yard'); });
   $('#inst').addEventListener('click', onInstClick);
@@ -101,6 +103,7 @@ export function init(callbacks) {
   $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage(beltOpen() ? 'belt' : 'inst'); });
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
   initBelt();
+  initFond();
   document.addEventListener('click', onAutoBlockClick, true);
   initGuide();
   $('#inst').addEventListener('pointermove', (e) => { const cv = instTab === 'dyson' && e.target.closest('#md-cv'); const h = cv ? dyPick(cv, e) : null; if (h !== dyHover) dyHover = h; });
@@ -108,7 +111,7 @@ export function init(callbacks) {
     const cv = instTab === 'dyson' && e.target.closest('#md-cv'); if (!cv) return;
     const i = dyPick(cv, e); if (i == null) return;
     const c = state.dyson.cells[i];
-    if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3, 'error'); return; } dyPlace(state, i); Sfx.buy(3); }
+    if (c === CELL.EMPTY) { if (!state.dyson.pend) { toast('Aucune sonde à poser : fabriquez-en au chantier stellaire et lancez-les vers l\'étoile.', 3, 'error'); return; } if (!dyPlace(state, i)) { toast(`Une case d'éruption ne tient qu'avec un <b>collecteur</b> ${PIECES.col.icon} de la fonderie orbitale.`, 4, 'error'); return; } Sfx.buy(3); }
     else if (c === CELL.DMG) { if (!dyRepair(state, i)) { toast(`Il faut ${REPAIR_METAL} t de métal pour réparer (ceinture d'astéroïdes).`, 3, 'error'); return; } Sfx.upgrade(); }
     else return;
     invalidate(); instSig = ''; save();
@@ -467,7 +470,7 @@ let treeSig = '', cardSig = '', pickTech = null;
 let treeView = null; // { x, y, z } : translation et zoom
 // Page ouverte : null (la scène 3D), 'tree', 'feats', 'inst', 'sys', 'yard', 'belt'.
 let page = null;
-const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
+const PAGES = { tree: ['#rtree', '#tree-btn'], feats: ['#feats', '#feat-btn'], belt: ['#belt', '#belt-btn'], fond: ['#fond', '#fond-btn'], inst: ['#inst', '#inst-btn'], yard: ['#yard', '#yard-btn'], sys: ['#syst', '#sys-btn'] };
 function openPage(p) {
   if (p === page) return;
   page = p;
@@ -1182,6 +1185,7 @@ export function refresh() {
   tickFeats();
   renderFeats();
   renderBelt();
+  renderFond();
   renderObjectives();
   renderTopParts();
   renderInst();
@@ -1886,6 +1890,7 @@ export function skyFrame(info) {
   drawSys();
   drawYard();
   drawBelt();
+  drawFond();
   const hit = $('#skyhit'), edge = $('#skyedge');
   if (!evCur || evCur.done || !info || !info.on) { hit.hidden = true; edge.hidden = true; return; }
   if (info.inView) {
@@ -2045,7 +2050,7 @@ function onPinClick(e) {
   const b = e.target.closest('[data-pinx], [data-pingo], [data-dbest]');
   if (b && b.dataset.pinx) { togglePin(b.dataset.pinx); Sfx.tick(); renderInst(); return; }
   if (b && b.dataset.pingo) { instTab = b.dataset.pingo; instSig = ''; openPage('inst'); return; }
-  if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2, 'error'); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
+  if (b && b.dataset.dbest) { const i = bestCell(state.dyson, 0, state.fond.parts.col >= 1); if (!state.dyson.pend || i < 0) { toast('Aucune sonde à poser.', 2, 'error'); return; } dyPlace(state, i); Sfx.buy(3); invalidate(); save(); pinSig = ''; return; }
   onInstClick(e); pinSig = '';
 }
 // Réglages épinglés : mi-oscilloscope (tracé à persistance, graduations, valeurs en tête), mi-scène vivante,
@@ -2261,7 +2266,7 @@ function renderInst() {
        ${autoBlock('autocat')}${hasEffect('catslots') ? '' : `<div class="ab lock"><div class="ab-r">Plus de soutes : <button class="ab-t" data-tech="l-regul">${T['l-regul'].name} ›</button></div></div>`}`);
     else if (id === 'collune') h = modCard(id, `Une <b>campagne</b> sur une recette affine les réglages : le rendement <b>monte avec la durée</b> (jusqu'à ×1,9). Changer de recette repart de zéro.`,
       `<div class="ic-st" data-live="camp"></div><div class="ic-st" data-live="sup:collune"></div>${autoBlock('autorecipe')}`);
-    else if (id === 'dyson') h = modCard(id, `Posez chaque sonde arrivée sur la sphère dépliée (le bord gauche touche le droit). <b>+10 % par voisin</b> ; les cases <b class="or">☀</b> rapportent <b>×1,8</b> mais une éruption peut y endommager le panneau (réparation ${REPAIR_METAL} ${ORE.metal.icon}).`,
+    else if (id === 'dyson') h = modCard(id, `Posez chaque sonde arrivée sur la sphère dépliée (le bord gauche touche le droit). <b>+10 % par voisin</b> ; les cases <b class="or">☀</b> rapportent <b>×1,8</b> mais une éruption peut y endommager le panneau (réparation ${REPAIR_METAL} ${ORE.metal.icon}) et la case demande un <b>collecteur</b> ${PIECES.col.icon} de la fonderie.`,
       `<div class="ic-st" data-live="dy"></div><div class="ic-st" data-live="dyh"></div>${autoBlock('autodyson')}${autoBlock('autorepair')}`);
     $('#in-cards').innerHTML = h;
   }
@@ -2597,8 +2602,8 @@ function renderYard() {
     const [k, v] = el.dataset.live.split(':');
     if (k === 'yc') { const c = yardUpCost(v), m = yardMetal(yardLv(v)); el.innerHTML = am(c) + (m ? ` + <span class="${state.ore.metal < m ? 'red' : ''}">${m} ${ORE.metal.icon}</span>` : ''); el.parentElement.classList.toggle('no', state.am < c || state.ore.metal < m); }
     else if (k === 'speed') el.textContent = `vitesse ×${yardSpeed(state)}`;
-    else if (k === 'pc') { const c = probeCostOf(v); const ok = state.am >= c.am && Object.entries(c.parts).every(([p, n]) => state.part[p] >= n);
-      el.innerHTML = `${am(c.am)} ${Object.entries(c.parts).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}`;
+    else if (k === 'pc') { const c = probeCostOf(v); const ok = state.am >= c.am && Object.entries(c.parts).every(([p, n]) => state.part[p] >= n) && Object.entries(c.pieces || {}).every(([p, n]) => state.fond.parts[p] >= n);
+      el.innerHTML = `${am(c.am)} ${Object.entries(c.parts).map(([p, n]) => `+ <span class="${state.part[p] < n ? 'red' : ''}">${n} ${PARTS[p].icon}</span>`).join(' ')}${Object.entries(c.pieces || {}).map(([p, n]) => ` + <span class="${state.fond.parts[p] < n ? 'red' : ''}">${n} ${PIECES[p].icon}</span>`).join('')} · ${dur(PROBES[v].build / Math.max(1, yardSpeed(state)))}`;
       const bt = el.parentElement.querySelector('[data-build]'); if (bt) bt.classList.toggle('no', !ok || !built || y.queue.length >= YARD_QMAX); }
 
   }
@@ -2845,6 +2850,100 @@ function dropInto(i, ids) {
   for (const c of cs) contSel.delete(c.id);
   if (n < cs.length) toast(`${n} conteneur${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''} ; les autres ne vont pas dans cette entrée.`, 3, 'warn');
   Sfx.buy(1); save();
+}
+
+// ---------- Fonderie orbitale ----------
+let fondSig = '', fondDrag = false;
+const deg = (t) => `${Math.round(t).toLocaleString('fr-FR')} °C`;
+function renderFond() {
+  const open = fondOpen();
+  $('#fond-btn').hidden = !open;
+  if (!open) return;
+  const F = state.fond;
+  $('#fond-n').textContent = F.lines.some((L) => L.st === 'ready') && !autoOn('autofond') ? '!' : '';
+  if ($('#fond').hidden) return;
+  const sig = JSON.stringify([F.ships.length, F.lines.map((L) => [L.on, L.st]), cargosOwned(state), state.techs.length, state.crews, state.yard.queue.length]);
+  if (sig === fondSig) return;
+  fondSig = sig;
+  const nf = cargosOwned(state), cap = cargoFleet();
+  const lines = F.lines.map((L, i) => { const P = PIECES[L.k];
+    return `<div class="fl-c${L.on ? '' : ' off'}" style="--c:${P.c}"><div class="fl-h"><i>${P.icon}</i><b>${P.name}</b><span>${deg(P.band[0])} – ${deg(P.band[1])}</span>
+      <button class="fl-on${L.on ? ' on' : ''}" data-fline="${i}">${L.on ? 'Allumé' : 'Éteint'}</button></div>
+      <div class="fl-r">${Object.entries(P.ore).map(([o, n]) => `<span style="color:${ORE[o].c}">${n} ${ORE[o].icon}</span>`).join(' + ')} → 1 ${P.one} · ${P.melt} s dans la plage</div>
+      <div class="ic-bar fl-b"><s data-fb="${i}"></s></div>
+      <div class="fl-a"><em data-fs="${i}"></em><button class="yb" data-pour="${i}">Couler</button></div></div>`; }).join('');
+  $('#fd-body').innerHTML = `
+    <div class="yc"><div class="yk">Navettes de fret <em>${F.ships.length} en service · ${nf} / ${cap}</em></div><div id="fd-ships"></div>
+      ${nf < cap ? `<div class="yl"><span>Une navette de plus : plus de minerai livré.</span><button class="yb" data-page="yard">Fabriquer au chantier stellaire</button></div>` : ''}
+      <div class="yk">Raffinerie de la ceinture <em>en stock</em></div><div class="fd-ores" data-fo="ore"></div>
+      <div class="yk">Trémies de la fonderie</div><div class="fd-ores" data-fo="hop"></div>
+      <p class="yd-p">Chaque navette charge ce qui manque aux creusets allumés, puis fait l'aller (${CARGO_LEG} s) et le retour. Le minerai vient de la page Ceinture.</p></div>
+    <div class="yc fd-four"><div class="yk">Four <em data-ft></em></div><canvas id="fd-cv"></canvas>
+      <div class="dr-k">Puissance <em data-fp></em></div><input type="range" class="ic-rg" id="fd-pow" min="0" max="1" step="0.005" value="${F.pow}">
+      <div class="fd-a"><button class="yb" data-quench>Trempe · −${QUENCH_DT} °C · ${QUENCH_ICE} ${ORE.glace.icon}</button><span data-fq></span></div>
+      <p class="yd-p">La température suit la puissance avec retard. Un creuset ne fond que dans sa plage (bande colorée) : passez de l'un à l'autre. La trempe refroidit d'un coup avec de la glace.</p>${autoBlock('autofond')}</div>
+    <div class="yc"><div class="yk">Creusets</div>${lines}
+      <div class="yk">Pièces <em>pour l'essaim de Dyson</em></div><div class="fd-ores" data-fo="parts"></div>
+      <p class="yd-p">Une sonde de l'essaim emporte <b>1 panneau + 1 structure</b>. Une case d'éruption de la sphère demande en plus <b>1 collecteur</b>.</p></div>`;
+}
+function drawFond() {
+  const w = $('#fond');
+  if (w.hidden || !fondOpen()) return;
+  const F = state.fond, q = (s) => w.querySelector(s);
+  const ft = q('[data-ft]'); if (!ft) return;
+  ft.textContent = deg(F.T);
+  q('[data-fp]').textContent = `vise ${deg(targetT(F.pow))}`;
+  const sl = q('#fd-pow'); if (!fondDrag && Math.abs(+sl.value - F.pow) > 0.004) sl.value = F.pow;
+  q('[data-fq]').textContent = `glace en trémie : ${fmt(Math.floor(F.hop.glace))}`;
+  q('[data-quench]').disabled = F.hop.glace < QUENCH_ICE;
+  const ore = (src, ids) => ids.map((k) => `<div class="oreq" style="--c:${ORE[k].c}"><i>${ORE[k].icon}</i><div><b>${fmt(Math.floor(src[k] || 0))}</b><span>${ORE[k].name}</span></div></div>`).join('');
+  const set = (sel, h) => { const e = q(sel); if (e && e.innerHTML !== h) e.innerHTML = h; };
+  set('[data-fo="ore"]', ore(state.ore, ['metal', 'sil', 'rare', 'glace']));
+  set('[data-fo="hop"]', ore(F.hop, ['metal', 'sil', 'rare', 'glace']));
+  set('[data-fo="parts"]', PIECE_IDS.map((k) => `<div class="oreq" style="--c:${PIECES[k].c}"><i>${PIECES[k].icon}</i><div><b>${fmt(F.parts[k])}</b><span>${PIECES[k].name}</span></div><em>${PIECES[k].use}</em></div>`).join(''));
+  set('#fd-ships', F.ships.map((s) => { const t = s.ph === 'go' ? 'Vers la fonderie' : s.ph === 'back' ? 'Retour à la raffinerie' : 'Chargement';
+    const ld = Object.entries(s.load || {}).map(([o, n]) => `${Math.round(n)} ${ORE[o].icon}`).join(' ');
+    return `<div class="yq"><i>⇋</i><b>${t}${ld ? ` · ${ld}` : ''}</b><div class="ic-bar"><s style="width:${s.ph === 'load' ? 0 : ((1 - Math.max(0, s.left) / CARGO_LEG) * 100).toFixed(1)}%"></s></div><em>${s.ph === 'load' ? (s.left > 0 ? 'attend du minerai' : '') : dur(Math.max(0, s.left))}</em></div>`; }).join('') || '<div class="yq none">Aucune navette : fabriquez-en au chantier stellaire.</div>');
+  F.lines.forEach((L, i) => {
+    const b = q(`[data-fb="${i}"]`), st = q(`[data-fs="${i}"]`), btn = q(`[data-pour="${i}"]`); if (!b) return;
+    const inb = inBand(F.T, L.k), left = POUR_WIN - L.wait;
+    b.style.width = `${(L.st === 'ready' ? 100 : L.melt * 100).toFixed(1)}%`;
+    b.className = L.st === 'ready' ? (left > 0 ? 'ok' : 'red') : '';
+    const h = !L.on ? 'éteint' : L.st === 'idle' ? '<span class="red">attend du minerai</span>' : L.st === 'melt' ? `fond · ${Math.floor(L.melt * 100)} %${inb ? ' · <b class="ok">dans sa plage</b>' : F.T < PIECES[L.k].band[0] ? ' · trop froid' : ' · trop chaud'}`
+      : left > 0 ? `<b class="ok">fondu : coulez !</b> ${Math.ceil(left)} s` : `<b class="red">la charge fige</b> · perdue dans ${Math.ceil(POUR_WIN + SET_T - L.wait)} s`;
+    if (st.innerHTML !== h) st.innerHTML = h;
+    btn.disabled = L.st !== 'ready'; btn.classList.toggle('go', L.st === 'ready');
+  });
+  // Thermomètre : plages des creusets, température, consigne.
+  const cv = q('#fd-cv'); if (!cv || !cv.clientWidth) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dp = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== W * dp || cv.height !== H * dp) { cv.width = W * dp; cv.height = H * dp; }
+  const x = cv.getContext('2d'); x.setTransform(dp, 0, 0, dp, 0, 0); x.clearRect(0, 0, W, H);
+  const Y = (t) => H - 10 - (t - T_ROOM) / (T_MAX - T_ROOM) * (H - 20), cx = W * 0.5, tw = 34;
+  x.fillStyle = 'rgba(255,255,255,.04)'; x.fillRect(cx - tw / 2, 10, tw, H - 20);
+  F.lines.forEach((L) => { const P = PIECES[L.k], y0 = Y(P.band[1]), y1 = Y(P.band[0]);
+    x.fillStyle = P.c + (L.on ? '33' : '14'); x.fillRect(10, y0, W - 20, y1 - y0);
+    x.fillStyle = P.c; x.font = '600 12px Rajdhani'; x.fillText(`${P.icon} ${P.name}`, 14, y0 + 14);
+    if (L.st === 'melt') { x.fillText(`${Math.floor(L.melt * 100)} %`, cx + tw / 2 + 8, y0 + 14); } });
+  const yt = Y(F.T), grad = x.createLinearGradient(0, H, 0, 0); grad.addColorStop(0, '#ffb070'); grad.addColorStop(1, '#ff5a5a');
+  x.fillStyle = grad; x.fillRect(cx - tw / 2 + 6, yt, tw - 12, H - 10 - yt);
+  x.fillStyle = '#fff'; x.fillRect(cx - tw / 2 - 6, yt - 1, tw + 12, 2);
+  const yg = Y(targetT(F.pow)); x.strokeStyle = '#7fffd4'; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(cx - tw, yg); x.lineTo(cx + tw, yg); x.stroke(); x.setLineDash([]);
+  x.fillStyle = '#6d7695'; x.font = '10px sans-serif'; for (let t = 400; t <= 1800; t += 200) x.fillText(String(t), W - 34, Y(t) + 3);
+}
+function initFond() {
+  const w = $('#fond');
+  w.addEventListener('click', (e) => {
+    const g = (s) => e.target.closest(s); let el;
+    if ((el = g('[data-pour]'))) { if (pour(state, +el.dataset.pour)) { Sfx.buy(2); save(); } }
+    else if ((el = g('[data-fline]'))) { const L = state.fond.lines[+el.dataset.fline]; L.on = !L.on; Sfx.tick(); save(); }
+    else if ((el = g('[data-quench]'))) { if (quench(state)) Sfx.tick(); }
+    else if ((el = g('[data-page]'))) { openPage(el.dataset.page); return; }
+    else return;
+    fondSig = ''; renderFond();
+  });
+  w.addEventListener('input', (e) => { if (e.target.id === 'fd-pow') { fondDrag = true; state.fond.pow = +e.target.value; } });
+  addEventListener('pointerup', () => { fondDrag = false; });
 }
 
 // ---------- Hauts faits ----------

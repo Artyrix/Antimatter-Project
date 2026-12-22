@@ -1,11 +1,12 @@
 // Ceinture d'astéroïdes (entre Ferrum et Colosse) : gisements, sondes de minage et forage à la main,
 // aire de conteneurs au retour, raffinerie à séparateur réglable. Les minerais raffinés servent ailleurs :
-// le métal aux chantiers, les terres rares au collisionneur, la glace aux colonies.
+// surtout à la fonderie orbitale (pièces de l'essaim) ; aussi le métal aux chantiers, les terres rares au collisionneur, la glace aux colonies.
 
 export const ORE = {
-  metal: { name: 'Métal', icon: '⬢', c: '#d8c39a', dens: 0.72, use: 'Chantiers stellaires à partir du niveau 3' },
-  rare: { name: 'Terres rares', icon: '◆', c: '#c6a8ff', dens: 0.84, use: 'Cible exotique : collisionneur lunaire ×1,5' },
-  glace: { name: 'Glace', icon: '❄', c: '#bff4ff', dens: 0.27, use: 'Eau et ergols : production des colonies ×1,3' },
+  metal: { name: 'Métal', icon: '⬢', c: '#d8c39a', dens: 0.72, use: 'Fonderie (toutes les pièces) · chantiers dès le niveau 3' },
+  sil: { name: 'Silicium', icon: '◇', c: '#8fd8ff', dens: 0.36, use: 'Fonderie : panneaux de l\'essaim' },
+  rare: { name: 'Terres rares', icon: '◆', c: '#c6a8ff', dens: 0.84, use: 'Fonderie : collecteurs · collisionneur ×1,5' },
+  glace: { name: 'Glace', icon: '❄', c: '#bff4ff', dens: 0.27, use: 'Trempe du four · colonies ×1,3' },
 };
 export const ORE_IDS = Object.keys(ORE);
 export const GANGUE = 0.5, W_GANGUE = 0.1;
@@ -17,7 +18,7 @@ const NAMES = ['Ida', 'Mathilde', 'Hygie', 'Eunomia', 'Psyché', 'Thémis', 'Eup
 function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; const f = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; f(); f(); return f; }
 export function newDeposit(n) {
   const r = rng(n * 7919 + 13), x = r();
-  const ore = x < 0.5 ? 'metal' : x < 0.8 ? 'glace' : 'rare';
+  const ore = x < 0.5 ? 'metal' : x < 0.72 ? 'sil' : x < 0.87 ? 'glace' : 'rare';
   return { id: n, name: `${NAMES[n % NAMES.length]}${n >= NAMES.length ? ` ${Math.floor(n / NAMES.length) + 1}` : ''}`, ore,
     q: +(0.35 + r() * 0.5).toFixed(2), w: +(0.05 + r() * 0.05).toFixed(3), size: Math.round(120 + r() * 200) };
 }
@@ -29,7 +30,7 @@ export function sanitizeBelt(s) {
   const f = freshBelt();
   s.belt = { ...f, ...(s.belt || {}) };
   if (!Array.isArray(s.belt.ref) || s.belt.ref.length !== 2) s.belt.ref = f.ref;
-  s.ore = { metal: 0, rare: 0, glace: 0, ...(s.ore || {}) };
+  s.ore = { metal: 0, sil: 0, rare: 0, glace: 0, ...(s.ore || {}) };
   s.slag = s.slag || 0;
 }
 
@@ -131,7 +132,7 @@ export function tickBelt(s, dt, { hold = null, auto = {} } = {}) {
       r.cur.left -= dt;
       if (r.cur.left <= 0) {
         const c = r.cur.c, out = c.n * sepYield(c.ore, c.q, c.w || 0.07, r.cut, r.keep);
-        s.ore[c.ore] += out; s.slag += c.n - out; r.last = { ore: c.ore, out, n: c.n };
+        s.ore[c.ore] += out; s.oreMade = s.oreMade || {}; s.oreMade[c.ore] = (s.oreMade[c.ore] || 0) + out; s.slag += c.n - out; r.last = { ore: c.ore, out, n: c.n };
         r.cur = null; changed = true;
         if (!r.q.length) r.ore = null;
       }

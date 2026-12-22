@@ -15,6 +15,7 @@ export const TASKS = [
   { eff: 'autodrill', name: 'Forage', where: 'Ceinture', icon: '⛏' },
   { eff: 'autocrane', name: 'Grue des conteneurs', where: 'Ceinture', icon: '⊞' },
   { eff: 'autosep', name: 'Réglage du séparateur', where: 'Ceinture › Raffinerie', icon: '⫼' },
+  { eff: 'autofond', name: 'Four et coulées', where: 'Fonderie orbitale', icon: '♨' },
   { eff: 'autodyson', name: 'Pose des panneaux de l\'essaim', where: 'Modules › Dyson', icon: '⬡' },
   { eff: 'autorepair', name: 'Réparation de l\'essaim', where: 'Modules › Dyson', icon: '⚒' },
 ];

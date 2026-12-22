@@ -1943,3 +1943,20 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .ab-q { font-size: 11.5px; color: #8f9abb; }
 .ab .ab-n { min-width: 52px; text-align: center; font-size: 13px; }
 .ab .yb[disabled] { opacity: .4; cursor: default; }
+/* v0.47 : fonderie orbitale */
+#fd-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; align-content: start; flex-direction: row; }
+.fd-ores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.fd-ores:has(.oreq em) { grid-template-columns: 1fr; }
+.fd-ores .oreq em { font-size: 11px; }
+.fd-four #fd-cv { display: block; width: 100%; height: 300px; background: rgba(0, 0, 0, .3); }
+.fd-a { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #8f9abb; }
+.fl-c { padding: 8px 10px; background: rgba(255, 255, 255, .035); box-shadow: inset 2px 0 0 var(--c); display: flex; flex-direction: column; gap: 5px; }
+.fl-c.off { opacity: .55; }
+.fl-h { display: flex; align-items: center; gap: 8px; } .fl-h i { font-style: normal; color: var(--c); font-size: 16px; } .fl-h b { color: #eef1ff; font-size: 14px; }
+.fl-h span { font-size: 11.5px; color: #8f9abb; margin-right: auto; }
+.fl-on { border: 1px solid rgba(255, 255, 255, .1); background: none; font: inherit; font-size: 11.5px; color: #8f9abb; padding: 2px 8px; cursor: pointer; }
+.fl-on.on { color: #061018; background: var(--c); border-color: var(--c); }
+.fl-r { font-size: 11.5px; color: #9aa4c4; }
+.fl-b s { background: var(--c); } .fl-b s.ok { background: #7fffd4; } .fl-b s.red { background: #ff7a7a; }
+.fl-a { display: flex; align-items: center; justify-content: space-between; font-size: 12px; } .fl-a em { font-style: normal; color: #9aa4c4; }
+.fd-ores .oreq { grid-template-columns: 20px 1fr; } .fd-ores:has(.oreq em) .oreq { grid-template-columns: 20px 130px 1fr; }

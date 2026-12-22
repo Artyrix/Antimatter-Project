@@ -4,7 +4,8 @@ import { freshDyson, sanitizeDyson, tickDyson, dysonMult, NCELL, bestCell as bes
 import { freshBelt, sanitizeBelt, tickBelt, launchMine, bestDeposit, yardMetal } from './belt.js';
 import { newSurvey, reveal as surveyReveal, result as surveyResult, autoResult, traitOf } from './survey.js';
 import { shotFactor } from './orbits.js';
-import { mineFleet, minesOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
+import { freshFond, sanitizeFond, tickFond } from './foundry.js';
+import { mineFleet, minesOwned, cargoFleet, cargosOwned, freshSystems, sanitizeSystems, sysMult, labSpeed, tickSystems, PROBES, probeCost, canPay, pay, flightTime, yardCost, YARD_MAX, YARD_QMAX } from './systems.js';
 import { BUILDINGS, UPGRADES, PHASES, MAX_PHASE, ALL_TECHS, OLD_UPS, PLANETS, FEEDS, TYPE_FEEDS, P2X } from './data.js';
 
 export const DEV = typeof location !== 'undefined' && location.hash.startsWith('#dev');
@@ -26,7 +27,7 @@ function fresh() {
     ups: [], techs: [], seen: [], colonies: [], phase: 0, view: 'planet', buffs: [],
     wormPeak: 0, wormOpen: false, res: null, resDone: [], rq: [], auto: {}, ach: [], events: 0, alphaDone: false, playTime: 0,
     captured: 0,
-    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), crews: [], guide: { done: [], v: {}, off: false }, pins: [], ore: { metal: 0, rare: 0, glace: 0 }, slag: 0,
+    ...freshSystems(), belt: freshBelt(), dyson: freshDyson(), fond: freshFond(), crews: [], guide: { done: [], v: {}, off: false }, pins: [], ore: { metal: 0, sil: 0, rare: 0, glace: 0 }, slag: 0,
     last: Date.now(), started: Date.now(),
   };
 }
@@ -352,6 +353,10 @@ export function tick(dt) {
   state.rp += r; state.rpTotal += r;
   advanceResearch(dt);
   if (beltOpen() && tickBelt(state, dt, { hold: drillHold.id, auto })) invalidate();
+  if (fondOpen()) {
+    const nh = state.yard.hangar.cargo || 0; state.yard.hangar.cargo = 0;
+    if (tickFond(state, dt, { auto: { on: simAll || autoOn('autofond'), plus: hasEffect('autoplus_f') }, ships: state.fond.ships.length + nh })) invalidate();
+  }
   const dy = tickDyson(state, dt, { place: auto.dplace, repair: auto.drepair, plus: auto.plusD });
 
   if (dy.changed) invalidate();
@@ -362,6 +367,7 @@ export function tick(dt) {
 }
 // ---------- Chantier stellaire et sondes ----------
 export const beltOpen = () => hasTech('g-minage');
+export const fondOpen = () => hasTech('g-fonderie');
 export const yardOpen = () => state.phase >= 1; // le chantier n'ouvre qu'une fois l'expédition partie
 export const yardLv = (loc) => state.yard.lv[loc] || 0;
 // Lieux où un chantier peut être bâti : Berceau, puis chaque colonie.
@@ -382,6 +388,7 @@ export const probeOpen = (k) => yardOpen() && (!PROBES[k].tech || hasTech(PROBES
 export function buildProbe(k) {
   if (!probeOpen(k) || state.yard.queue.length >= YARD_QMAX || !Object.values(state.yard.lv).some((x) => x > 0)) return false;
   if (k === 'mine' && minesOwned(state) >= mineFleet(state, hasEffect)) return false;
+  if (k === 'cargo' && cargosOwned(state) >= cargoFleet()) return false;
   if (k === 'dyson' && state.owned.dyson + dysonPending() >= NCELL) return false;
   const c = probeCostOf(k);
   if (!canPay(state, c)) return false;
@@ -523,6 +530,7 @@ export function load() {
   sanitizeSystems(state);
   sanitizeBelt(state);
   sanitizeDyson(state);
+  sanitizeFond(state);
   sanitizeAuto(state, hasEffect);
   // Guide : une ancienne partie déjà lancée ne revoit pas les tout premiers pas.
   if (!state.guide || typeof state.guide !== 'object') state.guide = { done: state.techs.length >= 3 || state.total > 1e4 ? ['click', 'am', 'buy', 'qty', 'tier', 'moon', 'labo', 'rp', 'tree', 'rows', 'pick', 'go', 'obj'] : [], v: {}, off: false };

@@ -93,10 +93,12 @@ function chores() {
     // Ceinture : flotte complète, envoyée sur le meilleur gisement (forage, grue et séparateur joués « moyen »).
     if (G.probeOpen('mine') && S.minesOwned(state) < S.mineFleet(state, G.hasEffect) && G.probeCostOf('mine').am < state.am * 0.2) G.buildProbe('mine');
     while (state.yard.hangar.mine > 0 && G.beltOpen()) BE.launchMine(state, BE.bestDeposit(state).id);
+    if (state.fond) state.fond.lines[0].on = state.owned.dyson >= 12 && state.fond.parts.col < 3; // collecteurs : juste pour les cases d'éruption
+    if (G.probeOpen('cargo') && S.cargosOwned(state) < S.cargoFleet() && G.probeCostOf('cargo').am < state.am * 0.2) G.buildProbe('cargo');
     if (G.probeOpen('dyson')) {
       const c = G.probeCostOf('dyson');
       const pb = c.am / Math.max(1e-12, prodEach('dyson'));
-      if (c.am < state.am * 0.5 && pb < 900) G.buildProbe('dyson');
+      if (c.am < state.am * 0.5 && (pb < 900 || state.phase === 1)) G.buildProbe('dyson'); // phase II : la sphère est le but
       while (state.yard.hangar.dyson > 0) G.launchProbe('dyson', 'sun');
     }
   }
@@ -118,7 +120,7 @@ while (t < HMAX * 3600) {
     if (state.wormOpen) break;
   }
   if (state.explored.length && !seen.has('ex' + state.explored.length)) { seen.add('ex' + state.explored.length); mark(`  exploré ${state.explored[state.explored.length - 1]}`); }
-  if (t - lastLog >= (process.env.P1 ? 600 : 1800)) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}, chantier ${JSON.stringify(state.yard.lv)}, minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
+  if (t - lastLog >= (process.env.P1 ? 600 : 1800)) { lastLog = t; console.log(`${fmtT(t).padStart(8)}  … prod ${sci(rate())} · PR ${sci(state.rp)} · techs ${state.techs.length}/${ALL_TECHS.length}, vitesse recherche ×${researchSpeed().toFixed(2)}, colonies ${state.colonies.length}, dyson ${state.owned.dyson}, chantier ${JSON.stringify(state.yard.lv)}, fond ${JSON.stringify(state.fond.parts)} perdus ${state.fond.lost} raffiné ${JSON.stringify(Object.fromEntries(Object.entries(state.oreMade||{}).map(([k,v])=>[k,Math.round(v)])))} minerais ${Object.entries(state.ore).map(([k, v]) => k + ' ' + Math.round(v)).join(' ')}`); }
 }
 console.log(`\nFin à ${fmtT(t)} · recherches ${state.techs.length}/${ALL_TECHS.length} · paliers ${state.ups.length}`);
 

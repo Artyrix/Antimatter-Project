@@ -47,9 +47,9 @@ export function gainAt(d, i) {
   return (isFlare(d, i) ? FLARE_X : 1) * (1 + NET_PCT * okN.length) + okN.reduce((a, j) => a + NET_PCT * (isFlare(d, j) ? FLARE_X : 1), 0);
 }
 // Meilleure case (jitter : un peu au hasard parmi les meilleures, pour le placement automatique « moyen »).
-export function bestCell(d, jitter = 0) {
+export function bestCell(d, jitter = 0, flares = true) {
   const c = [];
-  for (let i = 0; i < NCELL; i++) if (d.cells[i] === EMPTY) c.push([gainAt(d, i) + (d.cells.every((x) => x === EMPTY) && Math.floor(i / DW) === 3 ? 0.01 : 0), i]);
+  for (let i = 0; i < NCELL; i++) if (d.cells[i] === EMPTY && (flares || !isFlare(d, i))) c.push([gainAt(d, i) + (d.cells.every((x) => x === EMPTY) && Math.floor(i / DW) === 3 ? 0.01 : 0), i]);
   c.sort((a, b) => b[0] - a[0]);
   if (!c.length) return -1;
   return c[Math.min(c.length - 1, Math.floor(Math.random() * (1 + jitter)))][1];
@@ -57,6 +57,8 @@ export function bestCell(d, jitter = 0) {
 export function place(s, i) {
   const d = s.dyson;
   if (!(d.pend > 0) || d.cells[i] !== EMPTY) return false;
+  // Une case d'éruption ne tient qu'avec un collecteur de la fonderie.
+  if (isFlare(d, i)) { if (!s.fond || !(s.fond.parts.col >= 1)) return false; s.fond.parts.col--; }
   d.cells[i] = OK; d.pend--; s.owned.dyson = (s.owned.dyson || 0) + 1;
   return true;
 }
@@ -81,7 +83,7 @@ export function tickDyson(s, dt, auto = {}) {
       if (d.cells[i] === OK) { d.cells[i] = DMG; hit = i; changed = true; }
     }
   }
-  if (auto.place) while (d.pend > 0) { const i = bestCell(d, auto.plus ? 0 : 2); if (i < 0 || !place(s, i)) break; changed = true; }
+  if (auto.place) while (d.pend > 0) { const i = bestCell(d, auto.plus ? 0 : 2, !!(s.fond && s.fond.parts.col >= 1)); if (i < 0 || !place(s, i)) break; changed = true; }
   if (auto.repair) for (let i = 0; i < NCELL; i++) if (d.cells[i] === DMG && repair(s, i)) changed = true;
   return { changed, hit };
 }
