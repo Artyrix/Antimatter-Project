@@ -1,11 +1,11 @@
 // Contenu du jeu : phases, méthodes de production, améliorations.
 
-export const VERSION = '0.48.0';
+export const VERSION = '0.49.0';
 
 export const PHASES = [
   // goal : production à atteindre (AM/s) pour passer à la phase suivante.
   { id: 'planete', num: 'I', name: 'Planète', goal: 1.2e7, next: 'le système solaire', cta: 'Lancer l\'expédition' },
-  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e7, next: 'le trou de ver', cta: 'Viser au-delà du système' },
+  { id: 'systeme', num: 'II', name: 'Système solaire', goal: 1e11, next: 'le trou de ver', cta: 'Viser au-delà du système' },
   { id: 'porte', num: 'III', name: 'Trou de ver', goal: 5e12, next: 'la galaxie', cta: 'Faire imploser le germe' },
   { id: 'galaxie', num: 'IV', name: 'Galaxie', goal: 1e14, next: 'l\'amas de galaxies', cta: '' },
 ];
@@ -441,8 +441,8 @@ export const SYS_TECHS = [
   { id: 'o-erupt', lane: 4, col: 3, off: 0, cost: 150000, req: ['e-relais', 't-cat'], effect: { clickpct: 0.02 }, icon: '☄', color: '#6fe8ff',
     name: 'Éruption dirigée', desc: "Chaque clic déclenche une éruption de l'étoile : +2 % de la production par seconde à chaque clic." },
   // Phase III : le trou de ver, au bout de la branche de l'étoile.
-  { id: 'w-germe', lane: 4, col: 4, off: -0.2, cost: 5e5, req: ['o-erupt'], unlock: 'gate', icon: '◉', color: '#c6a8ff',
-    name: 'Germe de trou de ver', desc: "On pince l'espace-temps jusqu'à faire naître un germe : le trou de ver devient la prochaine étape. Une fois là-bas, il grossit avec votre stock d'antimatière." },
+  { id: 'w-germe', lane: 4, col: 4, off: -0.2, cost: 5e5, req: ['t-dys'], unlock: 'gate', icon: '◉', color: '#c6a8ff', grant: true,
+    name: 'Germe de trou de ver', desc: "Il ne se recherche pas : quand la sphère de Dyson est achevée, son énergie pince l'espace-temps jusqu'à faire naître un germe. Posez-le près de l'étoile (bouton en haut de l'écran), puis remplissez la jauge de masse critique pour passer au trou de ver." },
   { id: 'w-exo', p3: true, lane: 4, col: 5, off: 0.2, cost: 2e7, req: ['w-germe'], unlock: 'cond', icon: 'ϟ', color: '#c6a8ff',
     name: 'Matière exotique', desc: "De l'énergie négative pour garder la gorge ouverte : débloque les injecteurs." },
   { id: 'w-nasse', p3: true, lane: 4, cost: 3e7, req: ['w-exo'], effect: 'cap2', icon: '⌬', color: '#c6a8ff',

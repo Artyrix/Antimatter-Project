@@ -5,7 +5,7 @@ import {
   phaseInfo, expand, netRate, invalidate, researchTime, researchSpeed, researchProgress, cancelResearch, addBuff, reset, save, DEV, T, techStatus, research, hasEffect, hasTech,
   PL, colonized, canColonizeType, colonize, planetRate, homeRate, doctrine, available, maxAfford, canAuto,
   queueMax, enqueue, dequeue, PHASE_GATES, critMass, growth,
-  AUTO, autoOn, rateBase, fondOpen, MOD_EFFS, PER_CREW, autoLevel, crewsOn, autoLoad, autoNeed, autoQ, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
+  AUTO, autoOn, rateBase, fondOpen, placeSeed, MOD_EFFS, PER_CREW, autoLevel, crewsOn, autoLoad, autoNeed, autoQ, events as gameEvents, beltOpen, drillHold, surveyClick, endSurvey, yardOpen, yardLv, yardSites, upgradeYard, yardUpCost, probeCostOf, probeOpen, buildProbe, exploreTargets, launchProbe,
 } from './game.js';
 import { startAtoms } from './atoms.js';
 import { worldXY, shot, shotFactor } from './orbits.js';
@@ -183,6 +183,7 @@ export function init(callbacks) {
   window.addEventListener('resize', () => { treeView = null; });
   $('#expand').addEventListener('click', () => {
     if (state.wormOpen) { alphaEnd(); return; }
+    if (phaseInfo().gate === 'seed') { if (placeSeed()) { Sfx.unlock(true); toast('<b>Germe posé</b><br>Il grossit près de l\'étoile. Remplissez la jauge de masse critique pour ouvrir le passage vers le trou de ver.', 8, 'unlock'); save(); refresh(true); } return; }
     if (expand()) { cb.onExpand(); refresh(true); }
   });
   $('#more').addEventListener('click', (e) => { e.stopPropagation(); $('#more-menu').hidden = !$('#more-menu').hidden; });
@@ -566,6 +567,7 @@ function nodeState(t) {
   if (state.res && state.res.id === t.id) return 'run';
   if (!t.req.length) return gatePhase(t) > state.phase ? 'hidden' : techStatus(t) === 'open' ? 'open' : 'seen';
   if (!t.req.some(hasTech)) return 'hidden';
+  if (t.grant) return 'open';
   return techStatus(t) === 'open' ? 'open' : 'seen';
 }
 
@@ -1055,6 +1057,7 @@ function renderCard(st) {
     if (s0 === 'done') act = '<div class="rc-done">✓ Recherche acquise</div>';
     else if (s0 === 'run') act = `<div class="rc-run"><div class="rc-bar"><i></i></div><div class="rc-left"></div><button data-act="cancel">Annuler (points rendus)</button></div>`;
     else if (phaseLock) act = `<div class="rc-lock">Disponible en phase ${PHASES[gatePhase(t)].num}</div>`;
+    else if (t.grant) act = `<div class="rc-lock">Ne se recherche pas : achevez la sphère de Dyson (${state.owned.dyson || 0} / ${NCELL} panneaux), puis posez le germe.</div>`;
     else if (seen) act = '<div class="rc-lock">Prérequis manquant</div>';
     else if (runOther && state.rq.includes(t.id)) act = `<div class="rc-run"><div class="rc-left">Dans la file d'attente (${state.rq.indexOf(t.id) + 1}/${queueMax()})</div><button data-act="unqueue">Retirer de la file</button></div>`;
     else if (runOther && queueMax() && state.rq.length < queueMax()) act = `<button class="rc-go" data-act="queue"><span>Ajouter à la file (${state.rq.length}/${queueMax()})</span><b></b></button>`;
@@ -1168,21 +1171,28 @@ function renderHud() {
     $('#expand').textContent = 'Revoir le message de fin';
   } else {
     boss.classList.remove('end');
-    const gateT = p.gate && T[p.gate];
+    const gateT = p.gate && (T[p.gate] || p.gate === 'dyson');
+    const seedGate = p.gate === 'seed';
     const net = netRate(), eta = net > 0 ? Math.max(0, (p.mass - state.am) / net) : 0;
     const etaS = eta < 120 ? Math.ceil(eta) + ' s' : eta < 7200 ? Math.ceil(eta / 60) + ' min' : (eta / 3600).toFixed(1).replace('.', ',') + ' h';
     // Pas de jauge tant que la recherche de passage n'est pas faite (Navigation interplanétaire, puis germe de trou de ver).
     boss.hidden = !!gateT;
     boss.classList.remove('gated');
-    if (!gateT) {
+    if (seedGate) {
+      $('#boss-title').textContent = 'Sphère de Dyson achevée · un germe de trou de ver est né';
+      $('#boss-num').textContent = '';
+      $('#boss-fill').style.width = '0%';
+      $('#boss-sub').textContent = 'Posez-le près de l\'étoile : la jauge de masse critique apparaîtra.';
+      boss.classList.add('ready');
+    } else if (!gateT) {
       $('#boss-title').textContent = p.lastPlayable ? `Phase ${p.num} · masse critique du germe` : state.phase === 0 ? 'Expédition vers le système solaire · carburant' : `Phase ${p.num} · masse critique vers ${p.next}`;
       $('#boss-num').textContent = `${fmt(Math.min(state.am, p.mass))} / ${fmt(p.mass)} AM`;
       $('#boss-fill').style.width = `${(p.progress * 100).toFixed(3)}%`;
       $('#boss-sub').textContent = p.ready ? `Prête : le passage consommera ${fmt(p.mass)} AM du stock` : net > 0 ? `Atteinte dans ${etaS} au rythme actuel` : 'Production à l\'arrêt';
       boss.classList.toggle('ready', p.ready);
     }
-    $('#expand').hidden = !p.ready;
-    $('#expand').textContent = `${p.cta} · −${fmt(p.mass)} AM`;
+    $('#expand').hidden = !p.ready && !seedGate;
+    $('#expand').textContent = seedGate ? 'Poser le germe près de l\'étoile' : `${p.cta} · −${fmt(p.mass)} AM`;
   }
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);

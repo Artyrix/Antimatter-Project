@@ -112,6 +112,7 @@ while (t < HMAX * 3600) {
   pickResearch(); buyTiers(); chores(); doColonize(); buyBuildings();
   for (const b of BUILDINGS) if (state.owned[b.id] > 0 && !seen.has(b.id)) { seen.add(b.id); mark(`1re ${b.name}${b.planet ? ` (${b.planet})` : ''}`); }
   for (const x of ALL_TECHS) if (hasTech(x.id) && !seen.has(x.id)) { seen.add(x.id); if (process.env.ALLT || x.unlock || x.id === 'w-germe' || x.effect === 'auto0' || x.effect === 'auto1') mark(`  recherche ${x.name}`); }
+  if (G.placeSeed()) mark('  germe de trou de ver posé (sphère achevée)');
   const info = phaseInfo();
   if (info.ready) {
     const ph = state.phase;

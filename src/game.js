@@ -185,6 +185,7 @@ export const hasEffect = (e) => ALL_TECHS.some((t) => t.effect === e && hasTech(
 // 'done' | 'open' (recherchable) | 'locked'
 export function techStatus(t) {
   if (hasTech(t.id)) return 'done';
+  if (t.grant) return 'locked'; // obtenue autrement que par la recherche (le germe : la sphère achevée)
   if ((t.p3 ? 2 : t.sys ? 1 : t.phase || 0) > state.phase || !t.req.every(hasTech)) return 'locked';
   return 'open';
 }
@@ -287,8 +288,18 @@ export const critMass = (ph = state.phase) => PHASES[ph].goal * 90;
 // Ce qu'il faut avoir recherché pour viser la phase suivante (null si rien).
 // Le trou de ver (phase III) n'existe qu'une fois son germe recherché, depuis le système.
 // Phase I → II : « Navigation interplanétaire » ; phase II → III : le germe de trou de ver.
-export const PHASE_GATES = ['l-nav', 'w-germe'];
-export const phaseGate = () => { const g = PHASE_GATES[state.phase]; return g && !hasTech(g) ? g : null; };
+export const PHASE_GATES = ['l-nav', null];
+// Phase II : la sphère de Dyson achevée, puis le germe de trou de ver posé près de l'étoile ; ensuite seulement la jauge.
+export const dysonDone = () => (state.owned.dyson || 0) >= NCELL;
+export const phaseGate = () => {
+  if (state.phase === 1) return !dysonDone() ? 'dyson' : !hasTech('w-germe') ? 'seed' : null;
+  const g = PHASE_GATES[state.phase]; return g && !hasTech(g) ? g : null;
+};
+export function placeSeed() {
+  if (state.phase !== 1 || !dysonDone() || hasTech('w-germe')) return false;
+  state.techs.push('w-germe'); state.seedAt = state.playTime || 0; invalidate();
+  return true;
+}
 
 // ---------- Automatisation ----------
 // auto0 : Berceau et Lune ; auto1 : tout le reste. Un achat automatique ne dépense jamais plus de 10 % du stock.
