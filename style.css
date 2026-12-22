@@ -1895,3 +1895,10 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .toast { width: 380px; max-width: 380px; animation: tnDown .3s ease-out; }
 @keyframes tnDown { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
 .toast.out { transform: translateY(-6px); }
+/* v0.43.2 : bonus temporaires dans la case d'antimatière, en haut à droite */
+#res #buffs { position: absolute; top: 6px; right: 26px; left: auto; transform: none; margin: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; z-index: 1; }
+#res .buff { position: relative; display: flex; align-items: baseline; gap: 5px; padding: 1px 6px 2px; font: 600 11px var(--ui); color: #ffe08c;
+  background: rgba(255, 224, 140, .1); border: 1px solid rgba(255, 224, 140, .35); clip-path: none; box-shadow: none; animation: none; }
+#res .buff i { font-style: normal; font-size: 10px; opacity: .8; } #res .buff b { font-weight: 700; color: #fff1c4; } #res .buff em { font-style: normal; color: #c9b98a; font-size: 10px; }
+#res .buff s { position: absolute; left: 0; bottom: 0; height: 1px; background: #ffe08c; }
+#res .buff.bk-click { color: #6fe8ff; background: rgba(111, 232, 255, .1); border-color: rgba(111, 232, 255, .35); } #res .buff.bk-click b { color: #d4f8ff; } #res .buff.bk-click s { background: #6fe8ff; }

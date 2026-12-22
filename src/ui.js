@@ -1093,7 +1093,8 @@ function renderHud() {
   $('#rp-r').textContent = `+${fmt(rr)} /s`;
   const now = Date.now();
   $('#buffs').innerHTML = state.buffs.filter((b) => b.until > now)
-    .map((b) => `<span class="buff">${b.name} · ${Math.ceil((b.until - now) / 1000)} s</span>`).join('');
+    .map((b) => { const left = (b.until - now) / 1000, k = b.kind === 'click' ? ['⌖', 'tirs'] : ['▲', 'prod.'];
+      return `<span class="buff bk-${b.kind}" title="${b.name} : encore ${Math.ceil(left)} s"><i>${k[0]}</i><b>×${String(b.x).replace('.', ',')}</b><em>${Math.ceil(left)} s</em><s style="width:${Math.max(0, Math.min(100, left / (b.secs || left) * 100)).toFixed(1)}%"></s></span>`; }).join('');
 
   // Jauge de phase, en haut : masse critique à accumuler, bouton de passage quand elle est en stock.
   const p = phaseInfo(), boss = $('#boss');
