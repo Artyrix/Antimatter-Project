@@ -9,7 +9,7 @@ Pure HTML and JavaScript with a real-time 3D world in Three.js. No build step, n
 
 ![Antimatter Project: the home planet with pinned module tools](docs/media/hero.jpg)
 
-[**Wiki**](../../wiki) · [Getting started](../../wiki/Getting-started) · [Mechanics](../../wiki/Home#mechanics) · [Architecture](../../wiki/Architecture)
+[**▶ Play online**](https://artyrix.github.io/Antimatter-Project/) · [**Wiki**](../../wiki) · [Getting started](../../wiki/Getting-started) · [Mechanics](../../wiki/Home#mechanics) · [Architecture](../../wiki/Architecture)
 
 </div>
 
@@ -67,7 +67,9 @@ Later on, research makes every instrument **automatable**: you assign a crew and
 
 ## Play it
 
-The game is a static site. It only needs a local web server, because browsers refuse ES modules opened from `file://`.
+**Online:** https://artyrix.github.io/Antimatter-Project/ (hosted on GitHub Pages, nothing to install).
+
+**Locally:** the game is a static site. It only needs a local web server, because browsers refuse ES modules opened from `file://`.
 
 ```bash
 git clone https://github.com/Artyrix/Antimatter-Project.git

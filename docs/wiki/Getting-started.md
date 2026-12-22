@@ -2,6 +2,10 @@
 
 ## Run the game
 
+**Online:** https://artyrix.github.io/Antimatter-Project/, nothing to install.
+
+**Locally:**
+
 The game is static HTML and JavaScript. It only needs a local web server, because browsers block ES modules opened from `file://`.
 
 ```bash
