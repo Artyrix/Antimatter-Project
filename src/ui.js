@@ -1043,7 +1043,7 @@ function announceResearch() {
     const t = T[state.resDone.shift()];
     if (!t) continue;
     if (t.unlock) Sfx.unlock(true);
-    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}${PHASE_GATES.includes(t.id) ? '<br>La jauge de passage vers la phase suivante apparaît en haut de l\'écran.' : ''}`, 7, t.unlock || PHASE_GATES.includes(t.id) ? 'unlock' : 'ok');
+    toast(`<b>Recherche terminée</b><br>${t.name}${t.unlock ? ` : ${BUILDINGS.find((b) => b.id === t.unlock).name} débloqué.` : '.'}${PHASE_GATES.includes(t.id) ? '<br>La jauge de passage vers la phase suivante apparaît en haut de l\'écran.' : ''}`, t.unlock || PHASE_GATES.includes(t.id) ? 7 : 4, t.unlock || PHASE_GATES.includes(t.id) ? 'unlock' : 'ok');
     treeSig = ''; cardSig = ''; listSig = '';
   }
 }
@@ -1320,7 +1320,7 @@ const TOAST_K = {
   info: ['Info', '#8fb4ff', 'i'], ok: ['Réussi', '#7fffd4', '✓'], unlock: ['Débloqué', '#ffe08c', '◆'], feat: ['Haut fait', '#c6a8ff', '★'],
   event: ['Ciel', '#6fe8ff', '✧'], system: ['Système', '#8fd8e8', '◎'], warn: ['Attention', '#ffb86b', '!'], error: ['Impossible', '#ff6a5a', '✕'],
 };
-const TOAST_MAX = 4;
+const TOAST_MAX = 3;
 export function toast(html, secs = 6, kind = 'info') {
   const [lab, col, ic] = TOAST_K[kind] || TOAST_K.info, box = $('#toasts');
   // Même message encore affiché : on le relance avec un compteur plutôt que de l'empiler.
@@ -1333,8 +1333,10 @@ export function toast(html, secs = 6, kind = 'info') {
   t.className = `toast tk-${kind}`; t.dataset.h = html; t.style.setProperty('--tc', col); t.style.setProperty('--tt', `${secs}s`);
   t.innerHTML = `<i class="tn-i">${ic}</i><div class="tn-b"><div class="tn-k">${lab}<span class="tn-n"></span></div>${m ? `<div class="tn-t">${m[1].replace(/^★\s*/, '')}</div>${m[2] ? `<div class="tn-x">${m[2]}</div>` : ''}` : `<div class="tn-x solo">${html}</div>`}</div><s class="tn-bar"></s>`;
   t.addEventListener('click', () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); });
-  box.appendChild(t);
-  while (box.children.length > TOAST_MAX) box.firstElementChild.remove();
+  // Sous le compteur d'antimatière (sous la jauge de phase si elle est affichée) : la plus récente en haut, les autres descendent.
+  box.style.setProperty('top', $('#boss').hidden ? '84px' : '146px', 'important');
+  box.prepend(t);
+  while (box.children.length > TOAST_MAX) box.lastElementChild.remove();
   arm(t, secs);
   Sfx.notify(kind);
   function arm(el, sec) { el.style.setProperty('--tt', `${sec}s`); const bar = el.querySelector('.tn-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
@@ -1371,9 +1373,8 @@ export function asteroidReward(manual, x, y) {
     state.am += g; state.total += g;
     const rp = Math.max(5, rpRate() * 120) * k;
     state.rp += rp; state.rpTotal += rp;
-    toast(manual
-      ? `<b>Astéroïde capturé</b><br>Minerai raffiné : +${am(g)} et +${pr(rp)}.`
-      : `<b>Interception automatique</b><br>Les capteurs ont détourné l'astéroïde : +${am(g)} et +${pr(rp)}.`, 6, 'event');
+    // Interception par les capteurs : silencieuse (le gain s'affiche en chiffre flottant).
+    if (manual) toast(`<b>Astéroïde capturé</b><br>Minerai raffiné : +${am(g)} et +${pr(rp)}.`, 4, 'event');
     if (x != null) floatText(x, y, g);
   }
   save();
@@ -1449,7 +1450,7 @@ function endEvent(mode) {
   if (mode === 'auto') {
     const n = gainOre(k.ore, 2);
     state.captured = (state.captured || 0) + 1;
-    toast(`<b>${k.name} captée</b><br>${CAP_NAME[k.cap]} ont récupéré ${n} ${ORE[k.ore].name.toLowerCase()}.`, 4, 'event');
+    void n; // captée par les capteurs : silencieux (compté dans les hauts faits)
     save();
   }
   setTimeout(() => { evCur = null; }, 1800);
@@ -2305,7 +2306,7 @@ function onInstClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-itab]'))) instTab = b.dataset.itab;
-  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); toast('Réglage épinglé sur la vue 3D. La page Modules le retire ou l\'ouvre en grand.', 3, 'info'); } else renderInst(); return; }
+  else if ((b = g('[data-pin]'))) { togglePin(b.dataset.pin); Sfx.tick(); if (state.pins.includes(b.dataset.pin)) { openPage(null); } else renderInst(); return; }
   else if ((b = g('[data-rec]'))) { const [id, r] = b.dataset.rec.split(':'); state.recipe[id] = r; }
   else if ((b = g('[data-focus]'))) state.vfocus = b.dataset.focus;
   else if ((b = g('[data-ccalc]'))) { if (!trajOrbit(state.traj.rp, state.traj.om, moonAng(state))) { toast('Trajectoire impossible : rapprochez la poignée de la planète.', 2, 'error'); return; } if (trajCompute(state, hasEffect('catfast'))) Sfx.tick(); }
@@ -2575,7 +2576,7 @@ function drainGameEvents() {
   while (gameEvents.length) {
     const ev = gameEvents.shift();
     if (ev.type === 'dysonwait' && !autoOn('autodyson')) toast(`<b>Une sonde de l'essaim est arrivée</b><br>Posez-la sur la sphère : Modules › Dyson.`, 4, 'system');
-    if (ev.type === 'flare') toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Modules › Dyson, ${REPAIR_METAL} métal).`}`, 5, 'warn');
+    if (ev.type === 'flare' && !autoOn('autorepair')) toast(`<b>Éruption solaire</b><br>Un panneau de l'essaim est endommagé${autoOn('autorepair') ? ' : les drones le réparent.' : ` : réparez-le (Modules › Dyson, ${REPAIR_METAL} métal).`}`, 5, 'warn');
     if (ev.type === 'built' && !autoOn('autolaunch')) toast(`<b>${PROBES[ev.k].name} prête</b><br>Elle attend au hangar du chantier stellaire.`, 4, 'system');
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
       toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9, 'system');

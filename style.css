@@ -1890,3 +1890,8 @@ canvas.ck-cv { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 
 .fk.on .fk-b b { color: #eef1ff; } .fk.on .fk-b span { color: #aab3cf; } .fk.on .fk-f em { color: var(--fc); }
 .fk.sec > i { border-style: dashed; } .fk.sec .fk-b b { color: #6d7695; letter-spacing: .2em; }
 #ft #ft-sum { padding: 14px 16px; } #ft .fs-k { margin: 0 0 6px; }
+/* v0.43.1 : notifications sous le compteur d'antimatière, elles descendent */
+#toasts { bottom: auto !important; left: 50%; right: auto; transform: translateX(-50%); align-items: center; flex-direction: column; z-index: 7; }
+.toast { width: 380px; max-width: 380px; animation: tnDown .3s ease-out; }
+@keyframes tnDown { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+.toast.out { transform: translateY(-6px); }

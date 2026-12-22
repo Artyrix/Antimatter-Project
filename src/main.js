@@ -25,13 +25,15 @@ function planetCounts() {
   return out;
 }
 
+let astSeen = 0;
 Scene.init(document.getElementById('scene'), {
   onView: (v) => changeView(v),
   onClick: (x, y) => { Sfx.click(); UI.floatText(x, y, doClick()); },
   asteroid: {
     alert: (secs, km) => {
       UI.asteroidAlert();
-      UI.toast(`<b>Astéroïde détecté</b><br>Trajectoire calculée : passage au plus près dans ${secs} s, à ${km.toLocaleString('fr-FR')} km d'altitude. Il passe vite : cliquez dessus pour le capturer.`, 8, 'event');
+      // Annonce seulement les premières fois : ensuite l'alerte à l'écran suffit.
+      if ((astSeen = astSeen + 1) <= 3) UI.toast(`<b>Astéroïde détecté</b><br>Passage dans ${secs} s à ${km.toLocaleString('fr-FR')} km : cliquez dessus pour le capturer.`, 8, 'event');
     },
     capture: (manual, x, y) => UI.asteroidReward(manual, x, y),
     chance: () => UI.captureChance(),
