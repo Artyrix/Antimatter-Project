@@ -23,8 +23,6 @@ There is no separate automation page. **Each module has its own Automation block
 | Recipe choice | Accelerators and collider | Best affordable recipe |
 | Continuous build, probe launch | Shipyard | Phase II |
 | Survey | System | Auto-explores, average result |
-| Drilling, container crane, separator | Asteroid belt | Phase II |
-| Panel placement, swarm repair | Dyson | Phase II |
 
 A good player beats every crew, so the manual tools stay worth a visit.
 

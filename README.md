@@ -20,7 +20,7 @@ Pure HTML and JavaScript with a real-time 3D world in Three.js. No build step, n
 
 ## What is it?
 
-You start with a single blue planet and an empty counter. You shoot the planet to tear electron–positron pairs out of the vacuum. You build orbital lasers, magnetic traps, particle accelerators and lunar facilities. Then you leave the planet to colonise the solar system, wrap the star in a Dyson swarm and force a wormhole open.
+You start with a single blue planet and an empty counter. You shoot the planet to tear electron–positron pairs out of the vacuum. You build orbital lasers, magnetic traps, particle accelerators and lunar facilities. Then you leave the planet to colonise the solar system, enclose the star in a Dyson sphere and force a wormhole open.
 
 Most incremental games give each building a "buy" button and nothing else. Here **each production method is also a small instrument**, and the way you play it changes your output:
 
@@ -30,19 +30,19 @@ Most incremental games give each building a "buy" button and nothing else. Here 
 | **Orbital lasers**: follow the planet's drifting absorption peak with the beam frequency. | **Magnetic traps**: centre three superconducting coils to confine the antiprotons. |
 | ![Particle accelerator combos](docs/media/gif-accel.gif) | ![Vacuum extraction waves](docs/media/gif-vacuum.gif) |
 | **Accelerators**: click when the two packets meet inside the collision zone, and chain combos. | **Vacuum extraction**: shape three coupled waves so the spectrum falls on the particle you want. |
-| ![Lunar catapult trajectory](docs/media/gif-catapult.gif) | ![Dyson swarm placement](docs/media/gif-dyson.gif) |
-| **Lunar catapult**: drag the transfer orbit into the corridor, then compute the trajectory. | **Dyson swarm**: place each panel on the unfolded sphere; neighbours form a network. |
+| ![Lunar catapult trajectory](docs/media/gif-catapult.gif) | ![Dyson sphere plan](docs/media/p2-dyson.jpg) |
+| **Lunar catapult**: drag the transfer orbit into the corridor, then compute the trajectory. | **Dyson sphere**: paint the plan of the sphere; your probes mine, haul and weld it tile by tile. |
 
 Later on, research makes every instrument **automatable**: you assign a crew and it keeps playing the tool for you, a little less well than you would. Deciding what to automate and what to keep doing by hand is the heart of the mid-game.
 
 ## Features
 
-- **A living 3D world.** A procedural home planet with oceans, biomes, clouds, city lights, aurorae and magnetic field lines. Laser stations, accelerator rings, a Moon with its own collider and catapult, asteroids passing by, and a full solar system map.
+- **A living 3D world.** A procedural home planet with oceans, biomes, clouds, city lights, aurorae and magnetic field lines. Laser stations, accelerator rings, a Moon with its own collider and catapult, asteroids passing by, and a whole solar system on one continuous map: move with WASD, zoom from the star down to a moon without a cut.
 - **Nine hands-on modules in phase I:** lasers, magnetic traps, lunar labs, accelerators, vacuum extraction, lunar catapult, lunar collider, asteroid catchers and manual firing. Each one has its own mini-game, the same in a floating pin on the 3D view and on its **Modules** page.
 - **A research tree with no overlaps**, sorted by category (Optics, Magnetism, Particles, Sky, Moon & research, Automation, Navigation, Colonies, Asteroid belt, Star & wormhole). Big research also needs a **minimum production rate**, so you can't rush it with saved-up points.
 - **Automation on each module.** No separate automation page: each module card has its automation block, crews and upgrades.
-- **Phase II, the solar system:** a stellar shipyard with an assembly line, exploration probes with a Minesweeper-like survey, colonies tuned to each world type, an asteroid belt with drilling, containers and an adjustable refinery separator, and the Dyson swarm.
-- **Phase III, the wormhole:** emitters, exotic-matter injectors, tidal probes and Casimir anchors around a growing seed.
+- **Phase II, the solar system:** an orbital shipyard with three levels, exploration probes with a Minesweeper-like survey, colonies tuned to each world type, fleets of mining and construction probes you can follow in 3D, a Dyson sphere built tile by tile, solar flares, and megastructures powered by the star.
+- **Phase III, the wormhole:** a seed fed by the ring around it, a storm, a collapse, a blast, then an open throat onto another system. Light, sky and even the ring bend around it.
 - **A built-in guide** that introduces every new unlock in the real order of play ("you just unlocked this, here's how it works"), plus a phase objective list with progress bars.
 - **80 achievements in 9 categories**, each giving +1 % production, with live progress bars.
 - **Typed notifications** (unlock, success, achievement, sky event, warning…), each with its own colour, icon and soft sound. They stack under the antimatter counter.
@@ -59,9 +59,11 @@ Later on, research makes every instrument **automatable**: you assign a crew and
 | ![Research tree](docs/media/tree.jpg) | ![Achievements](docs/media/feats.jpg) |
 | The research tree, by category. | Achievements (*Hauts faits*). |
 | ![Solar system](docs/media/p2-view.jpg) | ![Stellar shipyard](docs/media/p2-yard.jpg) |
-| Phase II: the solar system and the asteroid belt. | The stellar shipyard and its four-station assembly line. |
-| ![Exploration survey](docs/media/p2-survey.jpg) | ![Asteroid belt](docs/media/p2-belt.jpg) |
-| Exploring a new world: a Minesweeper-style survey. | The asteroid belt: deposits, drilling, containers and refinery. |
+| Phase II: the solar system and the asteroid belt. | The orbital shipyard. |
+| ![Exploration survey](docs/media/p2-survey.jpg) | ![The star inside its Dyson sphere](docs/media/sun.jpg) |
+| Exploring a new world: a Minesweeper-style survey. | The star, its flares and the Dyson sphere being built. |
+| ![The wormhole seed](docs/media/wormhole.jpg) | ![The open wormhole](docs/media/wormhole-open.jpg) |
+| The wormhole seed, fed by its ring. | The open wormhole. |
 
 </details>
 
@@ -98,7 +100,7 @@ dev.state              // the whole game state, editable live
 
 - **No framework, no bundler.** Native ES modules loaded through an import map in `index.html`. The `?v=` query on each module busts the cache at every release.
 - **Three.js r169**, vendored in `vendor/three` (MIT). **Rajdhani** font, vendored in `vendor/fonts` (SIL OFL).
-- **Procedural everything.** Planet textures, sky, aurorae, stations and megastructures are generated in the browser at load time (`bake.js`, `shaders.js`). Sounds are synthesised with the Web Audio API (`audio.js`). There are no image or sound assets.
+- **Procedural worlds, real models.** Planets, star, sky, aurorae and wormhole are computed in the browser (`bake.js`, `shaders.js`, `astres.js`, `soleil.js`, `trou.js`). Stations, probes and megastructures are glTF models built with Blender scripts (`tools/modeles/`) and loaded on demand. Sounds are synthesised with the Web Audio API (`audio.js`).
 - **One state object.** `game.js` holds the economy, ticks every 100 ms, saves every 10 s and credits offline time on load. `data.js` holds every number in the balance: phases, buildings, tiers, research, costs.
 
 ```
@@ -117,11 +119,17 @@ src/
   ui.js              every panel, page, pin, toast and canvas tool
   scene.js ...       3D: planet, Moon, stations, aurorae, asteroids, system, galaxy
   survey.js          exploration Minesweeper
-  belt.js            asteroid belt: deposits, drilling, containers, refinery
-  dyson.js           Dyson swarm: unfolded hex sphere, network, solar flares
+  space.js           shipyard, probe fleets, Dyson sphere, flares, megastructures
+  sphere3d.js        the Dyson sphere in 3D, tile by tile
+  astres.js          planets, moons, rings and atmospheres
+  soleil.js          the star and its storms
+  trou.js            the wormhole
+  modeles3d.js       loads the 3D models and draws the fleets
   audio.js           synthesised sound effects
+modeles/jeu/         3D models used by the game (glTF)
 tools/
   sim.mjs            headless balancing simulator
+  modeles/           Blender scripts that build the models
 docs/media/          screenshots and GIFs used by this README and the wiki
 ```
 
@@ -136,7 +144,7 @@ node tools/sim.mjs 10          # simulate 10 hours of play
 P1=1 node tools/sim.mjs 5      # stop at the end of phase I, log every 10 minutes
 ```
 
-Current target pacing: phase I takes about **3 h 40**, with each new module holding the spotlight for roughly 40 minutes. Phase II ends around 6 h 40, and the wormhole opens around 9 h.
+Current target pacing: phase I takes about **3 h 40**, with each new module holding the spotlight for roughly 40 minutes. Phase II takes another 5 h 30 or so, and the wormhole opens around 10 h.
 
 ## Status
 

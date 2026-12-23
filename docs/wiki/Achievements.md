@@ -14,7 +14,7 @@ There are **80 achievements** in 9 categories. **Each one gives +1 % production*
 | Construction | Owning many of each building |
 | Research | Research done |
 | Expansion | Phases, exploration, colonies |
-| Belt (*Ceinture*) | Mining and refining |
+| Belt (*Ceinture*) | Mining |
 | Sky (*Ciel*) | Asteroids and anomalies |
 | Challenges (*Défis*) | Unusual feats: finishing phase I in under 3 hours, playing at night, staying still… |
 

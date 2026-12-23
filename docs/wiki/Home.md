@@ -35,7 +35,7 @@
 
 **Later phases**
 
-- [[Phase II: the solar system|Phase-II-the-solar-system]]: shipyard, probes, exploration, colonies, asteroid belt, Dyson swarm.
+- [[Phase II: the solar system|Phase-II-the-solar-system]]: shipyard, probes, exploration, colonies, asteroid belt, Dyson sphere, megastructures.
 - [[Phase III: the wormhole|Phase-III-the-wormhole]]
 
 **Extras**

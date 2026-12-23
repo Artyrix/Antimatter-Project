@@ -4,11 +4,11 @@
 
 The expedition opens the solar system: five worlds around the star, an asteroid belt between Ferrum and Colosse, and three new pages on the left rail.
 
-## System (*Système*)
+The map is continuous: move with **WASD** (ZQSD on a French keyboard), zoom with the wheel, click a body to centre it, double-click to fly there.
 
-![System page](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/p2-system.jpg)
+## Worlds
 
-A map and one tab per world, with its type, production and installations. Worlds have types (scorching, rocky, gas giant, icy), each with its constraints: *too hot for cold traps*, *no ground*, *no air*…
+Worlds have types (scorching, rocky, gas giant, icy), each with its constraints: *too hot for cold traps*, *no ground*, *no air*… The **Flux** page shows what every place and building produces and consumes.
 
 ### Exploring a world: the survey
 
@@ -27,33 +27,39 @@ The total value found sets the world's **richness** (×0.6 to ×1.5). Finding th
 
 An explored world can be colonised. Each world type has its own production methods and a doctrine branch in the research tree. Each colony also brings one more automation crew.
 
-## Stellar shipyard (*Chantier stellaire*)
+## Orbital shipyard (*Chantier spatial*)
 
-![Stellar shipyard](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/p2-yard.jpg)
+![Orbital shipyard](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/p2-yard.jpg)
 
-You build probes here: exploration, Dyson swarm and mining. A build goes through a four-station **assembly line** (chassis, engine, payload, test). A cursor sweeps each station, and clicking **Place** (*Poser*) inside the green zone finishes the step. All four stations work at once, each on a different probe. Probes then wait in the hangar until you launch them.
+A station in orbit around the star, with three levels:
 
-One shipyard per world (the home planet first, then one per colony), each upgradable. Build speed is the sum of all shipyard levels.
+1. **Exploration**: exploration probes.
+2. **Mining**: a fleet of mining probes, once two worlds are explored.
+3. **Construction**: construction probes, once four worlds are explored.
 
-## Asteroid belt (*Ceinture d'astéroïdes*)
+Every probe is really there: you see it leave, work and come back.
 
-![Asteroid belt page](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/p2-belt.jpg)
+## Asteroid belt
 
-1. **Deposits** (*Gisements*): named asteroids, each with an ore (metal, ice or rare earths), a purity and a remaining amount.
-2. Send a **mining probe**, or drill by hand (*Forer*). It comes back with **containers** of raw ore.
-3. The **container yard** (*Aire de conteneurs*): drag containers into one of the two refinery inputs. Ctrl-click takes several of the same ore.
-4. The **refinery** separates ore from rock by density. Set the **cut-off** slider between the light and heavy humps of the chart: ore and rock overlap, so a good cut keeps most of the ore and little rock.
+Mining probes fly to a free rock of the belt, drill it with a laser and bring back what your projects are missing: metal, silicon, rare earths or ice. A harvested rock disappears, and grows back after a quarter of an hour.
 
-Refined ores are used elsewhere: **metal** for shipyards (level 3 and up) and swarm repairs, **rare earths** for the lunar collider (×1.5), **ice** for colonies (×1.3).
+## Dyson sphere (*Étoile* page)
 
-## Dyson swarm (*Essaim de Dyson*)
+![Star page](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/p2-dyson.jpg)
 
-![Placing Dyson swarm panels](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/gif-dyson.gif)
+Paint the plan of the sphere, and construction probes weld it tile by tile:
 
-Each Dyson probe that reaches the star waits to be **placed** on the unfolded sphere, a 16×7 hex grid that wraps around left to right:
+- **Continuous panels** (*Continu*) collect starlight all the time, but nothing during a flare.
+- **Flare panels** (*Éruption*) collect nothing in normal times, and a huge peak of energy at each flare.
 
-- Neighbouring panels form a **network**: **+10 % per neighbour**.
-- Cells under **solar flares** (marked) give **×1.8**, but a flare can **damage** the panel. Repairing it costs metal.
-- *Place on the best cell* (*Poser sur la meilleure case*) on the pin picks the best spot for you.
+![The star inside its Dyson sphere](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/sun.jpg)
 
-![Dyson module page](https://raw.githubusercontent.com/Artyrix/Antimatter-Project/main/docs/media/p2-dyson.jpg)
+## Megastructures
+
+They run on the energy of the sphere, and a slider sets how much power each one gets:
+
+| Megastructure | Role |
+|---|---|
+| Stellar vacuum extractor (*Extracteur stellaire du vide*) | Turns energy into antimatter |
+| Polar station (*Station polaire*) | Makes solar flares more frequent |
+| Seed injector (*Injecteur du germe*) | Fills the wormhole seed with energy: the end of phase II |

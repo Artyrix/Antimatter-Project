@@ -14,9 +14,8 @@ Music.init(Sfx.getPrefs());
 const offline = load();
 
 function changeView(v) {
-  if (v === state.view) return;
   state.view = v;
-  Scene.setView(v);
+  Scene.setView(v); // même si on y est déjà : la vue se recentre
   UI.setTab();
 }
 // Nombre d'installations par planète, pour la scène.
@@ -30,6 +29,7 @@ function planetCounts() {
 let astSeen = 0;
 Scene.init(document.getElementById('scene'), {
   onView: (v) => changeView(v),
+  onGlide: (v) => { state.view = v; UI.setTab(); },
   onPage: (p) => UI.openPage(p),
   onClick: (x, y) => { Sfx.click(); UI.floatText(x, y, doClick()); },
   asteroid: {
@@ -54,9 +54,10 @@ UI.init({
   bodyOnScreen: Scene.bodyOnScreen,
   sky: { start: Scene.skyStart, finish: Scene.skyFinish },
   onView: (v) => changeView(v),
+  onGlide: (v) => { state.view = v; UI.setTab(); },
   debugGate: (k) => {
     const g = [0.15, 0.55, 1, 1][k];
-    dbgWorm = { on: true, grow: g, power: k === 0 ? 0.2 : 0.8, stab: [3, 6, 12, 12][k], open: k === 3, instant: k === 3 };
+    if (k !== 4) dbgWorm = { on: true, grow: g, power: k === 0 ? 0.2 : 0.8, stab: [3, 6, 12, 12][k], open: k === 3, instant: k === 3 };
     if (k === 2) setTimeout(() => { dbgWorm = { ...dbgWorm, open: true, instant: false }; }, 2500); // laisse voir le germe, puis l'implosion
     if (k === 4) { dbgWorm = { ...(dbgWorm && !dbgWorm.open ? dbgWorm : { on: true, grow: 1, power: 0.8, stab: 12 }), open: true, instant: false }; changeView('porte'); return; }
     changeView('porte');
@@ -65,7 +66,7 @@ UI.init({
     if (state.wormOpen) {
       // Le germe implose : on regarde, puis vient le message de fin de l'alpha.
       state.view = 'porte'; Scene.setView('porte'); UI.setTab(); save();
-      setTimeout(() => UI.alphaEnd(), 7000);
+      setTimeout(() => UI.alphaEnd(), 17000);
       return;
     }
     if (state.phase >= 2) {
@@ -128,7 +129,7 @@ function step(now) {
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), lfreq: state.lfreq, accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 1 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },
-    moisson: state.owned['colosse-moisson'], flights: flights3d(), sphere: state.sp ? { plan: state.sp.plan, built: state.sp.built, prog: cellProg(state), gone: state.sp.gone, now: state.playTime || 0, flare: state.sp.fl.left > 0 ? Math.max(0.001, 1 - state.sp.fl.left / FL_LEN) : 0, flareN: state.sp.fl.n || 0 } : null, spLv: state.sp ? state.sp.lv : 0 });
+    moisson: state.owned['colosse-moisson'], mega: state.sp ? state.sp.mega : null, flights: flights3d(), sphere: state.sp ? { plan: state.sp.plan, built: state.sp.built, prog: cellProg(state), gone: state.sp.gone, now: state.playTime || 0, flare: state.sp.fl.left > 0 ? Math.max(0.001, 1 - state.sp.fl.left / FL_LEN) : 0, flareN: state.sp.fl.n || 0 } : null, spLv: state.sp ? state.sp.lv : 0 });
   UI.skyFrame(Scene.skyInfo());
   const sa = Scene.sunAudio();
   Sfx.sunRoar(sa.near);
@@ -138,7 +139,9 @@ function step(now) {
   Sfx.rumble(wa.near * wa.level);
   for (const e of wa.events) {
     if (e.type === 'zap') Sfx.zap(e.size, wa.near);
+    else if (e.type === 'riser') Sfx.riser(wa.near);
     else if (e.type === 'suck') Sfx.suck(wa.near);
+    else if (e.type === 'ouvre') Sfx.ouvre(wa.near);
     else if (e.type === 'boom') Sfx.boom(wa.near);
   }
   // Compteur : valeur prédite entre deux pas d'économie, pour qu'il défile à chaque image.
@@ -156,6 +159,11 @@ function step(now) {
 }
 initMobile();
 requestAnimationFrame(frame);
+// Page d'essai du trou de ver : sa fenêtre de réglage.
+if (new URLSearchParams(location.search).has('trou') && location.hash === '#slot-trou') import('./debugtrou.js').then((m) => {
+  m.installer({ regler: (w) => { dbgWorm = w; }, vue: () => changeView('porte'), gate: Scene._debug().gate, toile: Scene._debug().renderer.domElement });
+  state.view = 'porte'; Scene.setView('porte', true);
+});
 
 // L'économie avance en temps réel, même si l'onglet est en arrière-plan.
 let lastEco = Date.now();

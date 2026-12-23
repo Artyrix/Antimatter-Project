@@ -3,6 +3,7 @@
 // (forage autour d'un astéroïde, assemblage d'une tuile à l'autre). Chaque sonde a son couloir : son arc
 // a sa propre hauteur et son propre écart, deux trajets ne se superposent pas.
 import * as THREE from 'three';
+import { Flotte, tour } from './modeles3d.js';
 
 const MAX = 160, TRAIL = 8;
 const ACC = 0.2; // part du trajet passée à accélérer (et autant à freiner)
@@ -46,6 +47,10 @@ export class ProbeFlights {
   constructor(scene) {
     this.group = new THREE.Group(); scene.add(this.group);
     this.items = [];
+    this.quai = new THREE.Vector3(); // centre du chantier spatial
+    // Vrais modèles : dès qu'une sonde dépasse une dizaine de pixels, le modèle remplace la silhouette.
+    const o = { echelle: LONG / 11, taille: 11, mini: 0 };
+    this.flottes = { explo: new Flotte(this.group, 'sonde_exploration', 12, o), mine: new Flotte(this.group, 'sonde_minage', 110, o), dyson: new Flotte(this.group, 'sonde_construction', 60, o) };
     this.welds = []; // points en cours de soudure (pour le son)
     for (let i = 0; i < MAX; i++) {
       const body = new THREE.Sprite(new THREE.SpriteMaterial({ map: BODY, transparent: true, depthWrite: false }));
@@ -119,13 +124,14 @@ export class ProbeFlights {
   // flights : [{ k, lane, p (0 → 1, temps écoulé du trajet), back, hold, dock, from, to }] ; pixel(p) : taille d'un pixel à p.
   update(flights, pixel, visible, time, camera, W, H) {
     this.welds.length = 0;
+    if (visible) this.poses(time);
     for (let i = 0; i < MAX; i++) {
       const it = this.items[i], f = flights[i];
       it.laser.visible = it.spark.visible = false;
       if (!visible || !f) { it.body.visible = it.flame.visible = it.trail.visible = false; continue; }
       const c = COL[f.k] || COL.explo;
       const u = THREE.MathUtils.clamp(f.back ? 1 - f.p : f.p, 0, 1); // temps écoulé du trajet en cours
-      let th = 0;
+      let th = 0; const flotte = this.flottes[f.k] || this.flottes.explo;
       if (f.dock) it.body.position.copy(f.from);
       else if (f.hold) {
         // Au travail : petit tour autour du point (forage) ou suivi du point de travail (assemblage, déjà mobile).
@@ -149,7 +155,7 @@ export class ProbeFlights {
         }
         if (f.k === 'mine') {
           // Forage : la sonde tourne lentement autour du rocher et le découpe au laser.
-          const a = time * 0.8 + i, r = pixel(f.to) * 12; it.body.position.x += Math.cos(a) * r; it.body.position.z += Math.sin(a) * r; it.body.position.y += r * 0.4;
+          const a = time * 0.8 + i, r = Math.max(pixel(f.to) * 12, LONG * 1.5); it.body.position.x += Math.cos(a) * r; it.body.position.z += Math.sin(a) * r; it.body.position.y += r * 0.4;
           if (Math.sin(time * 5 + i * 2.3) > -0.5) {
             const la = it.laser.geometry.attributes.position.array;
             la[0] = it.body.position.x; la[1] = it.body.position.y; la[2] = it.body.position.z; la[3] = f.to.x; la[4] = f.to.y; la[5] = f.to.z;
@@ -163,7 +169,8 @@ export class ProbeFlights {
       } else { this.at(f, u, it.body.position); th = thrust(u); }
       const px = pixel(it.body.position);
       it.body.scale.setScalar(px * (f.dock ? 5 : 8));
-      if (f.dock) { // à quai : rangées le long de la station, chacune à sa place
+      const vrai = visible && flotte.pret && LONG / px > SEUIL;
+      if (f.dock && !vrai) { // à quai : rangées le long de la station, chacune à sa place
         const L = f.lane || 0; it.body.position.x += ((L % 14) - 6.5) * px * 5.5; it.body.position.y += (Math.floor(L / 14) - 5) * px * 5.5;
       }
       it.body.material.color.copy(c).lerp(WHITE, 0.12);
@@ -185,16 +192,47 @@ export class ProbeFlights {
       // Traînée : les positions passées ; longue quand la sonde file, courte quand elle démarre ou freine.
       const pos = it.trail.geometry.attributes.position.array, col = it.trail.geometry.attributes.color.array;
       const moving = !f.hold && !f.dock;
+      if (vrai) this.modele(it, f, u, th, px, flotte, time, i);
       for (let k = 0; k < TRAIL; k++) {
         if (moving) this.at(f, Math.max(0, u - k * 0.006), vP); else vP.copy(it.body.position);
         pos[k * 3] = vP.x; pos[k * 3 + 1] = vP.y; pos[k * 3 + 2] = vP.z;
         const a = moving ? (1 - k / TRAIL) * 0.22 : 0; col[k * 3] = c.r * a; col[k * 3 + 1] = c.g * a; col[k * 3 + 2] = c.b * a;
       }
       it.trail.geometry.attributes.position.needsUpdate = it.trail.geometry.attributes.color.needsUpdate = true;
-      it.body.visible = true; it.trail.visible = moving;
+      it.body.visible = !vrai; it.trail.visible = moving;
     }
+    if (visible) for (const k in this.flottes) this.flottes[k].fin();
+  }
+  // Parties mobiles : l'antenne de l'explorateur, les pinces du mineur, les bras du constructeur.
+  poses(t) {
+    const os = (w, ph, deg) => Math.sin(t * w + ph) * deg * Math.PI / 180;
+    this.flottes.explo.debut({ plateforme: tour(0, 1, 0, os(0.5, 0, 28)) });
+    const mine = {}; for (let k = 1; k < 4; k++) { mine[`pince${k}_1`] = tour(0, 0, 1, os(0.8, 1 + 2 * k, 9)); mine[`pince${k}_2`] = tour(0, 0, 1, os(0.8, 2 + 2 * k, 14)); }
+    this.flottes.mine.debut(mine);
+    const bras = {}; for (const [c, d] of [['G', 0], ['D', 2.4]]) [10, 16, 20].forEach((a, k) => { bras[`bras${c}_${k + 1}`] = tour(0, 0, 1, os(0.9, d + k + 1, a)); });
+    this.flottes.dyson.debut(bras);
+  }
+  // Pose le modèle d'une sonde : nez dans le sens du trajet, retourné pour freiner ; tourné vers son travail sur place.
+  modele(it, f, u, th, px, flotte, time, i) {
+    const p = it.body.position;
+    if (f.hold) vA.subVectors(f.to, p); // la tête laser ou les bras vers la cible
+    else if (f.dock) vA.subVectors(p, this.quai).setY(0); // à l'attente, nez vers le large
+    else { this.at(f, Math.min(1, u + 0.004), vA); this.at(f, Math.max(0, u - 0.004), vB); vA.sub(vB); }
+    if (vA.lengthSq() < 1e-12) vA.set(0, 0, 1);
+    qA.setFromUnitVectors(UPV, vA.normalize());
+    if (!f.hold && !f.dock) {
+      const k = THREE.MathUtils.smoothstep(u, 0.5, 0.56); // demi-tour en milieu de course, avant de freiner
+      if (k > 0) { vW.set(1, 0, 0).applyQuaternion(qA); qA.premultiply(qB.setFromAxisAngle(vW, Math.PI * k)); }
+      if (th) { // la flamme sort des moteurs
+        vW.set(0, -1, 0).applyQuaternion(qA); it.flame.position.copy(p).addScaledVector(vW, LONG * 0.42);
+        it.flame.scale.setScalar(Math.max(px * 4, LONG * 0.28) * (1 + 0.2 * Math.sin(time * 40 + i)));
+      }
+    }
+    flotte.ajouter(p, qA);
   }
 }
+const LONG = 0.65, SEUIL = 11; // longueur d'une sonde ; taille à l'écran (px) à partir de laquelle on montre le modèle
+const qA = new THREE.Quaternion(), qB = new THREE.Quaternion();
 const dA = new THREE.Vector3(), dB = new THREE.Vector3(), vP2 = new THREE.Vector3(), vW = new THREE.Vector3();
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), vS = new THREE.Vector3(), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vP = new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color('#ffffff');

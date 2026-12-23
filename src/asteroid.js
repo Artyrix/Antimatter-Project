@@ -2,6 +2,7 @@
 // Le joueur doit cliquer quand l'astéroïde est à portée, près du périgée ; sinon les capteurs
 // d'astéroïdes peuvent l'intercepter avec un faisceau tracteur.
 import * as THREE from 'three';
+import { Flotte, Piece, Y_VERS_Z } from './modeles3d.js';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -80,6 +81,9 @@ export class Asteroids {
     this.mesh.material.transparent = true;
     this.mesh.visible = false;
     home.add(this.mesh);
+    // Vrais rochers : un des quatre types à chaque passage.
+    this.types = ['metal', 'silicium', 'terres_rares', 'glace'].map((k) => { const p = new Piece(`asteroide_${k}`); p.visible = false; home.add(p); return p; });
+    this.F = new Flotte(home, 'capteur_asteroides', MAX_CATCHERS, { echelle: 0.0058, base: Y_VERS_Z, taille: 7 });
     // Traînée : positions datées ; chaque point s'éteint avec l'âge, elle survit au rocher et s'efface en fondu.
     this.trailN = 260;
     this.hist = [];
@@ -159,6 +163,7 @@ export class Asteroids {
     this.mesh.scale.setScalar(rand(0.028, 0.045));
     this.mesh.visible = this.trail.visible = true;
     this.mesh.material.opacity = 0;
+    this.roche = this.types[Math.floor(Math.random() * 4)]; this.roche.demander();
     this.hist.length = 0;
     this.mark.hidden = false;
     this.mark.className = 'astro';
@@ -197,6 +202,7 @@ export class Asteroids {
 
   clear() {
     this.a = null;
+    for (const p of this.types) p.visible = false;
     this.mesh.visible = this.beam.visible = false;
     this.mark.hidden = true;
     this.next = this.time + (this.dev ? rand(8, 14) : rand(70, 150) * (this.cb.freq ? this.cb.freq() : 1));
@@ -226,12 +232,15 @@ export class Asteroids {
 
     // Capteurs visibles.
     const nC = counts.capteur > 0 ? Math.min(MAX_CATCHERS, 1 + Math.floor(counts.capteur / 8)) : 0;
+    this.F.debut();
     this.catchers.forEach((c, i) => {
-      c.m.visible = i < nC;
-      if (!c.m.visible) return;
+      c.m.visible = i < nC && !this.F.pret;
+      if (i >= nC) return;
       this.catcherPos(c, c.m.position);
       c.m.lookAt(this.home.getWorldPosition(tmp));
+      this.F.ajouter(c.m.position, c.m.quaternion);
     });
+    this.F.fin();
 
     // Flash de capture.
     const f = t - this.flashAt;
@@ -259,6 +268,10 @@ export class Asteroids {
     const fout = a.peri ? 1 - THREE.MathUtils.smoothstep(r, FADE_OUT[0], FADE_OUT[1]) : 1;
     this.fade = fin * fout;
     this.mesh.material.opacity = this.fade;
+    if (this.roche.pret) { // le rocher entre et sort en grandissant, à une distance où il n'est qu'un point
+      this.roche.visible = this.fade > 0.01; this.mesh.visible = false;
+      this.roche.position.copy(a.p); this.roche.quaternion.copy(this.mesh.quaternion); this.roche.scale.copy(this.mesh.scale).multiplyScalar(Math.max(0.01, this.fade));
+    }
     const last = this.hist[this.hist.length - 1];
     if (!last || last.p.distanceTo(a.p) > 0.04) this.hist.push({ p: a.p.clone(), t, k: this.fade });
 

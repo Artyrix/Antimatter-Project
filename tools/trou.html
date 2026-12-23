@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="fr"><meta charset="utf-8"><title>Antimatière · réglages du trou de ver</title>
+<body style="background:#0b0f19;color:#cfd6e6;font:16px sans-serif;padding:40px">Chargement du trou de ver…
+<script>
+// Partie à part (#slot-trou) : ni la vraie sauvegarde ni les autres parties d'essai ne sont touchées.
+fetch(`../_saves/test7.json?t=${Date.now()}`).then((r) => r.json()).then((s) => {
+  s.last = Date.now(); localStorage.setItem('antimatiere.slot.trou', JSON.stringify(s)); location.replace('../index.html?trou#slot-trou');
+}).catch((e) => { document.body.textContent = `Partie d'essai introuvable (${e.message})`; });
+</script></body></html>

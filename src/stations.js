@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { LASER_COLORS } from './data.js';
 import { ovalLat } from './aurora.js';
+import { Flotte, tour, Y_VERS_Z } from './modeles3d.js';
 
 const TAU = Math.PI * 2;
 const Y = new THREE.Vector3(0, 1, 0);
@@ -98,6 +99,7 @@ function orbitPos(o, t, out) {
 }
 
 const SCALE = 0.0065;
+const N_SEG = 720;
 const MAX_LASERS = 24, MAX_FIELD = 20, MAX_RINGS = 16, MAX_PLATFORMS = 8;
 
 // Enveloppe d'un sursaut de puissance : montée brève, retombée plus lente.
@@ -197,7 +199,8 @@ export class Installations {
         geo.add(ring);
         const glow = this.makeSprite(geo, new THREE.Color(0.8, 1.3, 3.0));
         glow.position.copy(c).multiplyScalar(1.002);
-        return { ring, glow, at: -10 };
+        const pos = c.clone().multiplyScalar(1.0008), q = new THREE.Quaternion().setFromUnitVectors(Y, c);
+        return { ring, glow, at: -10, pos, q };
       });
       const pulse = this.makeSprite(geo, new THREE.Color(1.0, 1.5, 3.2));
       this.field.push({ line, traps, pulse, at, st, phi, lam0, period: rand(3.5, 5.5), ph: rand(0, 10), last: -1 });
@@ -224,7 +227,11 @@ export class Installations {
       const B = this.makeSprite(geo, new THREE.Color(1.6, 1.2, 3.0));
       const hit = this.makeSprite(geo, new THREE.Color(3.0, 2.2, 3.4));
       hit.position.copy(pt(0));
-      this.accel.push({ line, A, B, hit, pt, w: rand(2.2, 3.4), ph: rand(0, TAU) });
+      // Le détecteur, posé au point de collision, sa ligne d'aimants dans l'axe de l'anneau.
+      const haut = pt(0).normalize(), axe = v.clone().projectOnPlane(haut).normalize();
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(axe, haut, new THREE.Vector3().crossVectors(axe, haut)));
+      const pos = haut.clone().multiplyScalar(1.0006);
+      this.accel.push({ line, A, B, hit, pt, q, pos, w: rand(2.2, 3.4), ph: rand(0, TAU) });
     }
     // Anneaux orbitaux (paliers III et V des accélérateurs).
     this.rings = [];
@@ -249,6 +256,32 @@ export class Installations {
       this.platforms.push({ model, o: orbit(1.65, 2.05, 0.5), core: this.makeSprite(parent, new THREE.Color(2.6, 0.9, 2.2)),
         next: rand(0.5, 3), at: -10 });
     }
+    this.flottes();
+  }
+
+  // Vrais modèles (l'ancien dessin reste tant qu'ils ne sont pas chargés).
+  flottes() {
+    this.F = {
+      laser: new Flotte(this.parent, 'station_laser', MAX_LASERS, { echelle: 0.0022, base: Y_VERS_Z, taille: 22 }),
+      vide: new Flotte(this.parent, 'extracteur_vide', MAX_PLATFORMS, { echelle: 0.0034, base: Y_VERS_Z, taille: 20 }),
+      piege: new Flotte(this.geo, 'piege_magnetique', MAX_FIELD * 2, { echelle: 0.0024, taille: 11, mini: 4 }),
+      detecteur: new Flotte(this.geo, 'accelerateur_detecteur', MAX_RINGS, { echelle: 0.0014, taille: 25, mini: 4 }),
+    };
+    // Anneaux orbitaux : un segment (aimants, bobines, rails) répété tout autour de la planète.
+    this.arcs = this.rings.map((g, i) => {
+      const r = 1.22 + i * 0.05, F = new Flotte(g, 'segment_accelerateur', N_SEG, { echelle: (TAU * r) / N_SEG / 2.2, detail: false, mini: 0 });
+      return { F, r, g };
+    });
+  }
+  arc(A, on) {
+    if (on) A.F.demander();
+    const vrai = on && A.F.pret && 0.0045 / this.pix > 1.2; // de loin, le tube fin suffit
+    A.g.children[0].visible = A.g.children[1].visible = !vrai;
+    if (vrai && !A.fait) { // les segments ne bougent pas dans leur anneau : posés une fois
+      A.fait = true; A.F.debut(); const q = new THREE.Quaternion(), p = new THREE.Vector3();
+      for (let k = 0; k < N_SEG; k++) { const a = (k / N_SEG) * TAU; p.set(Math.cos(a) * A.r, Math.sin(a) * A.r, 0); A.F.ajouter(p, q.setFromAxisAngle(Z, a)); }
+      A.F.fin();
+    } else if (A.fait) for (const l of A.F.lots) l.im.visible = vrai;
   }
 
   makeBeam(parent, radius) {
@@ -312,7 +345,8 @@ export class Installations {
     const t = this.time;
     this.setColor(extra.lfreq ?? 0.5);
     if (extra.pix) this.pix = extra.pix;
-    const C = this.colors;
+    const C = this.colors, F3 = this.F, spin = this.time * 0.4;
+    F3.laser.debut(); F3.vide.debut({ anneau: tour(0, 1, 0, spin) }); F3.piege.debut(); F3.detecteur.debut();
     const v = new THREE.Vector3(), w = new THREE.Vector3();
 
     // Lasers : la station vise le centre de la planète, le faisceau part de l'émetteur et tombe à la verticale.
@@ -323,9 +357,10 @@ export class Installations {
       if (!on) return;
       orbitPos(L.o, t, L.model.position);
       L.model.lookAt(worldCenter);
+      L.model.visible = !F3.laser.pret; F3.laser.ajouter(L.model.position, L.model.quaternion);
       const p = L.model.position;
       const down = v.copy(p).normalize().negate();
-      const from = w.copy(p).addScaledVector(down, SCALE * 1.5);
+      const from = w.copy(p).addScaledVector(down, F3.laser.pret ? 0.0022 * 7.4 : SCALE * 1.5);
       const to = down.clone().multiplyScalar(-1.0005);
       if (t >= L.next) { L.at = t; L.next = t + rand(2, 4); }
       const e = surge(t - L.at);
@@ -368,8 +403,9 @@ export class Installations {
     this.field.forEach((F, i) => {
       const on = i < nF;
       F.line.visible = F.pulse.visible = on;
-      F.traps.forEach((T) => { T.ring.visible = T.glow.visible = on; });
+      F.traps.forEach((T) => { T.ring.visible = on && !F3.piege.pret; T.glow.visible = on; });
       if (!on) return;
+      for (const T of F.traps) F3.piege.ajouter(T.pos, T.q);
       // Mouvement d'ensemble du champ, sans hasard : toute la magnétosphère respire au même rythme,
       // une onde de compression fait le tour de la planète, et les lignes se tordent toutes ensemble.
       F.st.a = 0.035 * Math.sin(t * 0.42) + 0.022 * Math.sin(t * 0.7 - F.phi);
@@ -397,6 +433,7 @@ export class Installations {
       const on = i < nA;
       R.line.visible = R.A.visible = R.B.visible = R.hit.visible = on;
       if (!on) return;
+      F3.detecteur.ajouter(R.pos, R.q);
       const th = R.ph + t * R.w;
       R.pt(th, R.A.position);
       R.pt(-th, R.B.position);
@@ -409,14 +446,16 @@ export class Installations {
     const at = extra.accelTier || 0;
     this.rings[0].visible = at >= 3;
     this.rings[1].visible = at >= 5;
+    this.arcs.forEach((A, i) => this.arc(A, this.rings[i].visible));
 
     // Plateformes du vide.
     const nP = counts.vide > 0 ? Math.min(MAX_PLATFORMS, 1 + Math.floor(counts.vide / 10)) : 0;
     this.platforms.forEach((F, i) => {
       F.model.visible = F.core.visible = i < nP;
-      if (!F.model.visible) return;
+      if (i >= nP) return;
       orbitPos(F.o, t, F.model.position);
       F.model.lookAt(worldCenter);
+      F3.vide.ajouter(F.model.position, F.model.quaternion); F.model.visible = !F3.vide.pret;
       F.model.children.forEach((c) => { if (c.userData.spin) c.rotation.z += dt * 0.4; });
       if (t >= F.next) { F.at = t; F.next = t + rand(1.5, 3.5); }
       const e = surge(t - F.at);
@@ -424,5 +463,6 @@ export class Installations {
       F.core.scale.setScalar(0.026 * (0.85 + 0.15 * Math.sin(t * 3 + i)) * (1 + 3 * e));
       F.core.material.opacity = 0.7 + 0.3 * e;
     });
+    for (const n in F3) F3[n].fin();
   }
 }

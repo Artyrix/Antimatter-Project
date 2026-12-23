@@ -16,8 +16,8 @@ Research is bought with **research points (PR)** and then runs for a while. The 
 | Automation (*Automatisation*) | Making each module automatic, crews, upgrades |
 | Navigation & exploration | Shipyard, probes, observatories |
 | Colonies | One branch per world type |
-| Asteroid belt (*Ceinture*) | Mining, refining |
-| Star & wormhole (*Étoile et trou de ver*) | Dyson swarm, star catalysis, wormhole |
+| Asteroid belt (*Ceinture*) | Mining |
+| Star & wormhole (*Étoile et trou de ver*) | Dyson sphere, megastructures, wormhole |
 
 Drag to pan and scroll to zoom. A card shows the cost, the effect and what it unlocks. The **OBJECTIF** marker shows the research that ends the phase.
 

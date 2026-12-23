@@ -9,7 +9,7 @@
 | Antimatter (*antimatière*) | AM | Clicks and every production method | Buying buildings, probes and the expedition |
 | Research points (*points de recherche*) | PR | Lunar labs, then interplanetary observatories | Research |
 | Electrons, protons, deuterons | e⁻, p⁺, d⁺ | Vacuum extraction, lunar ice cargo | Accelerator and collider recipes, probes |
-| Metal, rare earths, ice (phase II) | ⬢ ◆ ❄ | Asteroid belt refinery | Shipyards, collider, colonies |
+| Metal, silicon, rare earths, ice (phase II) | ⬢ ◇ ◆ ❄ | Mining probes in the asteroid belt | Dyson sphere, megastructures |
 
 Particle tanks hold **1,000** units each.
 

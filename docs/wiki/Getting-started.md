@@ -25,7 +25,7 @@ The save lives in `localStorage` and is written every 10 seconds and when you cl
 - **Top centre: the antimatter box.** It shows your AM total and income per second. Temporary bonuses appear as chips in its top-right corner, with a bar showing the time left. Notifications slide down just below it.
 - **Top left: particle tanks.** Electrons (e⁻), protons (p⁺) and deuterons (d⁺). Some modules produce them and some recipes consume them.
 - **Top right: research points (PR).** They pay for research.
-- **Left rail:** *Scène* (the 3D view), *Recherche* (the research tree), *Hauts faits* (achievements) and *Modules*. In phase II you also get *Système*, *Chantier* and *Ceinture*.
+- **Left rail:** *Scène* (the 3D view), *Recherche* (the research tree), *Hauts faits* (achievements) and *Modules*. In phase II you also get *Flux*, *Chantier* (shipyard) and *Étoile* (star).
 - **Right: the Production panel.** Every production method grouped by place (Berceau, the Moon, the star…). Each row shows the income, the share of the total and the next tier. The ×1 / ×10 / ×100 / Max buttons set how many you buy at once.
 - **Bottom left: phase objectives.** A short checklist that follows the real order of play.
 - **Floating tools (pins).** Each module can be pinned on the 3D view as a small floating window. Drag it anywhere. A pin is the exact same tool as the module's page, with no gameplay difference.

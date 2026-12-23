@@ -336,30 +336,43 @@ export function zap(size, near) {
     th.start(t, rand(0, 1.5)); th.stop(t + 2);
   }
 }
-// La graine se contracte : un souffle qui monte et s'aspire.
+// La tempête : cinq secondes de montée, un souffle et une note grave qui grimpent en tremblant.
+export function riser(near) {
+  if (!ok()) return;
+  const t = ctx.currentTime, k = 0.35 + 0.65 * near, D = 5, n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  bp.type = 'bandpass'; bp.Q.value = 1.6; bp.frequency.setValueAtTime(90, t); bp.frequency.exponentialRampToValueAtTime(1500, t + D);
+  n.loop = true; n.connect(bp).connect(g).connect(sfx); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.10 * k, t + D); g.gain.linearRampToValueAtTime(0.0001, t + D + 0.25); n.start(t); n.stop(t + D + 0.4);
+  for (const [f, v] of [[41, 0.16], [41.6, 0.14], [82, 0.05]]) {
+    const o = osc('sawtooth', f), lp = ctx.createBiquadFilter(), og = ctx.createGain(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(110, t); lp.frequency.exponentialRampToValueAtTime(700, t + D);
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.1, t + D); o.connect(lp).connect(og).connect(sfx);
+    og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(v * k, t + D); og.gain.linearRampToValueAtTime(0.0001, t + D + 0.3); o.start(t); o.stop(t + D + 0.4);
+  }
+}
+// Le cœur avale tout : un souffle qui s'aspire de plus en plus vite, puis plus rien.
 export function suck(near) {
   if (!ok()) return;
-  const t = ctx.currentTime, n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
-  bp.type = 'bandpass'; bp.Q.value = 3;
-  bp.frequency.setValueAtTime(150, t); bp.frequency.exponentialRampToValueAtTime(3500, t + 0.6);
+  const t = ctx.currentTime, D = 1.35, k = 0.4 + 0.6 * near, n = noise(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+  bp.type = 'bandpass'; bp.Q.value = 2.4; bp.frequency.setValueAtTime(180, t); bp.frequency.exponentialRampToValueAtTime(4200, t + D);
   n.connect(bp).connect(g).connect(sfx);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09 * (0.4 + 0.6 * near), t + 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
-  n.start(t); n.stop(t + 0.8);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13 * k, t + D * 0.94); g.gain.linearRampToValueAtTime(0.0001, t + D); n.start(t); n.stop(t + D + 0.1);
+  const o = osc('sine', 200), og = ctx.createGain(); o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(38, t + D); o.connect(og).connect(sfx); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.16 * k, t + D * 0.9); og.gain.linearRampToValueAtTime(0.0001, t + D); o.start(t); o.stop(t + D + 0.1);
 }
-// L'implosion : un fracas grave qui roule longtemps.
+// L'explosion : le claquement, le coup dans la poitrine, puis un fracas grave qui roule longtemps ; un second souffle quand le front passe.
 export function boom(near) {
   if (!ok()) return;
   const t = ctx.currentTime, k = 0.4 + 0.6 * near;
-  const n = noise(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
-  lp.type = 'lowpass'; lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(70, t + 3.5);
-  n.connect(lp).connect(g).connect(sfx);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3 * k, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 5);
-  n.start(t); n.stop(t + 5.2);
-  const s = osc('sine', 70), sg = ctx.createGain();
-  s.frequency.setValueAtTime(70, t); s.frequency.exponentialRampToValueAtTime(24, t + 3);
-  s.connect(sg).connect(sfx);
-  env(sg, t, 0.02, 0.3 * k, 4);
-  s.start(t); s.stop(t + 4.5);
+  const souffle = (t0, f0, f1, d, v) => { const n = noise(), lp = ctx.createBiquadFilter(), g = ctx.createGain(); n.loop = true; lp.type = 'lowpass'; lp.frequency.setValueAtTime(f0, t0); lp.frequency.exponentialRampToValueAtTime(f1, t0 + d * 0.7);
+    n.connect(lp).connect(g).connect(sfx); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v * k, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d); n.start(t0); n.stop(t0 + d + 0.1); };
+  souffle(t, 6000, 900, 0.5, 0.22); souffle(t, 2600, 55, 8, 0.32); souffle(t + 1.3, 700, 90, 2.6, 0.20);
+  for (const [f0, f1, d, v] of [[95, 26, 3.2, 0.36], [48, 19, 7, 0.26]]) { const s = osc('sine', f0), sg = ctx.createGain(); s.frequency.setValueAtTime(f0, t); s.frequency.exponentialRampToValueAtTime(f1, t + d * 0.7); s.connect(sg).connect(sfx); env(sg, t, 0.012, v * k, d); s.start(t); s.stop(t + d + 0.3); }
+}
+// La gorge s'ouvre : un accord large et doux qui monte du grave, comme une lumière qui se lève.
+export function ouvre(near) {
+  if (!ok()) return;
+  const t = ctx.currentTime, k = 0.35 + 0.65 * near;
+  [55, 82.4, 110, 164.8, 220, 277.2, 329.6, 440].forEach((f, i) => { for (const de of [-1.6, 1.9]) {
+    const o = osc(i < 3 ? 'triangle' : 'sine', f), g = ctx.createGain(), t0 = t + i * 0.32; o.detune.value = de * 3; o.connect(g).connect(sfx);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime((0.045 / (1 + i * 0.35)) * k, t0 + 2.4); g.gain.setValueAtTime((0.045 / (1 + i * 0.35)) * k, t0 + 3.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 8.5); o.start(t0); o.stop(t0 + 8.7); } });
 }
 
 // ---------------------------------------------------------------------------

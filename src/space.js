@@ -64,9 +64,10 @@ export const PORTS = 12, UNLOAD_T = 1, UNLOAD_PER_T = 0.5, LOAD_T = 2.5;
 // ---------- La ceinture : des rochers fixes (les mêmes pour le jeu et la scène), récoltés puis repoussés ----------
 export const BELT_N = 3600, BELT_SECT = 24, REGROW = 900; // un rocher récolté repousse au bout de 15 min
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export const BELT_R = 2.35; // rayon moyen (UA) : une bande étroite, entre Ferrum et Colosse
 export const BELT = (() => {
   const rnd = mulberry(20261223), a = new Float32Array(BELT_N), r = new Float32Array(BELT_N), y = new Float32Array(BELT_N), rich = new Float32Array(BELT_N);
-  for (let i = 0; i < BELT_N; i++) { a[i] = rnd() * Math.PI * 2; r[i] = 2.05 + (rnd() + rnd() + rnd() - 1.5) * 0.28; y[i] = rnd() - 0.5; rich[i] = 0.55 + rnd(); }
+  for (let i = 0; i < BELT_N; i++) { a[i] = rnd() * Math.PI * 2; r[i] = BELT_R + (rnd() + rnd() + rnd() - 1.5) * 0.12; y[i] = rnd() - 0.5; rich[i] = 0.55 + rnd(); }
   const sect = [...Array(BELT_SECT)].map(() => []);
   for (let i = 0; i < BELT_N; i++) sect[Math.floor(a[i] / (Math.PI * 2) * BELT_SECT) % BELT_SECT].push(i);
   return { a, r, y, rich, sect };
@@ -80,7 +81,7 @@ function pickRock(s) {
   for (let i = 0; i < BELT_N; i++) if (!taken.has(i) && !rockGone(s, i)) return { i, rich: BELT.rich[i] };
   return null;
 }
-const legOf = (rock) => { const i = rock.i ?? 0; return 0.75 + 0.5 * ((BELT.r[i] - 1.7) / 0.7) + 0.25 * Math.abs(Math.sin(BELT.a[i] / 2)); };
+const legOf = (rock) => { const i = rock.i ?? 0; return 0.75 + 0.5 * ((BELT.r[i] - BELT_R) * 2.3 + 0.35) / 0.7 + 0.25 * Math.abs(Math.sin(BELT.a[i] / 2)); };
 const plateT = (kind) => (kind.some((v) => v === 'e') ? BUILD_T * 1.2 : BUILD_T); // les plaques à éruption ont plus de pièces
 export const PROBE_COST = { mine: env('PM', 1.2e9), build: env('PB', 4e10) }; // le premier ; ×1,035 par sonde (des flottes d'une centaine)
 export const fleetMax = (k, has) => (k === 'mine' ? 60 + (has('minefleet') ? 40 : 0) : 30 + (has('buildfleet') ? 20 : 0));

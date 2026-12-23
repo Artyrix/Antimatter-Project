@@ -4,6 +4,7 @@
 // de sa zone ; quand une sonde l'assemble, ses tuiles apparaissent en vague depuis le centre, chacune en
 // trois images (ossature, à moitié couverte, presque finie), puis la plaque finie.
 import * as THREE from 'three';
+import { charger, Piece, pixels, tour } from './modeles3d.js';
 
 const TAU = Math.PI * 2;
 export const DW = 16, DH = 7, NCELL = DW * DH;
@@ -141,6 +142,7 @@ export class DysonSphere {
       list.sort((a, b) => V[b].dot(cd) - V[a].dot(cd));
       list.forEach((v, k) => { rank[v] = list.length > 1 ? k / (list.length - 1) : 0; slotOf[v] = Math.min(TILE_N - 1, Math.floor((k * TILE_N) / list.length)); });
     });
+    this.poseTuile = new Map(); // tuile → matrice du modèle
     const pos = [], nrm = [], uv = [], tile = [];
     const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), north = new THREE.Vector3(0, 1, 0);
     const GAP = 0.965; // un jour très fin entre deux tuiles
@@ -153,6 +155,7 @@ export class DysonSphere {
       const ang = (q) => { const d = q.clone().sub(n); return Math.atan2(d.dot(t2), d.dot(t1)); };
       const ring = adj[v].map((f) => cent[f]).sort((a, b) => ang(a) - ang(b));
       const m = ring.length;
+      this.poseTuile.set(v, tuileMatrice(n, ring, R));
       // Sommet le plus proche du « haut » de l'image : on cale les coins de l'image sur ceux de la tuile.
       let k0 = 0, best = -9;
       ring.forEach((p, k) => { const a = ang(p), s = Math.cos(a - Math.PI / 2); if (s > best) { best = s; k0 = k; } });
@@ -183,7 +186,7 @@ export class DysonSphere {
       uniforms: { uMap: { value: plateAtlas() }, uFlare: { value: 0 }, uTime: { value: 0 } } });
     const mesh = new THREE.Mesh(geo, this.mat);
     mesh.frustumCulled = false;
-    this.mesh.add(mesh);
+    this.mesh.add(mesh); this.plat = mesh; this.lots = null; this.nVu = 0;
     this.shown = 0;
     this.sig = '';
     this.mesh.visible = false;
@@ -224,6 +227,7 @@ export class DysonSphere {
       }
       const S = this.aStage.array, Ty = this.aType.array, Sh = this.aShow.array, vt = this.vTile;
       for (let k = 0; k < vt.length; k++) { const t = vt[k]; S[k] = this.tStage[t]; Ty[k] = this.tType[t]; Sh[k] = this.tShow[t]; }
+      this.aRanger = true;
       this.aStage.needsUpdate = this.aType.needsUpdate = this.aShow.needsUpdate = true;
     }
     if (sp) for (let c = 0; c < NCELL; c++) if (sp.built[c]) n++;
@@ -232,10 +236,69 @@ export class DysonSphere {
     this.mat.uniforms.uFlare.value += ((sp && sp.flare ? 1 : 0) - this.mat.uniforms.uFlare.value) * Math.min(1, dt * 3);
     this.mesh.visible = n > 0 || live > 0;
     this.mat.uniforms.uTime.value = time;
+    this.tuiles(time);
     this.mesh.rotation.y = time * 0.01;
     this.mesh.updateMatrixWorld();
   }
 }
+
+// Matrice d'une tuile : le modèle (hexagone de rayon 1, face solaire en +Y) est calé sur les coins de la case, cellules vers l'étoile.
+function tuileMatrice(n, ring, R) {
+  const N = n.clone().negate(), e1 = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), N).normalize(), e2 = new THREE.Vector3().crossVectors(N, e1);
+  const an = (p) => { const a = Math.atan2(p.dot(e2), p.dot(e1)); return a < -Math.PI / 6 ? a + TAU : a; };
+  const p = ring.map((q) => q.clone().sub(n)).sort((a, b) => an(a) - an(b)), m = p.length, U = new THREE.Vector3(), W = new THREE.Vector3();
+  p.forEach((q, j) => { U.addScaledVector(q, (2 / m) * Math.cos((j / m) * TAU)); W.addScaledVector(q, (2 / m) * Math.sin((j / m) * TAU)); });
+  const k = m === 5 ? 0.9 : 1, s = U.length() * R;
+  return new THREE.Matrix4().makeBasis(U.multiplyScalar(R * k), N.multiplyScalar(s), W.multiplyScalar(-R * k)).setPosition(n.clone().multiplyScalar(R));
+}
+// Les vraies tuiles : de près, chacune est une instance du modèle (ossature, un tiers, deux tiers, finie) ; de loin, le dessin plat suffit.
+const ETATS = [['ossature', 'c1', 'c2', 'continue'], ['ossature', 'e1', 'e2', 'eruption']], STRIES = [new THREE.Color('#40bfe6'), new THREE.Color('#ff7a29')];
+DysonSphere.prototype.tuiles = function (time) {
+  const vu = this.mesh.visible && pixels(this.R * this.mesh.scale.x, ZERO) > 260;
+  if (vu && !this.appel) {
+    this.appel = true;
+    charger('tuiles_sphere_l').then((s) => {
+      if (!s) return; this.lots = {}; const n = this.poseTuile.size; this.uStrie = { value: 0 }; this.lueurs = []; this.cellules = [];
+      for (const e of new Set(ETATS.flat())) {
+        this.lots[e] = []; const src = s.getObjectByName(e);
+        src.traverse((o) => {
+          if (!o.isMesh) return; let mt = o.material;
+          if (mt.name.startsWith('solar')) { // cellules vues depuis l'étoile : sans ce réglage, son reflet les délave en brun
+            const cont = mt.name === 'solar'; mt = mt.clone(); mt.metalnessMap = mt.roughnessMap = null; mt.metalness = 0; mt.roughness = 0.62; mt.envMapIntensity = 0.3;
+            mt.emissiveMap = mt.map; mt.emissive = new THREE.Color('#ffffff'); this.cellules.push({ mt, cont }); // si près de l'étoile, les cellules sont inondées de lumière
+          } else if (mt.name === 'metal' || mt.name === 'steel') { // cadres : éclairés en plein par l'étoile
+            mt = mt.clone(); mt.metalnessMap = mt.roughnessMap = null; mt.metalness = 0.15; mt.roughness = 0.6; mt.color.set(mt.name === 'metal' ? '#c8ccd4' : '#7d838e');
+          } else if (mt.name.startsWith('l_')) { // stries du dos : elles ondulent, et virent à l'ambre pendant une éruption
+            mt = mt.clone(); mt.emissiveIntensity = 0.5; this.lueurs.push(mt);
+            mt.onBeforeCompile = (sh) => {
+              sh.uniforms.uT = this.uStrie;
+              sh.vertexShader = 'varying vec3 vMonde;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vMonde = (modelMatrix * instanceMatrix * vec4(transformed, 1.)).xyz;');
+              sh.fragmentShader = 'uniform float uT; varying vec3 vMonde;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= .35 + .65 * (.5 + .5 * sin(dot(vMonde, vec3(.11, .07, -.09)) - uT * .9));');
+            };
+          }
+          const im = new THREE.InstancedMesh(o.geometry, mt, n); im.frustumCulled = false; im.count = 0; im.visible = false; this.mesh.add(im); this.lots[e].push({ im, m: o.matrixWorld.clone() });
+        });
+      }
+      this.aRanger = true;
+    });
+  }
+  const vrai = vu && !!this.lots; this.plat.visible = !vrai;
+  if (!this.lots) return;
+  if (vrai && this.aRanger) {
+    this.aRanger = false; const c = {}; for (const e in this.lots) c[e] = 0;
+    for (const [t, m] of this.poseTuile) {
+      if (!this.tShow[t]) continue; const e = ETATS[this.tType[t] ? 1 : 0][this.tStage[t]];
+      for (const l of this.lots[e]) l.im.setMatrixAt(c[e], MT.multiplyMatrices(m, l.m)); c[e]++;
+    }
+    for (const e in this.lots) for (const l of this.lots[e]) { l.im.count = c[e]; l.im.instanceMatrix.needsUpdate = true; }
+  }
+  for (const e in this.lots) for (const l of this.lots[e]) l.im.visible = vrai && l.im.count > 0;
+  this.uStrie.value = time;
+  // Pendant une éruption, les tuiles à éruption s'illuminent et les autres baissent.
+  const fl = this.mat.uniforms.uFlare.value; for (const c of this.cellules) c.mt.emissiveIntensity = c.cont ? 1.7 - 1.2 * fl : 1.3 + 4 * fl;
+  for (const m of this.lueurs) m.emissive.lerpColors(STRIES[0], STRIES[1], this.mat.uniforms.uFlare.value);
+};
+const ZERO = new THREE.Vector3(), MT = new THREE.Matrix4();
 
 // ---------------------------------------------------------------------------
 // Chantier spatial : une station en orbite inclinée autour de l'étoile. Le niveau 1 est une
@@ -249,9 +312,6 @@ export class Shipyard {
     this.pivot = new THREE.Group();
     this.pivot.rotation.set(0.48, 0, 0.22); // plan d'orbite incliné, différent de celui des planètes
     scene.add(this.pivot);
-    // Lumière de l'étoile, de portée courte : elle n'éclaire que les abords du chantier (pas les stations de Berceau).
-    this.light = new THREE.PointLight('#fff1dc', 2.4, orbitR * 0.3, 0);
-    scene.add(this.light);
     this.group = new THREE.Group();
     this.pivot.add(this.group);
     const metal = new THREE.MeshStandardMaterial({ color: '#c4cbd6', metalness: 0.45, roughness: 0.45, emissive: '#1c222c' });
@@ -287,6 +347,8 @@ export class Shipyard {
       const h = add(this.lv3, new THREE.CircleGeometry(S * 0.2, 6), new THREE.MeshStandardMaterial({ color: '#ffe08c', metalness: 0.4, roughness: 0.5, emissive: '#2a1e08', side: THREE.DoubleSide }), 0, S * 0.25, -S * 0.75 - k * S * 0.45, 0, 0, Math.PI / 2);
       h.rotation.y = Math.PI / 2;
     }
+    // Le vrai modèle : même place, mêmes trois niveaux.
+    this.modele = new Piece('chantier_spatial', { echelle: S * 0.052 }); this.group.add(this.modele); this.t = 0;
     // Orbite : un fin tracé dans le plan incliné.
     const pts = []; for (let k = 0; k <= 128; k++) { const a = (k / 128) * TAU; pts.push(new THREE.Vector3(Math.cos(a) * orbitR, 0, Math.sin(a) * orbitR)); }
     this.orbit = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#6fe8ff', transparent: true, opacity: 0, depthWrite: false }));
@@ -299,19 +361,27 @@ export class Shipyard {
     this.lv = lv;
     this.pivot.visible = lv > 0;
     if (!lv) return;
-    const a = 1.1 + orbitTime * TAU / 420;
+    const a = 1.1 + orbitTime * TAU / 663;
     this.group.position.set(Math.cos(a) * this.orbitR, 0, Math.sin(a) * this.orbitR);
     this.group.rotation.y += dt * 0.05;
-    this.lv2.visible = lv >= 2; this.lv3.visible = lv >= 3;
-    this.orbit.material.opacity = 0.06 + 0.24 * mapBlend;
+    this.orbit.material.opacity = 0.3 * mapBlend;
     this.pivot.updateMatrixWorld();
     this.group.getWorldPosition(this.pos);
-    this.light.position.copy(this.pos).multiplyScalar(0.9); // posée côté étoile : elle éclaire comme elle
+    // De près, le vrai modèle ; en point sur la carte, l'ancien dessin suffit.
+    this.t += dt; const px = pixels(this.size * 2 * this.group.scale.x, this.pos), M = this.modele;
+    if (px > 12) M.demander();
+    const vrai = M.pret && px > 12; M.visible = vrai;
+    this.lv1.visible = !vrai; this.lv2.visible = !vrai && lv >= 2; this.lv3.visible = !vrai && lv >= 3;
+    if (!vrai) return;
+    M.noeud('n2').visible = lv >= 2; M.noeud('n3').visible = lv >= 3;
+    P1.set(0, 0, 1.6 * Math.sin(this.t * 0.4)); P2.set(0, 0, 1.6 * Math.sin(this.t * 0.3 + 2));
+    M.poser({ n1_anneau: tour(0, 1, 0, this.t * 0.12), n3_pont1: P1, n3_pont2: P2 });
   }
   // Un quai de départ propre à chaque sonde : les trajets ne partent pas tous du même point.
   port(lane, out) {
-    const a = lane * 2.39996, r = this.size * 0.9;
-    out.set(Math.cos(a) * r, Math.sin(lane * 1.7) * this.size * 0.4, Math.sin(a) * r);
+    const a = lane * 2.39996, T = this.size * this.group.scale.x, r = T * (1.3 + 0.12 * (lane % 4)); // en attente autour de la station, à distance des ailes et des quais
+    out.set(Math.cos(a) * r, Math.sin(lane * 1.7) * T * 0.4, Math.sin(a) * r);
     return out.applyQuaternion(this.pivot.quaternion).add(this.pos);
   }
 }
+const P1 = new THREE.Vector3(), P2 = new THREE.Vector3();

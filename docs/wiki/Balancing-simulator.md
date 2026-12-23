@@ -25,4 +25,4 @@ Balance constants can be overridden from the environment without editing the cod
 | `COST` | JSON of per-research cost overrides | `{}` |
 | `P2X` | phase II price and production scale | 30 |
 
-The current targets: phase I about 3 h 40, phase II about 6 h 40, wormhole about 9 h.
+The current targets: phase I about 3 h 40, phase II ends about 9 h 20, wormhole about 10 h.

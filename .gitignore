@@ -4,3 +4,8 @@ _bg.png
 _choix*.json
 _saves/
 /_maquettes/
+modeles/tex/
+modeles/blend/
+__pycache__/
+/modeles/*
+!/modeles/jeu/

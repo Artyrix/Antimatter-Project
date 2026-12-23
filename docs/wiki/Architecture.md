@@ -17,7 +17,8 @@ Plain HTML and native ES modules. No framework, no bundler, no build step.
 | `automation.js` | Automatable tasks, crews, upgrade levels. |
 | `objectives.js`, `guide.js` | Phase objectives and the step-by-step guide. |
 | `feats.js` | Achievements and categories. |
-| `survey.js`, `belt.js`, `dyson.js` | Phase II mini-games. |
+| `survey.js`, `space.js`, `sphere3d.js` | Phase II: exploration survey, shipyard, probe fleets, Dyson sphere, megastructures. |
+| `astres.js`, `soleil.js`, `trou.js`, `modeles3d.js` | Planets, star, wormhole, and the glTF models of stations and probes. |
 | `ui.js` | All 2D interface: panels, pages, pins, canvas tools, toasts. |
 | `float.js` | Draggable floating windows (pins). |
 | `audio.js`, `music.js` | Synthesised sound effects (Web Audio) and background music. |
@@ -29,5 +30,5 @@ Plain HTML and native ES modules. No framework, no bundler, no build step.
 
 - **Every module tool is one function** that draws into a canvas. It is used both by the floating pin and by the module page, so they can never differ.
 - **Module logic is pure** (`systems.js`, `vacuum.js`…): functions of the state with no DOM access. The same code runs in the browser and in the [[Balancing simulator|Balancing-simulator]].
-- **Everything is procedural.** There are no image, model or sound files. Textures, sky and sounds are generated at runtime.
+- **Procedural worlds, real models.** Planets, star, sky, wormhole and sounds are generated at runtime. Stations, probes and megastructures are glTF models (`modeles/jeu/`), built by Blender scripts (`tools/modeles/`) and loaded on demand.
 - **The UI fits the window.** No page scrolls; large content goes into tabs.

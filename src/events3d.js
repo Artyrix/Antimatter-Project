@@ -111,7 +111,7 @@ export class SkyEvents {
       // Trajectoire : au loin dans le ciel (vues locales), ou autour de l'étoile (carte, vue de l'étoile).
       const s = lifeP * 2 - 1;
       let vel;
-      if (ctx.local) {
+      if (ctx.local || ctx.loin) {
         if (!ev.dirs || ev.dirs.cam !== 'local') {
           // Tracée à travers le champ de vision du moment, puis fixe dans le ciel.
           const f = new THREE.Vector3(); cam.getWorldDirection(f);
@@ -165,6 +165,7 @@ export class SkyEvents {
       const R2 = lifeP < 0.45 ? H * 0.8 : H * 0.9 + (lifeP - 0.45) * 3; // suit l'arche, puis le nuage éjecté
       const rr = ctx.sunR * (1 + Math.min(R2, 2.2));
       pos.copy(ctx.sunCenter).addScaledVector(r, Math.cos(this.flare.a) * rr).addScaledVector(u, Math.sin(this.flare.a) * rr);
+      if (ctx.sommet) pos.copy(ctx.sommet); // la tempête est fixée à l'étoile : le point à cliquer aussi
       if (ctx.local) {
         // Vu d'un astre, l'étoile n'est qu'un petit disque : on montre le jet de plasma qui s'en échappe et l'éclat du disque.
         const out = pos.clone().sub(ctx.sunCenter).normalize();
