@@ -36,7 +36,8 @@ function plateAtlas() {
   const corner = (ox, oy, j, k = 1) => { const a = Math.PI / 2 + (j * Math.PI) / 3; return [ox + T / 2 + Math.cos(a) * (T / 2) * k, oy + T / 2 - Math.sin(a) * (T / 2) * k]; };
   const hex = (ox, oy, k = 1) => { x.beginPath(); for (let j = 0; j < 6; j++) { const [px, py] = corner(ox, oy, j, k); j ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
   // continu : feuille dorée (comme les isolants des sondes) ; à éruption : cellules graphite à reflets glacier.
-  const COL = [['#d9aa4c', '#4a3414', '#7a5820'], ['#86cfe0', '#0c1118', '#1a2836']];
+  // Face intérieure (tournée vers l'étoile) : cellules photovoltaïques. Continu : bleu nuit à grille argent ; à éruption : brun sombre à grille cuivre.
+  const COL = [['#8b939e', '#0a1322', '#122238'], ['#8f8579', '#17120d', '#261d14']];
   for (let row = 0; row < 2; row++) {
     const [rim, cell, cellHi] = COL[row];
     for (let st = 0; st < 4; st++) {
@@ -52,7 +53,7 @@ function plateAtlas() {
           x.fillRect(ox + gx * w + 2, oy + gy * w + 2, w - 4, w - 4);
         }
       }
-      x.strokeStyle = st === 3 ? 'rgba(190,200,215,.25)' : '#9aa3b0'; x.lineWidth = st === 3 ? 2 : 5;
+      x.strokeStyle = st === 3 ? (row ? 'rgba(170,120,70,.45)' : 'rgba(170,185,205,.4)') : '#9aa3b0'; x.lineWidth = st === 3 ? 1.5 : 5;
       x.beginPath();
       for (let j = 0; j < 3; j++) { const [ax, ay] = corner(ox, oy, j), [bx, by] = corner(ox, oy, j + 3); x.moveTo(ax, ay); x.lineTo(bx, by); }
       x.stroke();
@@ -90,14 +91,29 @@ void main(){
   gl_Position=aShow<0.5 ? vec4(2.0,2.0,2.0,1.0) : projectionMatrix*viewMatrix*w;
 }`;
 const PLATE_FS = /* glsl */`
-uniform sampler2D uMap; uniform float uFlare;
+uniform sampler2D uMap; uniform float uFlare; uniform float uTime;
 varying vec2 vUv; varying float vStage; varying float vType; varying vec3 vN; varying vec3 vW;
 void main(){
-  vec3 col=texture2D(uMap, vec2((vUv.x+vStage)/4.0, (vUv.y+(1.0-vType))/2.0)).rgb;
-  bool back=dot(vN, cameraPosition-vW)>0.0; // vu de l'extérieur : le dos des tuiles
-  if(back) col*=0.62;
-  float on = vStage>2.5 ? (vType<0.5 ? 1.0-0.8*uFlare : uFlare) : 0.0;
-  col+= on*(vType<0.5 ? vec3(0.22,0.15,0.04) : vec3(0.05,0.22,0.28))*(back?0.4:1.0);
+  vec3 tex=texture2D(uMap, vec2((vUv.x+vStage)/4.0, (vUv.y+(1.0-vType))/2.0)).rgb;
+  bool outside=dot(vN, cameraPosition-vW)>0.0; // la normale pointe vers l'extérieur
+  vec3 col;
+  if(outside && vStage>2.5){
+    // Dos des panneaux : tôle de radiateur gris sombre, et de fines stries lumineuses qui ondulent lentement.
+    // Bleu froid d'ordinaire, elles virent à l'ambre pendant une éruption.
+    float lum=dot(tex,vec3(0.33));
+    col=vec3(0.085,0.09,0.105)*(0.75+0.6*lum);
+    float rim=smoothstep(0.42,0.5,length(vUv-0.5));
+    col+=vec3(0.05)*rim;
+    float l1=exp(-pow((vUv.y-0.36)*55.0,2.0)), l2=exp(-pow((vUv.y-0.64)*55.0,2.0));
+    float wave=0.5+0.5*sin(dot(vW,vec3(0.11,0.07,-0.09))-uTime*0.9);
+    vec3 sc=mix(vec3(0.20,0.55,0.75),vec3(1.0,0.48,0.16),uFlare);
+    col+=sc*(l1+l2)*(0.10+0.22*wave)*(0.6+0.8*uFlare);
+  } else {
+    col=tex;
+    if(outside) col*=0.55; // en chantier, vu de dehors
+    float on = vStage>2.5 ? (vType<0.5 ? 1.0-0.8*uFlare : uFlare) : 0.0;
+    col+= on*(vType<0.5 ? vec3(0.03,0.07,0.13) : vec3(0.16,0.08,0.03));
+  }
   gl_FragColor=vec4(col,1.0);
 }`;
 
@@ -164,7 +180,7 @@ export class DysonSphere {
     this.tileCell = tileCell; this.rank = rank; this.nTiles = nV;
     this.tStage = new Float32Array(nV); this.tType = new Float32Array(nV); this.tShow = new Float32Array(nV);
     this.mat = new THREE.ShaderMaterial({ vertexShader: PLATE_VS, fragmentShader: PLATE_FS, side: THREE.DoubleSide,
-      uniforms: { uMap: { value: plateAtlas() }, uFlare: { value: 0 } } });
+      uniforms: { uMap: { value: plateAtlas() }, uFlare: { value: 0 }, uTime: { value: 0 } } });
     const mesh = new THREE.Mesh(geo, this.mat);
     mesh.frustumCulled = false;
     this.mesh.add(mesh);
@@ -215,6 +231,7 @@ export class DysonSphere {
     this.shown = n;
     this.mat.uniforms.uFlare.value += ((sp && sp.flare ? 1 : 0) - this.mat.uniforms.uFlare.value) * Math.min(1, dt * 3);
     this.mesh.visible = n > 0 || live > 0;
+    this.mat.uniforms.uTime.value = time;
     this.mesh.rotation.y = time * 0.01;
     this.mesh.updateMatrixWorld();
   }

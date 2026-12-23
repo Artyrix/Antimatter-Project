@@ -35,9 +35,9 @@ export const spSpeed = (s) => spLv(s);
 // La sphère dépliée en hexagones (16 × 7, refermée en longitude). Chaque case : vide, panneau continu (c) ou à éruption (e).
 export const DW = 16, DH = 7, NCELL = DW * DH;
 export const PLATES = {
-  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 200, sil: 160, glace: 40 },
+  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 300, sil: 240, glace: 60 },
     desc: 'Il capte la lumière de l\'étoile en continu, mais rien pendant une éruption (il se met à l\'abri).' },
-  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 160, rare: 160, glace: 80 },
+  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 240, rare: 240, glace: 120 },
     desc: 'Il ne capte rien d\'ordinaire, mais encaisse les éruptions : un gros pic d\'énergie à chacune.' },
 };
 export const PLATE_IDS = Object.keys(PLATES);
@@ -165,6 +165,8 @@ export function oreNeed(s) {
 export function energyOf(s, has) {
   let nc = 0, ne = 0;
   for (const b of s.sp.built) { if (b === 'c') nc++; else if (b === 'e') ne++; }
+  // Les tuiles déjà soudées d'une plaque en cours captent déjà leur part.
+  const tl = s.sp.tiles || {}; for (const i in tl) { const v = s.sp.plan[i], q = popc(tl[i]) / TILE_N; if (s.sp.built[i]) continue; if (v === 'c') nc += q; else if (v === 'e') ne += q; }
   const fl = s.sp.fl.left > 0, kc = has('panelc') ? 1.5 : 1, ke = has('panele') ? 1.5 : 1;
   const flareK = fl ? Math.sin(Math.PI * Math.min(1, 1 - s.sp.fl.left / FL_LEN)) * 0.5 + 0.75 : 0; // l'éruption monte puis retombe
   return { E: fl ? ne * P_FLARE * ke * flareK : nc * P_CONT * kc * activity(s), nc, ne, fl };
@@ -230,50 +232,76 @@ export function tickSpace(s, dt, has) {
     else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; const mb = sp.minedBy || (sp.minedBy = {}); mb[m.ore] = (mb[m.ore] || 0) + m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
     changed = true;
   }
-  // Constructeurs : une tuile par voyage. La sonde prend au quai le minerai d'une tuile de la prochaine case du plan,
-  // va la souder à sa place exacte, revient, recommence. Plusieurs sondes travaillent sur une même case (8 au plus),
-  // chacune sur sa tuile.
+  // Constructeurs : la sonde charge au quai le minerai de quelques tuiles (CARRY) d'un même type de panneau, part souder
+  // une tuile au hasard sur la sphère (là où le plan en demande), puis, tant qu'il lui reste du minerai, file vers une
+  // autre tuile au hasard ; à vide, elle rentre. Chaque tuile a sa place exacte ; 8 sondes au plus sur une même case.
   const prog = sp.prog || (sp.prog = {}), tiles = sp.tiles || (sp.tiles = {});
-  const fT = 1 / TILE_N;
+  const fT = 1 / TILE_N, CARRY = has('doubleplate') ? 6 : 3;
   let todo = null;
+  const workMap = () => {
+    const work = {}, used = {};
+    for (const x of sp.builders) if (x.st !== 'dock' && x.st !== 'back' && x.cells && x.cells.length) { const c = x.cells[0]; work[c] = (work[c] || 0) + 1; if (x.slot !== undefined) (used[c] = used[c] || new Set()).add(x.slot); }
+    return { work, used };
+  };
+  const freeSlots = (i, used) => { const m = tiles[i] || 0, out = []; for (let q = 0; q < TILE_N; q++) if (!(m & (1 << q)) && !(used[i] && used[i].has(q))) out.push(q); return out; };
+  const pickTile = (kind) => {
+    todo = todo || pending(s);
+    const { work, used } = workMap();
+    const cand = todo.filter((i) => sp.plan[i] === kind && (work[i] || 0) < 8 && freeSlots(i, used).length);
+    if (!cand.length) return null;
+    const i = cand[Math.floor(Math.random() * cand.length)], fs = freeSlots(i, used);
+    return { i, slot: fs[Math.floor(Math.random() * fs.length)] };
+  };
+  const tileOre = (v, n) => { const part = {}; for (const [o, q] of Object.entries(PLATES[v].ore)) part[o] = q * fT * n; return part; };
   for (const b of sp.builders) {
     if (b.st === 'dock') {
       if (busy >= PORTS) continue; // les postes du quai sont pris
       todo = todo || pending(s);
-      const work = {}, used = {};
-      for (const x of sp.builders) if (x.st !== 'dock' && x.st !== 'back' && x.cells && x.cells.length) { const c = x.cells[0]; work[c] = (work[c] || 0) + 1; if (x.slot !== undefined) (used[c] = used[c] || new Set()).add(x.slot); }
-      let pick = null, slot = 0;
-      for (const i of todo.slice(0, 40)) {
-        if ((work[i] || 0) >= 8) continue;
-        const v = sp.plan[i];
-        if (!v) { if (!work[i]) pick = i; if (pick !== null) break; continue; } // retirer un panneau : rien à porter
-        const m = tiles[i] || 0; slot = -1;
-        for (let k = 0; k < TILE_N; k++) if (!(m & (1 << k)) && !(used[i] && used[i].has(k))) { slot = k; break; }
-        if (slot < 0) continue; // toutes ses tuiles sont faites ou en cours
-        const ore = PLATES[v].ore;
-        if (Object.entries(ore).every(([o, n]) => s.ore[o] >= n * fT - 1e-9)) pick = i;
-        break; // on suit l'ordre du plan : sans minerai pour la tuile suivante, on attend
+      if (!todo.length) continue;
+      // Un panneau à retirer : un voyage, rien à porter.
+      const { work } = workMap();
+      const rm = todo.find((i) => !sp.plan[i] && !work[i]);
+      if (rm !== undefined) { b.cells = [rm]; b.kind = [0]; b.f = 1; b.slot = undefined; b.carry = 0; busy++; b.st = 'load'; b.left = b.dur = LOAD_T * 0.3; changed = true; todo = null; continue; }
+      // Type de panneau : au hasard parmi ceux que le plan demande et dont on a le minerai d'au moins une tuile.
+      const opts = [];
+      for (const v of PLATE_IDS) {
+        const n = todo.filter((i) => sp.plan[i] === v).length; if (!n) continue;
+        let cap = Infinity; for (const [o, q] of Object.entries(PLATES[v].ore)) cap = Math.min(cap, Math.floor(s.ore[o] / (q * fT) + 1e-9));
+        if (cap >= 1) opts.push({ v, n, cap });
       }
-      if (pick === null) { if (todo.length) sp.waitB += dt; continue; }
-      const v = sp.plan[pick];
-      if (v) { const part = {}; for (const [o, n] of Object.entries(PLATES[v].ore)) part[o] = n * fT; payOre(s, part); }
-      b.cells = [pick]; b.kind = [v]; b.f = v ? fT : 1; b.slot = v ? slot : undefined; todo = null;
-      busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (v ? 0.6 : 0.3); changed = true;
+      if (!opts.length) { sp.waitB += dt; continue; }
+      let r = Math.random() * opts.reduce((a, o) => a + o.n, 0), ch = opts[0];
+      for (const o of opts) { if ((r -= o.n) <= 0) { ch = o; break; } }
+      const t = pickTile(ch.v); if (!t) continue;
+      const carry = Math.min(CARRY, ch.cap);
+      payOre(s, tileOre(ch.v, carry));
+      b.cells = [t.i]; b.kind = [ch.v]; b.f = fT; b.slot = t.slot; b.carry = carry; todo = null;
+      busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (0.4 + 0.2 * carry); changed = true;
       continue;
     }
     b.left -= dt;
     if (b.left > 0) continue;
     if (b.st === 'load') { busy--; b.st = 'go'; b.left = b.dur = LEG_BUILD * k * (0.85 + 0.3 * Math.abs(Math.sin(b.cells[0] * 0.37))); } // la distance jusqu'à la case
-    else if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind[0] ? WELD_T * (b.kind[0] === 'e' ? 1.2 : 1) : 6; } // soudure de la tuile
+    else if (b.st === 'go' || b.st === 'hop') { b.st = 'build'; b.left = b.dur = b.kind[0] ? WELD_T * (b.kind[0] === 'e' ? 1.2 : 1) : 6; } // soudure de la tuile
     else if (b.st === 'build') {
       const i = b.cells[0], v = b.kind[0];
-      if (!v) sp.built[i] = 0;
+      if (!v) { sp.built[i] = 0; b.carry = 0; }
       else if (sp.plan[i] === v && b.slot !== undefined) {
         tiles[i] = (tiles[i] || 0) | (1 << b.slot);
         prog[i] = popc(tiles[i]) / TILE_N;
         if (prog[i] >= 0.999) { sp.built[i] = v; sp.made++; delete prog[i]; delete tiles[i]; }
+        b.carry = Math.max(0, (b.carry || 1) - 1);
       }
-      b.last = i; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = []; b.f = 0; b.slot = undefined;
+      b.last = i; b.lastSlot = b.slot;
+      const nx = v && b.carry > 0 ? (todo = null, pickTile(v)) : null;
+      if (nx) {
+        // Il reste du minerai : la sonde file vers une autre tuile, au hasard.
+        b.from = { i, slot: b.slot }; b.cells = [nx.i]; b.slot = nx.slot; b.st = 'hop';
+        b.left = b.dur = 3 + 5 * Math.min(1, Math.abs(nx.i - i) / NCELL * 2);
+      } else {
+        if (v && b.carry > 0) { const back = tileOre(v, b.carry); for (const o in back) s.ore[o] += back[o]; } // rien à faire : le minerai revient au stock
+        b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = []; b.f = 0; b.slot = undefined; b.carry = 0;
+      }
     } else b.st = 'dock';
     changed = true;
   }

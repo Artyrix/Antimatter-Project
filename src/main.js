@@ -103,8 +103,9 @@ function flights3d() {
   state.sp.builders.forEach((b, i) => {
     const cell = b.st === 'back' ? b.last : b.cells && b.cells[0];
     if (b.st === 'dock' || b.st === 'load' || cell == null) { out.push({ k: 'dyson', from: 'yard', dock: true, lane: 100 + i, p: 0 }); return; }
-    const f = { k: 'dyson', from: 'yard', cell, lane: 100 + i };
+    const f = { k: 'dyson', from: 'yard', cell, slot: b.st === 'back' ? b.lastSlot : b.slot, lane: 100 + i };
     if (b.st === 'go') out.push({ ...f, p: prog(b) });
+    else if (b.st === 'hop' && b.from) out.push({ ...f, fromCell: b.from.i, fromSlot: b.from.slot, p: prog(b) }); // d'une tuile à la suivante
     else if (b.st === 'build') out.push({ ...f, p: 1, hold: true, work: b.slot ?? 0 });
     else out.push({ ...f, p: 1 - prog(b), back: true });
   });

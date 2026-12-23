@@ -850,12 +850,12 @@ export function update(dt, vis, extra = {}) {
   // Sondes : départ d'un quai du chantier (ou de Berceau avant lui), arrivée sur un monde, un secteur de la ceinture ou une case de la sphère.
   const fl3 = [];
   for (const f of extra.flights || []) {
-    const from = f.from === 'yard' && yard.lv > 0 ? yard.port(f.lane || 0, new THREE.Vector3()) : home.group.position.clone();
+    const from = f.fromCell !== undefined ? dyson.workPos(f.fromCell, f.fromSlot ?? 0, new THREE.Vector3()).multiplyScalar(1.045) : f.from === 'yard' && yard.lv > 0 ? yard.port(f.lane || 0, new THREE.Vector3()) : home.group.position.clone();
     let to;
     if (f.dock) to = from;
     else if (f.cell !== undefined && f.hold) to = dyson.workPos(f.cell, f.work || 0, new THREE.Vector3());
     else if (f.rock) { beltPts.updateMatrixWorld(); to = beltLocal(f.rock.i, new THREE.Vector3()).applyMatrix4(beltPts.matrixWorld); }
-    else if (f.cell !== undefined) to = dyson.cellPos(f.cell, new THREE.Vector3());
+    else if (f.cell !== undefined) to = f.slot !== undefined ? dyson.workPos(f.cell, f.slot, new THREE.Vector3()).multiplyScalar(1.045) : dyson.cellPos(f.cell, new THREE.Vector3());
     else if (bodies[f.to]) to = bodies[f.to].group.position.clone();
     else continue;
     fl3.push({ ...f, from, to });

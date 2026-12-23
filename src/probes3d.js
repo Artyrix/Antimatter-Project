@@ -99,7 +99,8 @@ export class ProbeFlights {
       const o = obs[n], R2 = o.r * 1.6; vP2.subVectors(out, o.p); const l = vP2.length();
       if (l < R2) {
         // la cible est sur l'obstacle (une case de la sphère, une planète) : la sonde s'en approche à la fin du trajet
-        const atB = o.p.distanceTo(B) < R2 ? 1 - THREE.MathUtils.smoothstep(s, 0.7, 1) : 1;
+        let atB = o.p.distanceTo(B) < R2 ? 1 - THREE.MathUtils.smoothstep(s, 0.7, 1) : 1;
+        if (o.p.distanceTo(A) < R2) atB *= THREE.MathUtils.smoothstep(s, 0, 0.3); // départ posé sur l'obstacle (d'une tuile à l'autre)
         if (atB <= 0) continue;
         if (l < 1e-6) vP2.set(0, 1, 0); else vP2.divideScalar(l);
         out.copy(o.p).addScaledVector(vP2, l + (atB * 0.625 * (R2 - l) * (R2 - l)) / R2);

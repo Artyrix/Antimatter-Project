@@ -2353,8 +2353,8 @@ const worldName = (w) => (w === 'planet' ? 'Berceau' : w === 'moon' ? 'Lune' : P
 // Énergie de l'étoile dans la barre du haut : la valeur et sa courbe (3 min, une mesure par seconde).
 const enLog = [];
 function topEnergy() {
-  const sp = state.sp, on = !!sp && builtCount(state) > 0;
-  const el = $('#topen'); if (el.hidden === on) el.hidden = !on;
+  const sp = state.sp, on = !!sp && (builtCount(state) > 0 || Object.keys(sp.tiles || {}).length > 0);
+  const el = $('#topen'); if (el.hidden === on) { el.hidden = !on; document.body.classList.toggle('has-en', on); }
   if (!on) return;
   const t = state.playTime || 0;
   if (!enLog.length || t - enLog[enLog.length - 1].t >= 1) { enLog.push({ t, e: sp.E || 0 }); while (enLog.length > 180) enLog.shift(); }
