@@ -398,3 +398,28 @@ export function sunFlare(near) {
   n.connect(lp).connect(g).connect(sfx);
   n.start(t, rand(0, 1.5)); n.stop(t + dur + 0.1);
 }
+
+// ---------------------------------------------------------------------------
+// Soudure des plaques de la sphère : un souffle aigu et doux (le jet du laser) sur un bourdonnement grave,
+// qui enfle et retombe lentement. Fondu continu : ni clic ni crépitement. level : 0 à 1 (proximité × sondes au travail).
+// ---------------------------------------------------------------------------
+let weldG = null;
+function ensureWeld() {
+  if (weldG || !ctx) return;
+  weldG = ctx.createGain(); weldG.gain.value = 0;
+  const n = noise(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+  bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.2;
+  lfo(bp.frequency, 0.31, 500); ng.gain.value = 0.5; lfo(ng.gain, 0.23, 0.25);
+  n.connect(bp).connect(ng).connect(weldG);
+  const h = osc('triangle', 118), hl = ctx.createBiquadFilter(), hg = ctx.createGain();
+  hl.type = 'lowpass'; hl.frequency.value = 600; hg.gain.value = 0.35; lfo(h.frequency, 0.4, 4);
+  h.connect(hl).connect(hg).connect(weldG);
+  weldG.connect(sfx);
+  n.start(); h.start();
+}
+export function weld(level) {
+  if (!ok()) return;
+  if (level <= 0.001 && !weldG) return;
+  ensureWeld();
+  weldG.gain.setTargetAtTime(0.05 * level, ctx.currentTime, 0.35);
+}

@@ -23,6 +23,7 @@ function tex(draw, size = 64) {
   draw(c.getContext('2d'), size);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+// Niveau du son de soudure : sondes au travail près de la caméra (0 à 1).
 // Silhouette vue de dessus (nez vers le haut) : corps, deux ailes de panneaux, la tuyère en bas.
 const BODY = tex((x, S) => {
   x.translate(S / 2, S / 2);
@@ -44,6 +45,7 @@ export class ProbeFlights {
   constructor(scene) {
     this.group = new THREE.Group(); scene.add(this.group);
     this.items = [];
+    this.welds = []; // points en cours de soudure (pour le son)
     for (let i = 0; i < MAX; i++) {
       const body = new THREE.Sprite(new THREE.SpriteMaterial({ map: BODY, transparent: true, depthWrite: false }));
       const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: FLAME, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -53,26 +55,58 @@ export class ProbeFlights {
       const trail = new THREE.Line(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       trail.frustumCulled = false;
       body.visible = flame.visible = trail.visible = false;
-      this.group.add(trail, flame, body); this.items.push({ body, flame, trail });
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      const laser = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: '#ffd9a0', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      laser.frustumCulled = false;
+      const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: '#fff0c8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      laser.visible = spark.visible = false;
+      this.group.add(trail, flame, body, laser, spark); this.items.push({ body, flame, trail, laser, spark });
     }
   }
-  // Courbe du couloir (cubique) : elle s'écarte de la ligne droite d'un côté et en hauteur, selon le numéro de la sonde.
+  // Trajet autour de l'étoile : la direction tourne (de A vers B) pendant que la distance à l'étoile glisse de l'une à
+  // l'autre ; la sonde ne passe donc jamais à travers l'étoile ni la sphère. Chaque couloir a sa hauteur et son écart,
+  // et les obstacles (planètes, sphère) repoussent le trajet vers l'extérieur.
   curve(f, s, out) {
-    const A = f.from, B = f.to, d = A.distanceTo(B);
-    const L = f.lane || 0, sg = L % 2 ? 1 : -1, k = 1 + (Math.floor(L / 2) % 6);
-    vS.subVectors(B, A).cross(UPV); if (vS.lengthSq() < 1e-6) vS.set(1, 0, 0); vS.normalize();
-    const lift = d * (0.05 + 0.03 * k) * sg, side = d * 0.025 * k * ((L % 3) - 1);
-    v1.lerpVectors(A, B, 0.3).addScaledVector(vS, side); v1.y += lift;
-    v2.lerpVectors(A, B, 0.7).addScaledVector(vS, side); v2.y += lift;
-    const q = 1 - s;
-    return out.copy(A).multiplyScalar(q * q * q).addScaledVector(v1, 3 * q * q * s).addScaledVector(v2, 3 * q * s * s).addScaledVector(B, s * s * s);
+    const A = f.from, B = f.to, rA = A.length(), rB = B.length();
+    const L = f.lane || 0, sg = L % 2 ? 1 : -1, k = 1 + (Math.floor(L / 2) % 7);
+    dA.copy(A).divideScalar(rA || 1); dB.copy(B).divideScalar(rB || 1);
+    const om = Math.acos(THREE.MathUtils.clamp(dA.dot(dB), -1, 1));
+    if (om < 1e-4) out.copy(dA);
+    else {
+      if (Math.PI - om < 1e-3) { vS.crossVectors(dA, UPV).normalize(); dB.copy(dA).negate().addScaledVector(vS, 1e-3).normalize(); }
+      const so = Math.sin(om);
+      out.copy(dA).multiplyScalar(Math.sin((1 - s) * om) / so).addScaledVector(dB, Math.sin(s * om) / so);
+    }
+    const ss = s * s * (3 - 2 * s), bump = Math.sin(Math.PI * s);
+    const r = rA + (rB - rA) * ss;
+    out.multiplyScalar(r);
+    // couloir : hauteur et écart de côté propres à la sonde, nuls aux deux bouts
+    const d = Math.max(20, A.distanceTo(B));
+    vS.crossVectors(out, UPV); if (vS.lengthSq() < 1e-6) vS.set(1, 0, 0); vS.normalize();
+    out.y += bump * d * (0.03 + 0.018 * k) * sg;
+    out.addScaledVector(vS, bump * d * 0.012 * k * ((L % 3) - 1));
+    // contournement : à l'intérieur d'un obstacle, le point est repoussé jusqu'à son bord
+    const obs = this.obstacles;
+    if (obs) for (let n = 0; n < obs.length; n++) {
+      const o = obs[n]; vP2.subVectors(out, o.p); const l = vP2.length();
+      if (l < o.r) { if (l < 1e-6) vP2.set(0, 1, 0); else vP2.divideScalar(l); out.copy(o.p).addScaledVector(vP2, o.r); }
+    }
+    return out;
+  }
+  weldLevel(camera) {
+    if (!this.welds.length) return 0;
+    let dmin = Infinity; for (const w of this.welds) dmin = Math.min(dmin, camera.position.distanceTo(w));
+    const near = THREE.MathUtils.clamp((140 - dmin) / 110, 0, 1);
+    return near * Math.min(1, 0.4 + 0.2 * this.welds.length);
   }
   // Position à l'instant u du trajet (aller : quai → cible ; retour : cible → quai).
   at(f, u, out) { const s = ease(u); return this.curve(f, f.back ? 1 - s : s, out); }
   // flights : [{ k, lane, p (0 → 1, temps écoulé du trajet), back, hold, dock, from, to }] ; pixel(p) : taille d'un pixel à p.
   update(flights, pixel, visible, time, camera, W, H) {
+    this.welds.length = 0;
     for (let i = 0; i < MAX; i++) {
       const it = this.items[i], f = flights[i];
+      it.laser.visible = it.spark.visible = false;
       if (!visible || !f) { it.body.visible = it.flame.visible = it.trail.visible = false; continue; }
       const c = COL[f.k] || COL.explo;
       const u = THREE.MathUtils.clamp(f.back ? 1 - f.p : f.p, 0, 1); // temps écoulé du trajet en cours
@@ -81,10 +115,29 @@ export class ProbeFlights {
       else if (f.hold) {
         // Au travail : petit tour autour du point (forage) ou suivi du point de travail (assemblage, déjà mobile).
         it.body.position.copy(f.to);
+        if (f.k === 'dyson') {
+          // Soudure : la sonde se tient un peu au-dessus de la tuile et la soude au laser, par impulsions.
+          it.body.position.multiplyScalar(1.045);
+          const pulse = Math.sin(time * 7 + i * 1.7) > -0.35 ? 1 : 0;
+          if (pulse) {
+            vW.copy(f.to).multiplyScalar(0.997);
+            const a = it.laser.geometry.attributes.position.array;
+            a[0] = it.body.position.x; a[1] = it.body.position.y; a[2] = it.body.position.z; a[3] = vW.x; a[4] = vW.y; a[5] = vW.z;
+            it.laser.geometry.attributes.position.needsUpdate = true;
+            it.laser.material.opacity = 0.7 + 0.3 * Math.sin(time * 53 + i);
+            it.spark.position.copy(vW);
+            it.spark.scale.setScalar(pixel(vW) * (6 + 3 * Math.sin(time * 37 + i * 3)));
+            it.laser.visible = it.spark.visible = true;
+            this.welds.push(vW.clone());
+          }
+        }
         if (f.k === 'mine') { const a = time * 1.3 + i, r = pixel(f.to) * 10; it.body.position.x += Math.cos(a) * r; it.body.position.z += Math.sin(a) * r; }
       } else { this.at(f, u, it.body.position); th = thrust(u); }
       const px = pixel(it.body.position);
       it.body.scale.setScalar(px * (f.dock ? 9 : 13));
+      if (f.dock) { // à quai : rangées le long de la station, chacune à sa place
+        const L = f.lane || 0; it.body.position.x += ((L % 6) - 2.5) * px * 11; it.body.position.y += (Math.floor(L / 6) - 2) * px * 11;
+      }
       it.body.material.color.copy(c).lerp(WHITE, 0.35);
       // Cap à l'écran : le nez de la silhouette suit la direction du mouvement.
       if (!f.hold && !f.dock) {
@@ -114,5 +167,6 @@ export class ProbeFlights {
     }
   }
 }
+const dA = new THREE.Vector3(), dB = new THREE.Vector3(), vP2 = new THREE.Vector3(), vW = new THREE.Vector3();
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), vS = new THREE.Vector3(), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vP = new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color('#ffffff');

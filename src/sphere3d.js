@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 export const DW = 16, DH = 7, NCELL = DW * DH;
-const LAT_STEP = Math.PI / 8; // 22,5° entre deux rangées du plan
+const LAT_STEP = (16 * Math.PI) / 180; // 16° entre deux rangées du plan : la sphère couvre ±56°, les pôles restent ouverts
 
 // Direction (unitaire) du centre d'une case du plan, dans le repère de la sphère.
 export function cellDir(i, out = new THREE.Vector3()) {
@@ -18,7 +18,9 @@ export function cellDir(i, out = new THREE.Vector3()) {
 // Case du plan à laquelle appartient une direction.
 function cellOf(v) {
   const lat = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1));
-  const r = THREE.MathUtils.clamp(Math.round(3 - lat / LAT_STEP), 0, DH - 1);
+  const rf = Math.round(3 - lat / LAT_STEP);
+  if (rf < 0 || rf > DH - 1) return -1; // calotte polaire : pas de plaque
+  const r = rf;
   let lon = Math.atan2(-v.z, v.x); if (lon < 0) lon += TAU;
   const q = ((Math.round((lon / TAU) * DW - 0.5 * (r & 1)) % DW) + DW) % DW;
   return r * DW + q;
@@ -113,7 +115,7 @@ export class DysonSphere {
     // Tuiles regroupées par case du plan ; dans une case, rang = éloignement du centre (la vague d'assemblage).
     const tileCell = new Int16Array(nV), byCell = [...Array(NCELL)].map(() => []);
     const cd = new THREE.Vector3();
-    for (let v = 0; v < nV; v++) { const c = cellOf(V[v]); tileCell[v] = c; byCell[c].push(v); }
+    for (let v = 0; v < nV; v++) { const c = cellOf(V[v]); tileCell[v] = c; if (c >= 0) byCell[c].push(v); }
     const rank = new Float32Array(nV);
     byCell.forEach((list, c) => {
       cellDir(c, cd);
@@ -124,6 +126,7 @@ export class DysonSphere {
     const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), north = new THREE.Vector3(0, 1, 0);
     const GAP = 0.965; // un jour très fin entre deux tuiles
     for (let v = 0; v < nV; v++) {
+      if (tileCell[v] < 0) continue;
       const n = V[v];
       // Repère local : l'est et le nord de la tuile (la tuile garde la même orientation partout).
       t1.crossVectors(Math.abs(n.y) > 0.999 ? new THREE.Vector3(1, 0, 0) : north, n).normalize();
@@ -173,7 +176,7 @@ export class DysonSphere {
   workPos(i, p, out) {
     cellDir(i, out);
     const e = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), out).normalize(), n = new THREE.Vector3().crossVectors(out, e);
-    const r = 0.16 * Math.sqrt(p), a = p * 9;
+    const r = 0.11 * Math.sqrt(p), a = p * 9;
     out.addScaledVector(e, Math.cos(a) * r).addScaledVector(n, Math.sin(a) * r * 0.8).normalize().multiplyScalar(this.R * 1.03);
     return this.mesh.localToWorld(out);
   }
@@ -185,7 +188,8 @@ export class DysonSphere {
     if (sig !== this.sig) {
       this.sig = sig;
       for (let t = 0; t < this.nTiles; t++) {
-        const c = this.tileCell[t], b = sp ? sp.built[c] : 0, p = prog ? prog.get(c) : undefined;
+        const c = this.tileCell[t]; if (c < 0) continue;
+        const b = sp ? sp.built[c] : 0, p = prog ? prog.get(c) : undefined;
         let show = 0, st = 0, ty = 0;
         if (p !== undefined) {
           // La vague : une tuile apparaît quand l'avancement passe son rang, puis franchit ses trois images.

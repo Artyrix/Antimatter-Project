@@ -55,6 +55,16 @@ export function neigh(i) {
 // ---------- Flottes ----------
 // Sondes rapides à petite soute : beaucoup d'allers-retours, bien visibles sur la carte.
 export const MINE_CAP = 2, MINE_T = 5, LEG_MINE = 12, LEG_BUILD = 7, BUILD_T = 45; // BUILD_T : assemblage d'une plaque sur place
+// Au quai, deux postes seulement : décharger le minerai (selon la charge) ou charger une plaque. Les sondes font la queue,
+// et c'est ce qui les décale naturellement les unes des autres.
+export const PORTS = 2, UNLOAD_T = 1.2, UNLOAD_PER_T = 0.9, LOAD_T = 2.5;
+// Un rocher de la ceinture : où il est (angle, rayon en UA, hauteur) et sa richesse (le forage va plus ou moins vite).
+// Le trajet dure selon la distance réelle depuis le chantier ; le forage, selon la richesse.
+function pickRock() {
+  return { a: Math.random() * Math.PI * 2, r: 1.82 + Math.random() * 0.46, y: (Math.random() - 0.5) * 2, rich: 0.55 + Math.random() * 1.0 };
+}
+const legOf = (rock) => 0.75 + 0.5 * ((rock.r - 1.82) / 0.46) + 0.25 * Math.abs(Math.sin(rock.a / 2)); // plus loin et plus de l'autre côté : plus long
+const plateT = (kind) => (kind.some((v) => v === 'e') ? BUILD_T * 1.2 : BUILD_T); // les plaques à éruption ont plus de pièces
 export const PROBE_COST = { mine: env('PM', 2e10), build: env('PB', 1e11) }; // le premier ; ×1,35 par sonde
 export const fleetMax = (k, has) => (k === 'mine' ? 6 + (has('minefleet') ? 4 : 0) : 6 + (has('buildfleet') ? 4 : 0));
 const legK = (has) => (has('fastleg') ? 0.65 : 1);
@@ -167,25 +177,30 @@ export function tickSpace(s, dt, has) {
   while ((s.yard.hangar.build || 0) > 0) { s.yard.hangar.build--; sp.builders.push({ st: 'dock', left: 0, cells: [] }); changed = true; }
   // Mineurs : au quai, ils partent chercher le minerai le plus en manque ; rien ne manque, ils attendent.
   let need = null;
+  let busy = sp.miners.filter((m) => m.st === 'unload').length + sp.builders.filter((b) => b.st === 'load').length;
   for (const m of sp.miners) {
+    if (m.st === 'wait') { if (busy < PORTS) { busy++; m.st = 'unload'; m.left = m.dur = UNLOAD_T + UNLOAD_PER_T * m.load; changed = true; } continue; }
     if (m.st === 'dock') {
       need = need || oreNeed(s);
       const o = ORE_IDS.filter((x) => need[x] > 0.01).sort((a, b) => need[b] - need[a])[0];
       if (!o) { sp.waitM += dt; continue; }
-      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.st = 'go'; m.left = m.dur = LEG_MINE * k; changed = true;
+      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.rock = pickRock(); m.st = 'go'; m.left = m.dur = LEG_MINE * k * legOf(m.rock); changed = true;
       continue;
     }
     m.left -= dt;
     if (m.left > 0) continue;
-    if (m.st === 'go') { m.st = 'mine'; m.left = m.dur = MINE_T * (m.load / MINE_CAP); }
-    else if (m.st === 'mine') { m.st = 'back'; m.left = m.dur = LEG_MINE * k; }
-    else { s.ore[m.ore] += m.load; sp.mined += m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
+    const rock = m.rock || (m.rock = pickRock());
+    if (m.st === 'go') { m.st = 'mine'; m.left = m.dur = MINE_T * (m.load / MINE_CAP) / rock.rich; }
+    else if (m.st === 'mine') { m.st = 'back'; m.left = m.dur = LEG_MINE * k * legOf(rock); }
+    else if (m.st === 'back') { if (busy < PORTS) { busy++; m.st = 'unload'; m.left = m.dur = UNLOAD_T + UNLOAD_PER_T * m.load; } else m.st = 'wait'; }
+    else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
     changed = true;
   }
   // Constructeurs : ils prennent la prochaine case du plan dont le minerai est au chantier.
   const per = has('doubleplate') ? 2 : 1;
   for (const b of sp.builders) {
     if (b.st === 'dock') {
+      if (busy >= PORTS) continue; // les deux postes du quai sont pris
       const todo = pending(s); const cells = [];
       for (const i of todo) {
         if (cells.length >= per) break;
@@ -195,12 +210,13 @@ export function tickSpace(s, dt, has) {
         payOre(s, PLATES[v].ore); cells.push(i);
       }
       if (!cells.length) { if (todo.length) sp.waitB += dt; continue; }
-      b.cells = cells; b.kind = cells.map((i) => sp.plan[i]); b.st = 'go'; b.left = b.dur = LEG_BUILD * k; changed = true;
+      b.cells = cells; b.kind = cells.map((i) => sp.plan[i]); busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (b.kind.some(Boolean) ? 1 : 0.4); changed = true;
       continue;
     }
     b.left -= dt;
     if (b.left > 0) continue;
-    if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind.some(Boolean) ? BUILD_T : 6; } // la plaque s'assemble sur place, en trois étapes
+    if (b.st === 'load') { busy--; b.st = 'go'; b.left = b.dur = LEG_BUILD * k * (0.85 + 0.3 * Math.abs(Math.sin(b.cells[0] * 0.37))); } // la distance jusqu'à la case
+    else if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind.some(Boolean) ? plateT(b.kind) : 6; } // la plaque s'assemble sur place, en trois étapes
     else if (b.st === 'build') {
       b.cells.forEach((i, j) => { sp.built[i] = b.kind[j]; if (b.kind[j]) sp.made++; });
       b.last = b.cells[0]; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = [];

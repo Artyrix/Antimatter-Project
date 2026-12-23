@@ -2530,7 +2530,7 @@ function drawYard() {
     if (st.innerHTML !== html) st.innerHTML = html;
   }
 }
-const MST = { dock: 'au quai', go: 'vers la ceinture', mine: 'forage', back: 'retour' }, BST = { dock: 'au quai', go: 'vers l\'étoile', build: 'assemblage', back: 'retour' };
+const MST = { dock: 'au quai', go: 'vers la ceinture', mine: 'forage', back: 'retour', wait: 'attend un poste', unload: 'déchargement' }, BST = { dock: 'au quai', load: 'chargement', go: 'vers l\'étoile', build: 'soudure', back: 'retour' };
 function fleetHtml() {
   const sp = state.sp, lv = spLv(state);
   if (lv < 2) return `<div class="yk">Flottes</div><p class="yd-p">Les flottes arrivent avec le niveau 2 du chantier (sondes de minage), puis le niveau 3 (sondes de construction). Elles travaillent seules : vous réglez seulement combien il y en a.</p>`;

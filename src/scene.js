@@ -81,6 +81,7 @@ let beltPts = null;
 let orbitTime = 0;
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {}, onPageCb = () => {};
+const obst = [], ORIGIN = new THREE.Vector3();
 let yard, yardMk; // chantier spatial : station en orbite inclinée, repère et étiquette
 let lunar, asteroids, astroCb = null, onViewCb = () => {};
 let sky3d, farR = 1;
@@ -304,7 +305,7 @@ function buildFx() {
   geo.add(aurora); // l'ovale auroral tourne avec la planète, comme les lignes de champ
   curtains = new Aurora(geo, sunPos, home.group.position);
   inst = new Installations(home.group, geo, home.tilt, GLOW);
-  dyson = new DysonSphere(scene, SUN_R * 3.2);
+  dyson = new DysonSphere(scene, SUN_R * 2.4);
   probes = new ProbeFlights(scene);
   yard = new Shipyard(scene, 0.58 * AU, 5); // entre Héphaïstos et Berceau, sur une orbite inclinée
   yardMk = { group: yard.group, def: { id: 'chantier', name: 'Chantier spatial', orbit: 0 } };
@@ -851,12 +852,17 @@ export function update(dt, vis, extra = {}) {
     let to;
     if (f.dock) to = from;
     else if (f.cell !== undefined && f.hold) to = dyson.workPos(f.cell, f.work || 0, new THREE.Vector3());
-    else if (f.belt !== undefined) { const a = f.belt - orbitTime * 0.0012; to = new THREE.Vector3(Math.cos(a) * 2.05 * AU, ((f.lane || 0) % 5 - 2) * 3, Math.sin(a) * 2.05 * AU); }
+    else if (f.rock) { const a = f.rock.a - orbitTime * 0.0012; to = new THREE.Vector3(Math.cos(a) * f.rock.r * AU, f.rock.y * 4, Math.sin(a) * f.rock.r * AU); }
     else if (f.cell !== undefined) to = dyson.cellPos(f.cell, new THREE.Vector3());
     else if (bodies[f.to]) to = bodies[f.to].group.position.clone();
     else continue;
     fl3.push({ ...f, from, to });
   }
+  // Obstacles que les trajets contournent : l'étoile et la sphère, les planètes (avec leurs lunes).
+  obst.length = 0;
+  obst.push({ p: ORIGIN, r: Math.max(SUN_R * 1.4, dyson.mesh.visible ? dyson.R * 1.04 : 0) });
+  for (const id in bodies) obst.push({ p: bodies[id].group.position, r: bodies[id].def.r * 6 + 3 });
+  probes.obstacles = obst;
   probes.update(fl3, (p) => pixAt(camera.position.distanceTo(p)), !isLocal, time, camera, el.clientWidth, el.clientHeight);
   const atSun = view === 'sun' || (trans && trans.from === 'sun');
   // Phénomènes du ciel (comète, éruption, lueurs).
@@ -961,6 +967,7 @@ export const skyActive = () => sky3d.active;
 const cmeIds = [null, null];
 export function sunAudio() {
   const d = camera.position.length();
+  const weld = probes ? probes.weldLevel(camera) : 0;
   const near = view === 'sun' ? Math.max(0, Math.min(1, (SUN_R * 10 - d) / (SUN_R * 8))) : 0;
   const ev = [];
   for (let k = 0; k < 2; k++) {
@@ -968,7 +975,7 @@ export function sunAudio() {
     if (cmeIds[k] !== null && id !== cmeIds[k] && near > 0) ev.push('flare');
     cmeIds[k] = id;
   }
-  return { near, events: ev };
+  return { near, events: ev, weld };
 }
 
 // Sons du trou de ver : événements récents, proximité de la caméra (0 à 1), tension.
