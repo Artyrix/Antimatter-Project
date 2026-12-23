@@ -2805,7 +2805,7 @@ function drawStar() {
       if (bu) { const c = col[bu], lit = bu === 'c' ? (fl ? 0.18 : 0.5 + 0.1 * Math.sin(t * 1.5 + i)) : (fl ? 0.85 + 0.15 * Math.sin(t * 9 + i) : 0.22); x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${lit})`; x.fill(); }
       else if (pl) { const c = col[pl]; x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},.07)`; x.fill(); }
       const pg = prog.get(i);
-      if (pg !== undefined && pl) { const c = col[pl], st = Math.min(2, Math.floor(pg * 3)); x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.12 + 0.13 * st})`; x.fill(); }
+      if (pg !== undefined && pl) { const c = col[pl], st = Math.min(2, Math.floor(pg.p * 3)); x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.12 + 0.13 * st})`; x.fill(); }
       const c2 = pl ? col[pl] : [110, 120, 150];
       x.setLineDash(pl && pl !== bu ? [3, 3] : []);
       x.strokeStyle = i === planHover ? '#ffffff' : busy.has(i) ? `rgba(255,255,255,${0.5 + 0.4 * Math.sin(t * 6)})` : pl ? `rgba(${c2[0]},${c2[1]},${c2[2]},${bu === pl ? 0.75 : 0.55})` : 'rgba(110,120,150,.18)';

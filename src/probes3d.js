@@ -4,7 +4,7 @@
 // a sa propre hauteur et son propre écart, deux trajets ne se superposent pas.
 import * as THREE from 'three';
 
-const MAX = 160, TRAIL = 14;
+const MAX = 160, TRAIL = 8;
 const ACC = 0.2; // part du trajet passée à accélérer (et autant à freiner)
 const VMAX = 1 / (1 - ACC);
 
@@ -39,7 +39,7 @@ const GLOW = tex((x, S) => {
   x.fillStyle = g; x.fillRect(0, 0, S, S);
 });
 // Code couleur : exploration cyan, minage ambre, construction vert.
-const COL = { explo: new THREE.Color('#7fe8ff'), mine: new THREE.Color('#ffb040'), dyson: new THREE.Color('#9cff6a') };
+const COL = { explo: new THREE.Color('#8fd6e6'), mine: new THREE.Color('#d9a868'), dyson: new THREE.Color('#9fd68a') }; // teintes douces
 const FLAME = new THREE.Color('#9fd0ff');
 
 export class ProbeFlights {
@@ -139,9 +139,9 @@ export class ProbeFlights {
             a[0] = it.body.position.x; a[1] = it.body.position.y; a[2] = it.body.position.z; a[3] = vW.x; a[4] = vW.y; a[5] = vW.z;
             it.laser.geometry.attributes.position.needsUpdate = true;
             it.laser.material.color.set('#ffd9a0'); it.spark.material.color.set('#fff0c8');
-            it.laser.material.opacity = 0.7 + 0.3 * Math.sin(time * 53 + i);
+            it.laser.material.opacity = 0.45 + 0.25 * Math.sin(time * 53 + i);
             it.spark.position.copy(vW);
-            it.spark.scale.setScalar(pixel(vW) * (6 + 3 * Math.sin(time * 37 + i * 3)));
+            it.spark.scale.setScalar(pixel(vW) * (3.5 + 1.5 * Math.sin(time * 37 + i * 3)));
             it.laser.visible = it.spark.visible = true;
             this.welds.push(vW.clone());
           }
@@ -153,17 +153,17 @@ export class ProbeFlights {
             const la = it.laser.geometry.attributes.position.array;
             la[0] = it.body.position.x; la[1] = it.body.position.y; la[2] = it.body.position.z; la[3] = f.to.x; la[4] = f.to.y; la[5] = f.to.z;
             it.laser.geometry.attributes.position.needsUpdate = true;
-            it.laser.material.color.set('#ffc070'); it.laser.material.opacity = 0.6 + 0.3 * Math.sin(time * 47 + i);
+            it.laser.material.color.set('#e0a060'); it.laser.material.opacity = 0.35 + 0.2 * Math.sin(time * 47 + i);
             it.spark.position.copy(f.to); it.spark.material.color.set('#ffd8a0');
-            it.spark.scale.setScalar(pixel(f.to) * (5 + 2 * Math.sin(time * 31 + i)));
+            it.spark.scale.setScalar(pixel(f.to) * (3 + 1 * Math.sin(time * 31 + i)));
             it.laser.visible = it.spark.visible = true;
           }
         }
       } else { this.at(f, u, it.body.position); th = thrust(u); }
       const px = pixel(it.body.position);
-      it.body.scale.setScalar(px * (f.dock ? 9 : 13));
+      it.body.scale.setScalar(px * (f.dock ? 5 : 8));
       if (f.dock) { // à quai : rangées le long de la station, chacune à sa place
-        const L = f.lane || 0; it.body.position.x += ((L % 14) - 6.5) * px * 9; it.body.position.y += (Math.floor(L / 14) - 5) * px * 9;
+        const L = f.lane || 0; it.body.position.x += ((L % 14) - 6.5) * px * 5.5; it.body.position.y += (Math.floor(L / 14) - 5) * px * 5.5;
       }
       it.body.material.color.copy(c).lerp(WHITE, 0.12);
       // Cap à l'écran : le nez de la silhouette suit la direction du mouvement.
@@ -177,17 +177,17 @@ export class ProbeFlights {
       it.flame.visible = th !== 0;
       if (th) {
         this.at(f, THREE.MathUtils.clamp(u - 0.004 * th, 0, 1), vA);
-        it.flame.position.copy(it.body.position).lerp(vA, Math.min(1, (px * 7) / Math.max(1e-6, vA.distanceTo(it.body.position))));
-        it.flame.scale.setScalar(px * (8 + 3 * Math.sin(time * 40 + i)));
-        it.flame.material.opacity = 0.85;
+        it.flame.position.copy(it.body.position).lerp(vA, Math.min(1, (px * 4) / Math.max(1e-6, vA.distanceTo(it.body.position))));
+        it.flame.scale.setScalar(px * (4 + 1.5 * Math.sin(time * 40 + i)));
+        it.flame.material.opacity = 0.5;
       }
       // Traînée : les positions passées ; longue quand la sonde file, courte quand elle démarre ou freine.
       const pos = it.trail.geometry.attributes.position.array, col = it.trail.geometry.attributes.color.array;
       const moving = !f.hold && !f.dock;
       for (let k = 0; k < TRAIL; k++) {
-        if (moving) this.at(f, Math.max(0, u - k * 0.01), vP); else vP.copy(it.body.position);
+        if (moving) this.at(f, Math.max(0, u - k * 0.006), vP); else vP.copy(it.body.position);
         pos[k * 3] = vP.x; pos[k * 3 + 1] = vP.y; pos[k * 3 + 2] = vP.z;
-        const a = moving ? (1 - k / TRAIL) * 0.55 : 0; col[k * 3] = c.r * a; col[k * 3 + 1] = c.g * a; col[k * 3 + 2] = c.b * a;
+        const a = moving ? (1 - k / TRAIL) * 0.22 : 0; col[k * 3] = c.r * a; col[k * 3 + 1] = c.g * a; col[k * 3 + 2] = c.b * a;
       }
       it.trail.geometry.attributes.position.needsUpdate = it.trail.geometry.attributes.color.needsUpdate = true;
       it.body.visible = true; it.trail.visible = moving;

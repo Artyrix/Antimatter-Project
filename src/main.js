@@ -105,7 +105,7 @@ function flights3d() {
     if (b.st === 'dock' || b.st === 'load' || cell == null) { out.push({ k: 'dyson', from: 'yard', dock: true, lane: 100 + i, p: 0 }); return; }
     const f = { k: 'dyson', from: 'yard', cell, lane: 100 + i };
     if (b.st === 'go') out.push({ ...f, p: prog(b) });
-    else if (b.st === 'build') out.push({ ...f, p: 1, hold: true, work: prog(b) });
+    else if (b.st === 'build') out.push({ ...f, p: 1, hold: true, work: b.slot ?? 0 });
     else out.push({ ...f, p: 1 - prog(b), back: true });
   });
   return out;

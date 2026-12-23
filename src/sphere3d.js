@@ -7,6 +7,7 @@ import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 export const DW = 16, DH = 7, NCELL = DW * DH;
+export const TILE_N = 24; // tuiles par case (comme space.js)
 const LAT_STEP = (16 * Math.PI) / 180; // 16° entre deux rangées du plan : la sphère couvre ±56°, les pôles restent ouverts
 
 // Direction (unitaire) du centre d'une case du plan, dans le repère de la sphère.
@@ -117,11 +118,12 @@ export class DysonSphere {
     const tileCell = new Int16Array(nV), byCell = [...Array(NCELL)].map(() => []);
     const cd = new THREE.Vector3();
     for (let v = 0; v < nV; v++) { const c = cellOf(V[v]); tileCell[v] = c; if (c >= 0) byCell[c].push(v); }
-    const rank = new Float32Array(nV);
+    const rank = new Float32Array(nV), slotOf = new Int8Array(nV);
+    this.byCell = byCell; this.slotOf = slotOf; this.V = V;
     byCell.forEach((list, c) => {
       cellDir(c, cd);
       list.sort((a, b) => V[b].dot(cd) - V[a].dot(cd));
-      list.forEach((v, k) => { rank[v] = list.length > 1 ? k / (list.length - 1) : 0; });
+      list.forEach((v, k) => { rank[v] = list.length > 1 ? k / (list.length - 1) : 0; slotOf[v] = Math.min(TILE_N - 1, Math.floor((k * TILE_N) / list.length)); });
     });
     const pos = [], nrm = [], uv = [], tile = [];
     const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), north = new THREE.Vector3(0, 1, 0);
@@ -174,7 +176,11 @@ export class DysonSphere {
   // Position monde du centre d'une case (là où la sonde vient assembler).
   cellPos(i, out) { cellDir(i, out).multiplyScalar(this.R * 1.03); return this.mesh.localToWorld(out); }
   // Point de travail d'une sonde dans sa case : elle se déplace d'une tuile à l'autre pendant l'assemblage.
-  workPos(i, p, out) {
+  // Tuile n° slot d'une case : là où la sonde soude.
+  workPos(i, slot, out) {
+    const list = this.byCell[i];
+    if (list && list.length) { const t = list.find((v) => this.slotOf[v] === slot) ?? list[0]; out.copy(this.V[t]).multiplyScalar(this.R * 1.01); return this.mesh.localToWorld(out); }
+    const p = slot / TILE_N;
     cellDir(i, out);
     const e = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), out).normalize(), n = new THREE.Vector3().crossVectors(out, e);
     const r = 0.11 * Math.sqrt(p), a = p * 9;
@@ -185,17 +191,18 @@ export class DysonSphere {
   update(dt, time, sp) {
     let n = 0, live = 0;
     const prog = sp && sp.prog;
-    const sig = sp ? sp.built.join('') + '|' + (prog ? [...prog].map(([c, p]) => c + ':' + Math.floor(p * 60)).join(',') : '') : '';
+    const sig = sp ? sp.built.join('') + '|' + (prog ? [...prog].map(([c, e]) => c + ':' + e.m + ':' + e.w.map(([k, q]) => k + '.' + Math.floor(q * 3)).join('/')).join(',') : '') : '';
     if (sig !== this.sig) {
       this.sig = sig;
       for (let t = 0; t < this.nTiles; t++) {
         const c = this.tileCell[t]; if (c < 0) continue;
-        const b = sp ? sp.built[c] : 0, p = prog ? prog.get(c) : undefined;
+        const b = sp ? sp.built[c] : 0, e = prog ? prog.get(c) : undefined;
         let show = 0, st = 0, ty = 0;
-        if (p !== undefined) {
-          // La vague : une tuile apparaît quand l'avancement passe son rang, puis franchit ses trois images.
-          const loc = (p - this.rank[t] * 0.55) / 0.45;
-          if (loc > 0) { show = 1; st = Math.min(2, Math.floor(loc * 3)); ty = sp.plan[c] === 'e' ? 1 : 0; }
+        if (e !== undefined) {
+          // Tuile par tuile : finie si sa place est dans le masque, sinon en soudure (trois images) si une sonde y travaille.
+          const k = this.slotOf[t]; ty = sp.plan[c] === 'e' ? 1 : 0;
+          if (e.m & (1 << k)) { show = 1; st = 3; }
+          else { const w = e.w.find((x) => x[0] === k); if (w) { show = 1; st = Math.min(2, Math.floor(w[1] * 3)); } }
         } else if (b) { show = 1; st = 3; ty = b === 'e' ? 1 : 0; }
         this.tShow[t] = show; this.tStage[t] = st; this.tType[t] = ty;
       }

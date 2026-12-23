@@ -54,10 +54,13 @@ export function neigh(i) {
 
 // ---------- Flottes ----------
 // Sondes rapides à petite soute : beaucoup d'allers-retours, bien visibles sur la carte.
-export const MINE_CAP = 2, MINE_T = 6, LEG_MINE = 12, LEG_BUILD = 8, BUILD_T = 300, BUILD_CAP = 40; // BUILD_T : soudure d'une plaque entière ; une sonde n'en porte qu'une part (40 t) par voyage // BUILD_T : assemblage d'une plaque sur place
+export const MINE_CAP = 2, MINE_T = 6, LEG_MINE = 12, LEG_BUILD = 8, BUILD_T = 300, BUILD_CAP = 40;
+// Une plaque = TILE_N tuiles ; une sonde de construction porte et soude UNE tuile par voyage (WELD_T secondes sur place).
+export const TILE_N = 24, WELD_T = 110;
+const popc = (m) => { let n = 0; while (m) { n += m & 1; m >>>= 1; } return n; }; // BUILD_T : assemblage d'une plaque sur place
 // Au quai, deux postes seulement : décharger le minerai (selon la charge) ou charger une plaque. Les sondes font la queue,
 // et c'est ce qui les décale naturellement les unes des autres.
-export const PORTS = 8, UNLOAD_T = 1, UNLOAD_PER_T = 0.5, LOAD_T = 2.5;
+export const PORTS = 12, UNLOAD_T = 1, UNLOAD_PER_T = 0.5, LOAD_T = 2.5;
 // ---------- La ceinture : des rochers fixes (les mêmes pour le jeu et la scène), récoltés puis repoussés ----------
 export const BELT_N = 3600, BELT_SECT = 24, REGROW = 900; // un rocher récolté repousse au bout de 15 min
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -113,6 +116,8 @@ export function sanitizeSpace(s) {
   for (const k of ['plan', 'built']) if (!Array.isArray(s.sp[k]) || s.sp[k].length !== NCELL) s.sp[k] = f[k].slice();
   for (const k of ['miners', 'builders', 'hist']) if (!Array.isArray(s.sp[k])) s.sp[k] = [];
   if (!s.sp.prog || typeof s.sp.prog !== 'object') s.sp.prog = {};
+  if (!s.sp.tiles || typeof s.sp.tiles !== 'object') { s.sp.tiles = {}; for (const i in s.sp.prog) s.sp.tiles[i] = (1 << Math.min(TILE_N - 1, Math.floor(s.sp.prog[i] * TILE_N))) - 1; }
+  for (const b of s.sp.builders) if (b.st !== 'dock' && b.st !== 'back' && b.kind && b.kind[0] && b.slot === undefined) { b.st = 'back'; b.left = b.dur = 1; } // anciens chargements partiels
   s.sp.mega = { ...f.mega, ...s.sp.mega }; s.sp.pow = { ...f.pow, ...s.sp.pow }; s.sp.fl = { ...f.fl, ...s.sp.fl };
   s.ore = { metal: 0, sil: 0, rare: 0, glace: 0, ...(s.ore || {}) };
 }
@@ -225,47 +230,50 @@ export function tickSpace(s, dt, has) {
     else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; const mb = sp.minedBy || (sp.minedBy = {}); mb[m.ore] = (mb[m.ore] || 0) + m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
     changed = true;
   }
-  // Constructeurs : chacun prend ce qu'il y a de minerai pour la prochaine case (jusqu'à BUILD_CAP), va souder cette part
-  // sur place, revient, et recommence. Une plaque se fait donc en plusieurs voyages, à plusieurs sondes (4 au plus par case).
-  const cap = BUILD_CAP * (has('doubleplate') ? 2 : 1);
-  const prog = sp.prog || (sp.prog = {});
-  let inF = null, todo = null;
+  // Constructeurs : une tuile par voyage. La sonde prend au quai le minerai d'une tuile de la prochaine case du plan,
+  // va la souder à sa place exacte, revient, recommence. Plusieurs sondes travaillent sur une même case (8 au plus),
+  // chacune sur sa tuile.
+  const prog = sp.prog || (sp.prog = {}), tiles = sp.tiles || (sp.tiles = {});
+  const fT = 1 / TILE_N;
+  let todo = null;
   for (const b of sp.builders) {
     if (b.st === 'dock') {
       if (busy >= PORTS) continue; // les postes du quai sont pris
-      inF = inF || inFlight(s); todo = todo || pending(s);
-      const work = {}; for (const x of sp.builders) if (x.st !== 'dock' && x.st !== 'back' && x.cells && x.cells.length) work[x.cells[0]] = (work[x.cells[0]] || 0) + 1;
-      let pick = null, f = 0;
+      todo = todo || pending(s);
+      const work = {}, used = {};
+      for (const x of sp.builders) if (x.st !== 'dock' && x.st !== 'back' && x.cells && x.cells.length) { const c = x.cells[0]; work[c] = (work[c] || 0) + 1; if (x.slot !== undefined) (used[c] = used[c] || new Set()).add(x.slot); }
+      let pick = null, slot = 0;
       for (const i of todo.slice(0, 40)) {
-        if ((work[i] || 0) >= 4) continue;
+        if ((work[i] || 0) >= 8) continue;
         const v = sp.plan[i];
-        if (!v) { if (!work[i]) { pick = i; f = 1; } if (pick !== null) break; continue; } // retirer un panneau : rien à porter
-        const ore = PLATES[v].ore, tot = Object.values(ore).reduce((a, n) => a + n, 0);
-        const rem = 1 - (prog[i] || 0) - (inF[i] || 0); if (rem < 0.001) continue;
-        let av = Infinity; for (const [o, n] of Object.entries(ore)) av = Math.min(av, s.ore[o] / n);
-        f = Math.min(rem, cap / tot, av);
-        if (f >= 0.01 || (f > 0.0005 && f >= rem - 1e-6)) { pick = i; break; } // dès 4 t : la sonde part avec ce qu'il y a
-        break; // on suit l'ordre du plan : sans minerai pour la case suivante, on attend
+        if (!v) { if (!work[i]) pick = i; if (pick !== null) break; continue; } // retirer un panneau : rien à porter
+        const m = tiles[i] || 0; slot = -1;
+        for (let k = 0; k < TILE_N; k++) if (!(m & (1 << k)) && !(used[i] && used[i].has(k))) { slot = k; break; }
+        if (slot < 0) continue; // toutes ses tuiles sont faites ou en cours
+        const ore = PLATES[v].ore;
+        if (Object.entries(ore).every(([o, n]) => s.ore[o] >= n * fT - 1e-9)) pick = i;
+        break; // on suit l'ordre du plan : sans minerai pour la tuile suivante, on attend
       }
       if (pick === null) { if (todo.length) sp.waitB += dt; continue; }
       const v = sp.plan[pick];
-      if (v) { const part = {}; for (const [o, n] of Object.entries(PLATES[v].ore)) part[o] = n * f; payOre(s, part); }
-      b.cells = [pick]; b.kind = [v]; b.f = f; inF[pick] = (inF[pick] || 0) + f; todo = null;
-      busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (v ? 0.4 + 0.6 * f / (cap / 400) : 0.4); changed = true;
+      if (v) { const part = {}; for (const [o, n] of Object.entries(PLATES[v].ore)) part[o] = n * fT; payOre(s, part); }
+      b.cells = [pick]; b.kind = [v]; b.f = v ? fT : 1; b.slot = v ? slot : undefined; todo = null;
+      busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (v ? 0.6 : 0.3); changed = true;
       continue;
     }
     b.left -= dt;
     if (b.left > 0) continue;
     if (b.st === 'load') { busy--; b.st = 'go'; b.left = b.dur = LEG_BUILD * k * (0.85 + 0.3 * Math.abs(Math.sin(b.cells[0] * 0.37))); } // la distance jusqu'à la case
-    else if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind[0] ? Math.max(3, plateT(b.kind) * (b.f ?? 1)) : 6; } // soudure de la part apportée
+    else if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind[0] ? WELD_T * (b.kind[0] === 'e' ? 1.2 : 1) : 6; } // soudure de la tuile
     else if (b.st === 'build') {
       const i = b.cells[0], v = b.kind[0];
       if (!v) sp.built[i] = 0;
-      else if (sp.plan[i] === v) {
-        prog[i] = (prog[i] || 0) + (b.f ?? 1);
-        if (prog[i] >= 0.999) { sp.built[i] = v; sp.made++; delete prog[i]; }
+      else if (sp.plan[i] === v && b.slot !== undefined) {
+        tiles[i] = (tiles[i] || 0) | (1 << b.slot);
+        prog[i] = popc(tiles[i]) / TILE_N;
+        if (prog[i] >= 0.999) { sp.built[i] = v; sp.made++; delete prog[i]; delete tiles[i]; }
       }
-      b.last = i; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = []; b.f = 0;
+      b.last = i; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = []; b.f = 0; b.slot = undefined;
     } else b.st = 'dock';
     changed = true;
   }
@@ -284,10 +292,12 @@ export function tickSpace(s, dt, has) {
 }
 // Plaques en cours d'assemblage : case → avancement (0 à 1).
 // Avancement affiché de chaque case en cours : la part soudée, plus ce que soudent les sondes en ce moment.
+// Cases en cours : tuiles finies (masque m) et tuiles en soudure ([tuile, avancement]) ; p = part faite (pour la page Étoile).
 export function cellProg(s) {
-  const m = new Map(), pr = s.sp.prog || {};
-  for (const i in pr) if (pr[i] > 0 && s.sp.plan[i] && !s.sp.built[i]) m.set(+i, pr[i]);
-  for (const b of s.sp.builders) if (b.st === 'build' && b.dur && b.kind[0]) { const i = b.cells[0]; m.set(i, Math.min(0.999, (m.get(i) || pr[i] || 0) + (b.f ?? 1) * (1 - b.left / b.dur))); }
+  const m = new Map(), tl = s.sp.tiles || {};
+  const get = (i) => { let e = m.get(i); if (!e) { e = { m: tl[i] || 0, w: [], p: popc(tl[i] || 0) / TILE_N }; m.set(i, e); } return e; };
+  for (const i in tl) if (tl[i] && s.sp.plan[i] && !s.sp.built[i]) get(+i);
+  for (const b of s.sp.builders) if (b.st === 'build' && b.dur && b.kind[0] && b.slot !== undefined) { const e = get(b.cells[0]); const q = 1 - b.left / b.dur; e.w.push([b.slot, q]); e.p += q / TILE_N; }
   return m;
 }
 export const builtCount = (s) => s.sp.built.filter(Boolean).length;
