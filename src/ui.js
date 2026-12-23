@@ -101,6 +101,7 @@ export function init(callbacks) {
   $('#syst').addEventListener('click', onSysClick);
   $('#syst').addEventListener('pointerdown', sysMapClick);
   $('#topore').addEventListener('click', (e) => { e.stopPropagation(); openPage('yard'); });
+  $('#topen').addEventListener('click', (e) => { e.stopPropagation(); openPage('star'); });
   $('#toppart').addEventListener('click', (e) => { const p = e.target.closest('[data-page]'); if (p) { e.stopPropagation(); openPage(p.dataset.page); } });
   initStar();
   document.addEventListener('click', onAutoBlockClick, true);
@@ -2307,6 +2308,7 @@ function renderTopParts() {
     $('#topore').innerHTML = oids.map((k) => `<div class="to" style="--pc:${ORE[k].c}" title="${ORE[k].name} : minerai de la ceinture, rapporté par les sondes de minage"><i>${ORE[k].icon}</i><b data-to="${k}"></b><em data-tor="${k}"></em></div>`).join('');
     $('#topore').hidden = !oids.length;
   }
+  topEnergy();
   const need = spLv(state) >= 2 ? oreNeed(state) : null;
   for (const k of oids) {
     $(`#topore [data-to="${k}"]`).textContent = fmt(Math.floor(state.ore[k]));
@@ -2348,6 +2350,26 @@ function onInstClick(e) {
 let sysSig = '', sysSel = 'planet', sysHits = [];
 const SYS_WORLDS = () => ['planet', 'moon', ...PLANETS.map((p) => p.id)];
 const worldName = (w) => (w === 'planet' ? 'Berceau' : w === 'moon' ? 'Lune' : PL[w].name);
+// Énergie de l'étoile dans la barre du haut : la valeur et sa courbe (3 min, une mesure par seconde).
+const enLog = [];
+function topEnergy() {
+  const sp = state.sp, on = !!sp && builtCount(state) > 0;
+  const el = $('#topen'); if (el.hidden === on) el.hidden = !on;
+  if (!on) return;
+  const t = state.playTime || 0;
+  if (!enLog.length || t - enLog[enLog.length - 1].t >= 1) { enLog.push({ t, e: sp.E || 0 }); while (enLog.length > 180) enLog.shift(); }
+  $('#en-v').textContent = fmt(sp.E || 0);
+  el.classList.toggle('fl', sp.fl.left > 0);
+  const cv = $('#en-cv'), W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+  if (!W) return;
+  if (cv.width !== W * d) { cv.width = W * d; cv.height = H * d; }
+  const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
+  const mx = Math.max(1, ...enLog.map((p) => p.e)), n = enLog.length;
+  x.beginPath();
+  enLog.forEach((p, i) => { const px = W - (n - 1 - i) * (W / 179), py = H - 1 - (p.e / mx) * (H - 3); i ? x.lineTo(px, py) : x.moveTo(px, py); });
+  x.strokeStyle = '#ffd27a'; x.lineWidth = 1.2; x.stroke();
+  x.lineTo(W, H); x.lineTo(W - (n - 1) * (W / 179), H); x.closePath(); x.fillStyle = 'rgba(255,210,122,.12)'; x.fill();
+}
 // Page Flux : tout ce qui se produit et se consomme, d'où ça vient, où ça part, à quelle vitesse.
 // Les minerais n'ont pas de débit fixe (allers-retours des sondes) : on mesure sur les deux dernières minutes.
 const oreLog = [];

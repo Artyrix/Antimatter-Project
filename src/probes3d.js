@@ -4,7 +4,7 @@
 // a sa propre hauteur et son propre écart, deux trajets ne se superposent pas.
 import * as THREE from 'three';
 
-const MAX = 48, TRAIL = 22;
+const MAX = 160, TRAIL = 14;
 const ACC = 0.2; // part du trajet passée à accélérer (et autant à freiner)
 const VMAX = 1 / (1 - ACC);
 
@@ -138,6 +138,7 @@ export class ProbeFlights {
             const a = it.laser.geometry.attributes.position.array;
             a[0] = it.body.position.x; a[1] = it.body.position.y; a[2] = it.body.position.z; a[3] = vW.x; a[4] = vW.y; a[5] = vW.z;
             it.laser.geometry.attributes.position.needsUpdate = true;
+            it.laser.material.color.set('#ffd9a0'); it.spark.material.color.set('#fff0c8');
             it.laser.material.opacity = 0.7 + 0.3 * Math.sin(time * 53 + i);
             it.spark.position.copy(vW);
             it.spark.scale.setScalar(pixel(vW) * (6 + 3 * Math.sin(time * 37 + i * 3)));
@@ -145,12 +146,24 @@ export class ProbeFlights {
             this.welds.push(vW.clone());
           }
         }
-        if (f.k === 'mine') { const a = time * 1.3 + i, r = pixel(f.to) * 10; it.body.position.x += Math.cos(a) * r; it.body.position.z += Math.sin(a) * r; }
+        if (f.k === 'mine') {
+          // Forage : la sonde tourne lentement autour du rocher et le découpe au laser.
+          const a = time * 0.8 + i, r = pixel(f.to) * 12; it.body.position.x += Math.cos(a) * r; it.body.position.z += Math.sin(a) * r; it.body.position.y += r * 0.4;
+          if (Math.sin(time * 5 + i * 2.3) > -0.5) {
+            const la = it.laser.geometry.attributes.position.array;
+            la[0] = it.body.position.x; la[1] = it.body.position.y; la[2] = it.body.position.z; la[3] = f.to.x; la[4] = f.to.y; la[5] = f.to.z;
+            it.laser.geometry.attributes.position.needsUpdate = true;
+            it.laser.material.color.set('#ffc070'); it.laser.material.opacity = 0.6 + 0.3 * Math.sin(time * 47 + i);
+            it.spark.position.copy(f.to); it.spark.material.color.set('#ffd8a0');
+            it.spark.scale.setScalar(pixel(f.to) * (5 + 2 * Math.sin(time * 31 + i)));
+            it.laser.visible = it.spark.visible = true;
+          }
+        }
       } else { this.at(f, u, it.body.position); th = thrust(u); }
       const px = pixel(it.body.position);
       it.body.scale.setScalar(px * (f.dock ? 9 : 13));
       if (f.dock) { // à quai : rangées le long de la station, chacune à sa place
-        const L = f.lane || 0; it.body.position.x += ((L % 6) - 2.5) * px * 11; it.body.position.y += (Math.floor(L / 6) - 2) * px * 11;
+        const L = f.lane || 0; it.body.position.x += ((L % 14) - 6.5) * px * 9; it.body.position.y += (Math.floor(L / 14) - 5) * px * 9;
       }
       it.body.material.color.copy(c).lerp(WHITE, 0.12);
       // Cap à l'écran : le nez de la silhouette suit la direction du mouvement.
@@ -172,7 +185,7 @@ export class ProbeFlights {
       const pos = it.trail.geometry.attributes.position.array, col = it.trail.geometry.attributes.color.array;
       const moving = !f.hold && !f.dock;
       for (let k = 0; k < TRAIL; k++) {
-        if (moving) this.at(f, Math.max(0, u - k * 0.012), vP); else vP.copy(it.body.position);
+        if (moving) this.at(f, Math.max(0, u - k * 0.01), vP); else vP.copy(it.body.position);
         pos[k * 3] = vP.x; pos[k * 3 + 1] = vP.y; pos[k * 3 + 2] = vP.z;
         const a = moving ? (1 - k / TRAIL) * 0.55 : 0; col[k * 3] = c.r * a; col[k * 3 + 1] = c.g * a; col[k * 3 + 2] = c.b * a;
       }

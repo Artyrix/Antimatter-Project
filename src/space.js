@@ -24,7 +24,7 @@ export const SP_LV = [
   null,
   { name: 'Chantier spatial', am: env('SP1', 2e8), explored: 0, ore: null, what: 'Sondes d\'exploration', desc: 'Une mégastructure en orbite de l\'étoile, peu chère à poser. Elle ne fabrique d\'abord que des sondes d\'exploration.' },
   { name: 'Baie de minage', am: env('SP2', 4e11), explored: 2, ore: null, what: 'Sondes de minage', desc: 'Des sondes qui vont seules dans la ceinture d\'astéroïdes et rapportent le minerai dont le plan a besoin.' },
-  { name: 'Dock d\'assemblage', am: env('SP3', 4e12), explored: 4, ore: { metal: 120, sil: 60, rare: 40, glace: 40 }, what: 'Sondes de construction', desc: 'Des sondes qui fabriquent les plaques de la sphère et vont les poser autour de l\'étoile.' },
+  { name: 'Dock d\'assemblage', am: env('SP3', 4e12), explored: 4, ore: { metal: 1200, sil: 600, rare: 400, glace: 400 }, what: 'Sondes de construction', desc: 'Des sondes qui fabriquent les plaques de la sphère et vont les poser autour de l\'étoile.' },
 ];
 export const SP_MAX = 3;
 export const spLv = (s) => s.sp.lv || 0;
@@ -35,9 +35,9 @@ export const spSpeed = (s) => spLv(s);
 // La sphère dépliée en hexagones (16 × 7, refermée en longitude). Chaque case : vide, panneau continu (c) ou à éruption (e).
 export const DW = 16, DH = 7, NCELL = DW * DH;
 export const PLATES = {
-  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 10, sil: 8, glace: 2 },
+  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 100, sil: 80, glace: 20 },
     desc: 'Il capte la lumière de l\'étoile en continu, mais rien pendant une éruption (il se met à l\'abri).' },
-  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 8, rare: 8, glace: 4 },
+  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 80, rare: 80, glace: 40 },
     desc: 'Il ne capte rien d\'ordinaire, mais encaisse les éruptions : un gros pic d\'énergie à chacune.' },
 };
 export const PLATE_IDS = Object.keys(PLATES);
@@ -54,19 +54,38 @@ export function neigh(i) {
 
 // ---------- Flottes ----------
 // Sondes rapides à petite soute : beaucoup d'allers-retours, bien visibles sur la carte.
-export const MINE_CAP = 2, MINE_T = 5, LEG_MINE = 12, LEG_BUILD = 7, BUILD_T = 45; // BUILD_T : assemblage d'une plaque sur place
+export const MINE_CAP = 2, MINE_T = 6, LEG_MINE = 12, LEG_BUILD = 8, BUILD_T = 220; // BUILD_T : assemblage d'une plaque sur place
 // Au quai, deux postes seulement : décharger le minerai (selon la charge) ou charger une plaque. Les sondes font la queue,
 // et c'est ce qui les décale naturellement les unes des autres.
-export const PORTS = 2, UNLOAD_T = 1.2, UNLOAD_PER_T = 0.9, LOAD_T = 2.5;
-// Un rocher de la ceinture : où il est (angle, rayon en UA, hauteur) et sa richesse (le forage va plus ou moins vite).
-// Le trajet dure selon la distance réelle depuis le chantier ; le forage, selon la richesse.
-function pickRock() {
-  return { a: Math.random() * Math.PI * 2, r: 1.82 + Math.random() * 0.46, y: (Math.random() - 0.5) * 2, rich: 0.55 + Math.random() * 1.0 };
+export const PORTS = 8, UNLOAD_T = 1, UNLOAD_PER_T = 0.5, LOAD_T = 2.5;
+// ---------- La ceinture : des rochers fixes (les mêmes pour le jeu et la scène), récoltés puis repoussés ----------
+export const BELT_N = 3600, BELT_SECT = 24, REGROW = 900; // un rocher récolté repousse au bout de 15 min
+function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export const BELT = (() => {
+  const rnd = mulberry(20261223), a = new Float32Array(BELT_N), r = new Float32Array(BELT_N), y = new Float32Array(BELT_N), rich = new Float32Array(BELT_N);
+  for (let i = 0; i < BELT_N; i++) { a[i] = rnd() * Math.PI * 2; r[i] = 2.05 + (rnd() + rnd() + rnd() - 1.5) * 0.28; y[i] = rnd() - 0.5; rich[i] = 0.55 + rnd(); }
+  const sect = [...Array(BELT_SECT)].map(() => []);
+  for (let i = 0; i < BELT_N; i++) sect[Math.floor(a[i] / (Math.PI * 2) * BELT_SECT) % BELT_SECT].push(i);
+  return { a, r, y, rich, sect };
+})();
+// Rochers récoltés : numéro → instant où il repousse.
+export const rockGone = (s, i) => { const g = s.sp.gone && s.sp.gone[i]; return g !== undefined && g > (s.playTime || 0); };
+// Chaque sonde a son secteur de prédilection ; elle prend le rocher libre le plus proche du chantier dans ce secteur
+// (les secteurs s'épuisent donc là où l'on mine), et passe au secteur suivant quand il est vide.
+function pickRock(s, m, idx) {
+  const sp = s.sp, taken = new Set(sp.miners.map((x) => x.rock && x.rock.i));
+  let sec = m.sec ?? (m.sec = [2, 9, 16][idx % 3] + (idx % 2)); // trois zones de départ : elles se vident, puis les sondes glissent au secteur voisin
+  for (let n = 0; n < BELT_SECT; n++, sec = (sec + 1) % BELT_SECT) {
+    const list = BELT.sect[sec]; let best = -1, bd = 9;
+    for (const i of list) { if (taken.has(i) || rockGone(s, i)) continue; const d = Math.abs(BELT.r[i] - 1.9); if (d < bd) { bd = d; best = i; } }
+    if (best >= 0) { m.sec = sec; return { i: best, rich: BELT.rich[best] }; }
+  }
+  return null;
 }
-const legOf = (rock) => 0.75 + 0.5 * ((rock.r - 1.82) / 0.46) + 0.25 * Math.abs(Math.sin(rock.a / 2)); // plus loin et plus de l'autre côté : plus long
+const legOf = (rock) => { const i = rock.i ?? 0; return 0.75 + 0.5 * ((BELT.r[i] - 1.7) / 0.7) + 0.25 * Math.abs(Math.sin(BELT.a[i] / 2)); };
 const plateT = (kind) => (kind.some((v) => v === 'e') ? BUILD_T * 1.2 : BUILD_T); // les plaques à éruption ont plus de pièces
-export const PROBE_COST = { mine: env('PM', 2e10), build: env('PB', 1e11) }; // le premier ; ×1,35 par sonde
-export const fleetMax = (k, has) => (k === 'mine' ? 6 + (has('minefleet') ? 4 : 0) : 6 + (has('buildfleet') ? 4 : 0));
+export const PROBE_COST = { mine: env('PM', 1.2e9), build: env('PB', 4e10) }; // le premier ; ×1,035 par sonde (des flottes d'une centaine)
+export const fleetMax = (k, has) => (k === 'mine' ? 60 + (has('minefleet') ? 40 : 0) : 30 + (has('buildfleet') ? 20 : 0));
 const legK = (has) => (has('fastleg') ? 0.65 : 1);
 export const mineCap = (has) => MINE_CAP * (has('bigbay') ? 1.5 : 1);
 
@@ -78,11 +97,11 @@ export const activity = (s) => { const t = s.playTime || 0; return 1 + 0.17 * Ma
 
 // ---------- Mégastructures alimentées ----------
 export const MEGA = {
-  ext: { name: 'Extracteur stellaire du vide', icon: '⚛', c: '#b48cff', tech: 'e-ext', am: env('MX', 2e12), r: 1.3, ore: { metal: 30, sil: 20 }, draw: 15, max: 40,
+  ext: { name: 'Extracteur stellaire du vide', icon: '⚛', c: '#b48cff', tech: 'e-ext', am: env('MX', 2e12), r: 1.3, ore: { metal: 300, sil: 200 }, draw: 15, max: 40,
     desc: 'L\'extraction du vide de Berceau, à l\'échelle de l\'étoile et sans réglage : elle tire de l\'antimatière du vide à hauteur de l\'énergie qu\'on lui donne.' },
-  pole: { name: 'Station polaire', icon: '☄', c: '#ffb070', tech: 'e-pole', am: env('MP', 8e12), r: 1.6, ore: { metal: 40, rare: 30 }, draw: 25, max: 4,
+  pole: { name: 'Station polaire', icon: '☄', c: '#ffb070', tech: 'e-pole', am: env('MP', 8e12), r: 1.6, ore: { metal: 400, rare: 300 }, draw: 25, max: 4,
     desc: 'Posée au pôle de l\'étoile, elle tord son champ magnétique et déclenche des éruptions. Plus elle reçoit d\'énergie, plus elles sont fréquentes.' },
-  inj: { name: 'Injecteur du germe', icon: '◉', c: '#c6a8ff', tech: 'w-germe', am: env('MI', 5e13), r: 1, ore: { metal: 80, rare: 40, glace: 60 }, draw: 150, max: 1,
+  inj: { name: 'Injecteur du germe', icon: '◉', c: '#c6a8ff', tech: 'w-germe', am: env('MI', 5e13), r: 1, ore: { metal: 800, rare: 400, glace: 600 }, draw: 150, max: 1,
     desc: 'Il fait naître un germe de trou de ver près de l\'étoile et y injecte l\'énergie de la sphère. Plein, le germe n\'attend plus que l\'antimatière de la masse critique.' },
 };
 export const MEGA_IDS = Object.keys(MEGA);
@@ -104,7 +123,7 @@ export function sanitizeSpace(s) {
 
 // ---------- Coûts ----------
 export const megaCost = (s, k) => ({ am: MEGA[k].am * Math.pow(MEGA[k].r, s.sp.mega[k]), ore: MEGA[k].ore });
-export const probeCost = (s, k) => ({ am: PROBE_COST[k] * Math.pow(1.35, fleetCount(s, k)) });
+export const probeCost = (s, k) => ({ am: PROBE_COST[k] * Math.pow(1.035, fleetCount(s, k)) });
 export const fleetCount = (s, k) => (k === 'mine' ? s.sp.miners.length : s.sp.builders.length) + s.yard.queue.filter((q) => q.k === k).length + s.yard.line.filter((q) => q && q.k === k).length + (s.yard.hangar[k] || 0);
 export const hasOre = (s, ore) => !ore || Object.entries(ore).every(([o, n]) => s.ore[o] >= n - 1e-9);
 export function payOre(s, ore, why = 'plate') {
@@ -176,6 +195,9 @@ export function paint(s, i, v) { if (i < 0 || i >= NCELL || s.sp.plan[i] === v) 
 export function tickSpace(s, dt, has) {
   const sp = s.sp, k = legK(has);
   let changed = false;
+  // Rochers repoussés : on les retire de la liste de temps en temps.
+  sp.gc = (sp.gc || 0) + dt;
+  if (sp.gc > 10 && sp.gone) { sp.gc = 0; const t = s.playTime || 0; for (const i in sp.gone) if (sp.gone[i] <= t) delete sp.gone[i]; }
   // Les sondes sorties du chantier rejoignent leur flotte.
   while ((s.yard.hangar.mine || 0) > 0) { s.yard.hangar.mine--; sp.miners.push({ st: 'dock', left: 0, ore: null, load: 0 }); changed = true; }
   while ((s.yard.hangar.build || 0) > 0) { s.yard.hangar.build--; sp.builders.push({ st: 'dock', left: 0, cells: [] }); changed = true; }
@@ -188,14 +210,14 @@ export function tickSpace(s, dt, has) {
       need = need || oreNeed(s);
       const o = ORE_IDS.filter((x) => need[x] > 0.01).sort((a, b) => need[b] - need[a])[0];
       if (!o) { sp.waitM += dt; continue; }
-      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.rock = pickRock(); m.st = 'go'; m.left = m.dur = LEG_MINE * k * legOf(m.rock); changed = true;
+      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.rock = pickRock(s, m, sp.miners.indexOf(m)); if (!m.rock) { m.st = 'dock'; m.ore = null; m.load = 0; continue; } m.st = 'go'; m.left = m.dur = LEG_MINE * k * legOf(m.rock); changed = true;
       continue;
     }
     m.left -= dt;
     if (m.left > 0) continue;
-    const rock = m.rock || (m.rock = pickRock());
+    const rock = m.rock && m.rock.i !== undefined ? m.rock : (m.rock = pickRock(s, m, sp.miners.indexOf(m)) || { i: 0, rich: 1 });
     if (m.st === 'go') { m.st = 'mine'; m.left = m.dur = MINE_T * (m.load / MINE_CAP) / rock.rich; }
-    else if (m.st === 'mine') { m.st = 'back'; m.left = m.dur = LEG_MINE * k * legOf(rock); }
+    else if (m.st === 'mine') { (sp.gone || (sp.gone = {}))[rock.i] = (s.playTime || 0) + REGROW * (0.7 + 0.6 * Math.random()); m.st = 'back'; m.left = m.dur = LEG_MINE * k * legOf(rock); }
     else if (m.st === 'back') { if (busy < PORTS) { busy++; m.st = 'unload'; m.left = m.dur = UNLOAD_T + UNLOAD_PER_T * m.load; } else m.st = 'wait'; }
     else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; const mb = sp.minedBy || (sp.minedBy = {}); mb[m.ore] = (mb[m.ore] || 0) + m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
     changed = true;

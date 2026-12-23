@@ -91,7 +91,7 @@ function flights3d() {
   // L'économie avance par pas de 0,1 s : on prolonge l'avancement jusqu'à l'instant de l'image (vol fluide).
   const since = Math.min(0.15, (Date.now() - lastEco) / 1000);
   const prog = (o) => (o.dur ? Math.max(0, Math.min(1, 1 - (o.left - since) / o.dur)) : 1);
-  const out = state.yard.flights.map((f, i) => ({ k: 'explo', from: 'yard', to: f.to, p: prog(f), lane: 30 + i }));
+  const out = state.yard.flights.map((f, i) => ({ k: 'explo', from: 'yard', to: f.to, p: prog(f), lane: 150 + i }));
   if (!state.sp) return out;
   state.sp.miners.forEach((m, i) => {
     if (m.st === 'dock' || m.st === 'wait' || m.st === 'unload' || !m.ore || !m.rock) { out.push({ k: 'mine', from: 'yard', dock: true, lane: i, p: 0 }); return; }
@@ -102,8 +102,8 @@ function flights3d() {
   });
   state.sp.builders.forEach((b, i) => {
     const cell = b.st === 'back' ? b.last : b.cells && b.cells[0];
-    if (b.st === 'dock' || b.st === 'load' || cell == null) { out.push({ k: 'dyson', from: 'yard', dock: true, lane: 12 + i, p: 0 }); return; }
-    const f = { k: 'dyson', from: 'yard', cell, lane: 12 + i };
+    if (b.st === 'dock' || b.st === 'load' || cell == null) { out.push({ k: 'dyson', from: 'yard', dock: true, lane: 100 + i, p: 0 }); return; }
+    const f = { k: 'dyson', from: 'yard', cell, lane: 100 + i };
     if (b.st === 'go') out.push({ ...f, p: prog(b) });
     else if (b.st === 'build') out.push({ ...f, p: 1, hold: true, work: prog(b) });
     else out.push({ ...f, p: 1 - prog(b), back: true });
@@ -127,7 +127,7 @@ function step(now) {
   Scene.update(dt, state.owned, { laserTier: tierOf('laser'), lfreq: state.lfreq, accelTier: tierOf('accel'), tiers: { collune: tierOf('collune'), catapulte: tierOf('catapulte') }, planets: planetCounts(), colonies: state.colonies,
     worm: dbgWorm || { on: state.phase >= 1 && hasTech('w-germe'), grow: wormGrow(), power: 1 - Math.exp(-state.owned.cond / 25),
       stab: state.owned.gate, open: !!state.wormOpen, feed: state.phase >= 2 && !state.wormOpen ? wormGrow() : 0 },
-    moisson: state.owned['colosse-moisson'], flights: flights3d(), sphere: state.sp ? { plan: state.sp.plan, built: state.sp.built, prog: cellProg(state), flare: state.sp.fl.left > 0 ? Math.max(0.001, 1 - state.sp.fl.left / FL_LEN) : 0, flareN: state.sp.fl.n || 0 } : null, spLv: state.sp ? state.sp.lv : 0 });
+    moisson: state.owned['colosse-moisson'], flights: flights3d(), sphere: state.sp ? { plan: state.sp.plan, built: state.sp.built, prog: cellProg(state), gone: state.sp.gone, now: state.playTime || 0, flare: state.sp.fl.left > 0 ? Math.max(0.001, 1 - state.sp.fl.left / FL_LEN) : 0, flareN: state.sp.fl.n || 0 } : null, spLv: state.sp ? state.sp.lv : 0 });
   UI.skyFrame(Scene.skyInfo());
   const sa = Scene.sunAudio();
   Sfx.sunRoar(sa.near);

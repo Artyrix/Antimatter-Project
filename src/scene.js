@@ -1,5 +1,6 @@
 // Rendu 3D : la planète d'origine, son système, le ciel et les installations visibles.
 import * as THREE from 'three';
+import { BELT, BELT_N } from './space.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -82,6 +83,8 @@ let orbitTime = 0;
 let view = 'planet', trans = null, pulse = 0, time = 0, viewBlend = 0, moonOrbit;
 let onClickCb = () => {}, onPageCb = () => {};
 const obst = [], ORIGIN = new THREE.Vector3();
+const beltLocal = (i, out) => out.set(Math.cos(BELT.a[i]) * BELT.r[i] * AU, BELT.y[i] * 18, Math.sin(BELT.a[i]) * BELT.r[i] * AU);
+let beltT = 0;
 let yard, yardMk; // chantier spatial : station en orbite inclinée, repère et étiquette
 let lunar, asteroids, astroCb = null, onViewCb = () => {};
 let sky3d, farR = 1;
@@ -284,13 +287,12 @@ function buildOrbits() {
     scene.add(line);
   }
   // Ceinture d'astéroïdes entre Ferrum et Colosse : un anneau de grains, visible sur la carte du système.
-  const bp = new Float32Array(3600 * 3);
-  for (let i = 0; i < 3600; i++) {
-    const a = Math.random() * TAU, rr = (2.05 + (Math.random() + Math.random() + Math.random() - 1.5) * 0.28) * AU;
-    bp[i * 3] = Math.cos(a) * rr; bp[i * 3 + 1] = (Math.random() - 0.5) * 18; bp[i * 3 + 2] = Math.sin(a) * rr;
-  }
+  // Les grains sont les rochers du jeu (space.js) : une sonde de minage en récolte un, il disparaît, puis repousse.
+  const bp = new Float32Array(BELT_N * 3);
+  for (let i = 0; i < BELT_N; i++) beltLocal(i, vA).toArray(bp, i * 3);
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(bp, 3));
   beltPts = new THREE.Points(bg, new THREE.PointsMaterial({ color: '#b8a888', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false }));
+  beltPts.frustumCulled = false;
   scene.add(beltPts);
   grid = new THREE.PolarGridHelper(1900, 16, 9, 128, 0x24232c, 0x1a1920);
   grid.material.transparent = true;
@@ -852,11 +854,19 @@ export function update(dt, vis, extra = {}) {
     let to;
     if (f.dock) to = from;
     else if (f.cell !== undefined && f.hold) to = dyson.workPos(f.cell, f.work || 0, new THREE.Vector3());
-    else if (f.rock) { const a = f.rock.a - orbitTime * 0.0012; to = new THREE.Vector3(Math.cos(a) * f.rock.r * AU, f.rock.y * 4, Math.sin(a) * f.rock.r * AU); }
+    else if (f.rock) { beltPts.updateMatrixWorld(); to = beltLocal(f.rock.i, new THREE.Vector3()).applyMatrix4(beltPts.matrixWorld); }
     else if (f.cell !== undefined) to = dyson.cellPos(f.cell, new THREE.Vector3());
     else if (bodies[f.to]) to = bodies[f.to].group.position.clone();
     else continue;
     fl3.push({ ...f, from, to });
+  }
+  // Rochers récoltés : retirés de la ceinture tant qu'ils n'ont pas repoussé.
+  beltT += dt;
+  if (beltT > 0.5 && beltPts && extra.sphere) {
+    beltT = 0;
+    const g = extra.sphere.gone || {}, now = extra.sphere.now, arr = beltPts.geometry.attributes.position.array;
+    for (let i = 0; i < BELT_N; i++) { const gone = g[i] !== undefined && g[i] > now; if (gone) arr[i * 3 + 1] = -1e7; else if (arr[i * 3 + 1] < -1e6) arr[i * 3 + 1] = BELT.y[i] * 18; }
+    beltPts.geometry.attributes.position.needsUpdate = true;
   }
   // Obstacles que les trajets contournent : l'étoile et la sphère, les planètes (avec leurs lunes).
   obst.length = 0;
