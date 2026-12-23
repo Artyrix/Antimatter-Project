@@ -35,9 +35,9 @@ export const spSpeed = (s) => spLv(s);
 // La sphère dépliée en hexagones (16 × 7, refermée en longitude). Chaque case : vide, panneau continu (c) ou à éruption (e).
 export const DW = 16, DH = 7, NCELL = DW * DH;
 export const PLATES = {
-  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 100, sil: 80, glace: 20 },
+  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 200, sil: 160, glace: 40 },
     desc: 'Il capte la lumière de l\'étoile en continu, mais rien pendant une éruption (il se met à l\'abri).' },
-  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 80, rare: 80, glace: 40 },
+  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 160, rare: 160, glace: 80 },
     desc: 'Il ne capte rien d\'ordinaire, mais encaisse les éruptions : un gros pic d\'énergie à chacune.' },
 };
 export const PLATE_IDS = Object.keys(PLATES);
@@ -54,7 +54,7 @@ export function neigh(i) {
 
 // ---------- Flottes ----------
 // Sondes rapides à petite soute : beaucoup d'allers-retours, bien visibles sur la carte.
-export const MINE_CAP = 2, MINE_T = 6, LEG_MINE = 12, LEG_BUILD = 8, BUILD_T = 220; // BUILD_T : assemblage d'une plaque sur place
+export const MINE_CAP = 2, MINE_T = 6, LEG_MINE = 12, LEG_BUILD = 8, BUILD_T = 300, BUILD_CAP = 40; // BUILD_T : soudure d'une plaque entière ; une sonde n'en porte qu'une part (40 t) par voyage // BUILD_T : assemblage d'une plaque sur place
 // Au quai, deux postes seulement : décharger le minerai (selon la charge) ou charger une plaque. Les sondes font la queue,
 // et c'est ce qui les décale naturellement les unes des autres.
 export const PORTS = 8, UNLOAD_T = 1, UNLOAD_PER_T = 0.5, LOAD_T = 2.5;
@@ -70,16 +70,11 @@ export const BELT = (() => {
 })();
 // Rochers récoltés : numéro → instant où il repousse.
 export const rockGone = (s, i) => { const g = s.sp.gone && s.sp.gone[i]; return g !== undefined && g > (s.playTime || 0); };
-// Chaque sonde a son secteur de prédilection ; elle prend le rocher libre le plus proche du chantier dans ce secteur
-// (les secteurs s'épuisent donc là où l'on mine), et passe au secteur suivant quand il est vide.
-function pickRock(s, m, idx) {
-  const sp = s.sp, taken = new Set(sp.miners.map((x) => x.rock && x.rock.i));
-  let sec = m.sec ?? (m.sec = [2, 9, 16][idx % 3] + (idx % 2)); // trois zones de départ : elles se vident, puis les sondes glissent au secteur voisin
-  for (let n = 0; n < BELT_SECT; n++, sec = (sec + 1) % BELT_SECT) {
-    const list = BELT.sect[sec]; let best = -1, bd = 9;
-    for (const i of list) { if (taken.has(i) || rockGone(s, i)) continue; const d = Math.abs(BELT.r[i] - 1.9); if (d < bd) { bd = d; best = i; } }
-    if (best >= 0) { m.sec = sec; return { i: best, rich: BELT.rich[best] }; }
-  }
+// Une sonde prend un rocher libre au hasard dans toute la ceinture (ni récolté, ni visé par une autre).
+function pickRock(s) {
+  const taken = new Set(s.sp.miners.map((x) => x.rock && x.rock.i));
+  for (let n = 0; n < 60; n++) { const i = Math.floor(Math.random() * BELT_N); if (!taken.has(i) && !rockGone(s, i)) return { i, rich: BELT.rich[i] }; }
+  for (let i = 0; i < BELT_N; i++) if (!taken.has(i) && !rockGone(s, i)) return { i, rich: BELT.rich[i] };
   return null;
 }
 const legOf = (rock) => { const i = rock.i ?? 0; return 0.75 + 0.5 * ((BELT.r[i] - 1.7) / 0.7) + 0.25 * Math.abs(Math.sin(BELT.a[i] / 2)); };
@@ -97,11 +92,11 @@ export const activity = (s) => { const t = s.playTime || 0; return 1 + 0.17 * Ma
 
 // ---------- Mégastructures alimentées ----------
 export const MEGA = {
-  ext: { name: 'Extracteur stellaire du vide', icon: '⚛', c: '#b48cff', tech: 'e-ext', am: env('MX', 2e12), r: 1.3, ore: { metal: 300, sil: 200 }, draw: 15, max: 40,
+  ext: { name: 'Extracteur stellaire du vide', icon: '⚛', c: '#b48cff', tech: 'e-ext', am: env('MX', 2e12), r: 1.3, ore: { metal: 600, sil: 400 }, draw: 15, max: 40,
     desc: 'L\'extraction du vide de Berceau, à l\'échelle de l\'étoile et sans réglage : elle tire de l\'antimatière du vide à hauteur de l\'énergie qu\'on lui donne.' },
-  pole: { name: 'Station polaire', icon: '☄', c: '#ffb070', tech: 'e-pole', am: env('MP', 8e12), r: 1.6, ore: { metal: 400, rare: 300 }, draw: 25, max: 4,
+  pole: { name: 'Station polaire', icon: '☄', c: '#ffb070', tech: 'e-pole', am: env('MP', 8e12), r: 1.6, ore: { metal: 800, rare: 600 }, draw: 25, max: 4,
     desc: 'Posée au pôle de l\'étoile, elle tord son champ magnétique et déclenche des éruptions. Plus elle reçoit d\'énergie, plus elles sont fréquentes.' },
-  inj: { name: 'Injecteur du germe', icon: '◉', c: '#c6a8ff', tech: 'w-germe', am: env('MI', 5e13), r: 1, ore: { metal: 800, rare: 400, glace: 600 }, draw: 150, max: 1,
+  inj: { name: 'Injecteur du germe', icon: '◉', c: '#c6a8ff', tech: 'w-germe', am: env('MI', 5e13), r: 1, ore: { metal: 1600, rare: 800, glace: 1200 }, draw: 150, max: 1,
     desc: 'Il fait naître un germe de trou de ver près de l\'étoile et y injecte l\'énergie de la sphère. Plein, le germe n\'attend plus que l\'antimatière de la masse critique.' },
 };
 export const MEGA_IDS = Object.keys(MEGA);
@@ -117,6 +112,7 @@ export function sanitizeSpace(s) {
   s.sp = { ...f, ...(s.sp || {}) };
   for (const k of ['plan', 'built']) if (!Array.isArray(s.sp[k]) || s.sp[k].length !== NCELL) s.sp[k] = f[k].slice();
   for (const k of ['miners', 'builders', 'hist']) if (!Array.isArray(s.sp[k])) s.sp[k] = [];
+  if (!s.sp.prog || typeof s.sp.prog !== 'object') s.sp.prog = {};
   s.sp.mega = { ...f.mega, ...s.sp.mega }; s.sp.pow = { ...f.pow, ...s.sp.pow }; s.sp.fl = { ...f.fl, ...s.sp.fl };
   s.ore = { metal: 0, sil: 0, rare: 0, glace: 0, ...(s.ore || {}) };
 }
@@ -134,17 +130,24 @@ export function payOre(s, ore, why = 'plate') {
 
 // ---------- Ce que réclame le plan ----------
 // Cases à faire (plan différent de ce qui est posé), dans l'ordre de construction, sans celles déjà prises par une sonde.
-export function pending(s) {
-  const busy = new Set(s.sp.builders.flatMap((b) => b.cells || []));
-  return ORDER.filter((i) => s.sp.plan[i] !== s.sp.built[i] && !busy.has(i));
+// Part d'une case déjà soudée (sp.prog) et part en route (portée par les sondes).
+export function inFlight(s) {
+  const m = {};
+  for (const b of s.sp.builders) if (b.st !== 'dock' && b.cells && b.cells.length && b.st !== 'back') m[b.cells[0]] = (m[b.cells[0]] || 0) + (b.f ?? 1);
+  return m;
 }
-export const LOOK = 6; // les mineurs préparent les 6 prochaines plaques
+export function pending(s) {
+  const fl = inFlight(s), pr = s.sp.prog || {};
+  return ORDER.filter((i) => s.sp.plan[i] !== s.sp.built[i] && (s.sp.plan[i] ? (pr[i] || 0) + (fl[i] || 0) < 0.999 : !fl[i]));
+}
+export const LOOK = 12; // les mineurs préparent les 12 prochaines plaques
 // Minerai qui manque : prochaines plaques, prochain niveau du chantier, mégastructure à préparer ; moins le stock et ce qui est en route.
 export function oreNeed(s) {
   const need = { metal: 0, sil: 0, rare: 0, glace: 0 };
-  if (spLv(s) >= 3) for (const i of pending(s).filter((i) => s.sp.plan[i]).slice(0, LOOK)) for (const [o, n] of Object.entries(PLATES[s.sp.plan[i]].ore)) need[o] += n;
+  if (spLv(s) >= 3) { const fl = inFlight(s), pr = s.sp.prog || {}; for (const i of pending(s).filter((i) => s.sp.plan[i]).slice(0, LOOK)) { const rem = Math.max(0, 1 - (pr[i] || 0) - (fl[i] || 0)); for (const [o, n] of Object.entries(PLATES[s.sp.plan[i]].ore)) need[o] += n * rem; } }
   if (spLv(s) === 2) for (const [o, n] of Object.entries(SP_LV[3].ore)) need[o] += n;
   if (s.sp.order && MEGA[s.sp.order]) for (const [o, n] of Object.entries(MEGA[s.sp.order].ore)) need[o] += n;
+  need.g = { ...need }; // besoin brut, avant stock et chargements (pour répartir les mineurs)
   for (const o of ORE_IDS) {
     let road = 0; for (const m of s.sp.miners) if (m.ore === o && m.st !== 'dock') road += m.load;
     need[o] = Math.max(0, need[o] - s.ore[o] - road);
@@ -208,44 +211,61 @@ export function tickSpace(s, dt, has) {
     if (m.st === 'wait') { if (busy < PORTS) { busy++; m.st = 'unload'; m.left = m.dur = UNLOAD_T + UNLOAD_PER_T * m.load; changed = true; } continue; }
     if (m.st === 'dock') {
       need = need || oreNeed(s);
-      const o = ORE_IDS.filter((x) => need[x] > 0.01).sort((a, b) => need[b] - need[a])[0];
+      const o = ORE_IDS.filter((x) => need[x] > 0.01).sort((a, b) => need[b] / (need.g[b] + 1) - need[a] / (need.g[a] + 1))[0]; // le minerai qui manque le plus, en proportion
       if (!o) { sp.waitM += dt; continue; }
-      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.rock = pickRock(s, m, sp.miners.indexOf(m)); if (!m.rock) { m.st = 'dock'; m.ore = null; m.load = 0; continue; } m.st = 'go'; m.left = m.dur = LEG_MINE * k * legOf(m.rock); changed = true;
+      m.ore = o; m.load = Math.min(mineCap(has), need[o]); need[o] -= m.load; m.rock = pickRock(s); if (!m.rock) { m.st = 'dock'; m.ore = null; m.load = 0; continue; } m.st = 'go'; m.left = m.dur = LEG_MINE * k * legOf(m.rock); changed = true;
       continue;
     }
     m.left -= dt;
     if (m.left > 0) continue;
-    const rock = m.rock && m.rock.i !== undefined ? m.rock : (m.rock = pickRock(s, m, sp.miners.indexOf(m)) || { i: 0, rich: 1 });
+    const rock = m.rock && m.rock.i !== undefined ? m.rock : (m.rock = pickRock(s) || { i: 0, rich: 1 });
     if (m.st === 'go') { m.st = 'mine'; m.left = m.dur = MINE_T * (m.load / MINE_CAP) / rock.rich; }
     else if (m.st === 'mine') { (sp.gone || (sp.gone = {}))[rock.i] = (s.playTime || 0) + REGROW * (0.7 + 0.6 * Math.random()); m.st = 'back'; m.left = m.dur = LEG_MINE * k * legOf(rock); }
     else if (m.st === 'back') { if (busy < PORTS) { busy++; m.st = 'unload'; m.left = m.dur = UNLOAD_T + UNLOAD_PER_T * m.load; } else m.st = 'wait'; }
     else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; const mb = sp.minedBy || (sp.minedBy = {}); mb[m.ore] = (mb[m.ore] || 0) + m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
     changed = true;
   }
-  // Constructeurs : ils prennent la prochaine case du plan dont le minerai est au chantier.
-  const per = has('doubleplate') ? 2 : 1;
+  // Constructeurs : chacun prend ce qu'il y a de minerai pour la prochaine case (jusqu'à BUILD_CAP), va souder cette part
+  // sur place, revient, et recommence. Une plaque se fait donc en plusieurs voyages, à plusieurs sondes (4 au plus par case).
+  const cap = BUILD_CAP * (has('doubleplate') ? 2 : 1);
+  const prog = sp.prog || (sp.prog = {});
+  let inF = null, todo = null;
   for (const b of sp.builders) {
     if (b.st === 'dock') {
-      if (busy >= PORTS) continue; // les deux postes du quai sont pris
-      const todo = pending(s); const cells = [];
-      for (const i of todo) {
-        if (cells.length >= per) break;
+      if (busy >= PORTS) continue; // les postes du quai sont pris
+      inF = inF || inFlight(s); todo = todo || pending(s);
+      const work = {}; for (const x of sp.builders) if (x.st !== 'dock' && x.st !== 'back' && x.cells && x.cells.length) work[x.cells[0]] = (work[x.cells[0]] || 0) + 1;
+      let pick = null, f = 0;
+      for (const i of todo.slice(0, 40)) {
+        if ((work[i] || 0) >= 4) continue;
         const v = sp.plan[i];
-        if (!v) { cells.push(i); continue; } // retirer un panneau : rien à porter
-        if (!hasOre(s, PLATES[v].ore)) break; // on suit l'ordre du plan : pas de saut
-        payOre(s, PLATES[v].ore); cells.push(i);
+        if (!v) { if (!work[i]) { pick = i; f = 1; } if (pick !== null) break; continue; } // retirer un panneau : rien à porter
+        const ore = PLATES[v].ore, tot = Object.values(ore).reduce((a, n) => a + n, 0);
+        const rem = 1 - (prog[i] || 0) - (inF[i] || 0); if (rem < 0.001) continue;
+        let av = Infinity; for (const [o, n] of Object.entries(ore)) av = Math.min(av, s.ore[o] / n);
+        f = Math.min(rem, cap / tot, av);
+        if (f >= 0.01 || (f > 0.0005 && f >= rem - 1e-6)) { pick = i; break; } // dès 4 t : la sonde part avec ce qu'il y a
+        break; // on suit l'ordre du plan : sans minerai pour la case suivante, on attend
       }
-      if (!cells.length) { if (todo.length) sp.waitB += dt; continue; }
-      b.cells = cells; b.kind = cells.map((i) => sp.plan[i]); busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (b.kind.some(Boolean) ? 1 : 0.4); changed = true;
+      if (pick === null) { if (todo.length) sp.waitB += dt; continue; }
+      const v = sp.plan[pick];
+      if (v) { const part = {}; for (const [o, n] of Object.entries(PLATES[v].ore)) part[o] = n * f; payOre(s, part); }
+      b.cells = [pick]; b.kind = [v]; b.f = f; inF[pick] = (inF[pick] || 0) + f; todo = null;
+      busy++; b.st = 'load'; b.left = b.dur = LOAD_T * (v ? 0.4 + 0.6 * f / (cap / 400) : 0.4); changed = true;
       continue;
     }
     b.left -= dt;
     if (b.left > 0) continue;
     if (b.st === 'load') { busy--; b.st = 'go'; b.left = b.dur = LEG_BUILD * k * (0.85 + 0.3 * Math.abs(Math.sin(b.cells[0] * 0.37))); } // la distance jusqu'à la case
-    else if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind.some(Boolean) ? plateT(b.kind) : 6; } // la plaque s'assemble sur place, en trois étapes
+    else if (b.st === 'go') { b.st = 'build'; b.left = b.dur = b.kind[0] ? Math.max(3, plateT(b.kind) * (b.f ?? 1)) : 6; } // soudure de la part apportée
     else if (b.st === 'build') {
-      b.cells.forEach((i, j) => { sp.built[i] = b.kind[j]; if (b.kind[j]) sp.made++; });
-      b.last = b.cells[0]; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = [];
+      const i = b.cells[0], v = b.kind[0];
+      if (!v) sp.built[i] = 0;
+      else if (sp.plan[i] === v) {
+        prog[i] = (prog[i] || 0) + (b.f ?? 1);
+        if (prog[i] >= 0.999) { sp.built[i] = v; sp.made++; delete prog[i]; }
+      }
+      b.last = i; b.st = 'back'; b.left = b.dur = LEG_BUILD * k; b.cells = []; b.kind = []; b.f = 0;
     } else b.st = 'dock';
     changed = true;
   }
@@ -263,9 +283,11 @@ export function tickSpace(s, dt, has) {
   return changed;
 }
 // Plaques en cours d'assemblage : case → avancement (0 à 1).
+// Avancement affiché de chaque case en cours : la part soudée, plus ce que soudent les sondes en ce moment.
 export function cellProg(s) {
-  const m = new Map();
-  for (const b of s.sp.builders) if (b.st === 'build' && b.dur) b.cells.forEach((i, j) => { if (b.kind[j]) m.set(i, 1 - b.left / b.dur); });
+  const m = new Map(), pr = s.sp.prog || {};
+  for (const i in pr) if (pr[i] > 0 && s.sp.plan[i] && !s.sp.built[i]) m.set(+i, pr[i]);
+  for (const b of s.sp.builders) if (b.st === 'build' && b.dur && b.kind[0]) { const i = b.cells[0]; m.set(i, Math.min(0.999, (m.get(i) || pr[i] || 0) + (b.f ?? 1) * (1 - b.left / b.dur))); }
   return m;
 }
 export const builtCount = (s) => s.sp.built.filter(Boolean).length;
