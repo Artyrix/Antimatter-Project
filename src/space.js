@@ -35,9 +35,9 @@ export const spSpeed = (s) => spLv(s);
 // La sphère dépliée en hexagones (16 × 7, refermée en longitude). Chaque case : vide, panneau continu (c) ou à éruption (e).
 export const DW = 16, DH = 7, NCELL = DW * DH;
 export const PLATES = {
-  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#8fd8ff', ore: { metal: 10, sil: 8, glace: 2 },
+  c: { name: 'Panneau continu', one: 'continu', icon: '▰', c: '#e3c47e', ore: { metal: 10, sil: 8, glace: 2 },
     desc: 'Il capte la lumière de l\'étoile en continu, mais rien pendant une éruption (il se met à l\'abri).' },
-  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#ffb070', ore: { metal: 8, rare: 8, glace: 4 },
+  e: { name: 'Panneau à éruption', one: 'à éruption', icon: '✹', c: '#86d8e8', ore: { metal: 8, rare: 8, glace: 4 },
     desc: 'Il ne capte rien d\'ordinaire, mais encaisse les éruptions : un gros pic d\'énergie à chacune.' },
 };
 export const PLATE_IDS = Object.keys(PLATES);
@@ -107,7 +107,11 @@ export const megaCost = (s, k) => ({ am: MEGA[k].am * Math.pow(MEGA[k].r, s.sp.m
 export const probeCost = (s, k) => ({ am: PROBE_COST[k] * Math.pow(1.35, fleetCount(s, k)) });
 export const fleetCount = (s, k) => (k === 'mine' ? s.sp.miners.length : s.sp.builders.length) + s.yard.queue.filter((q) => q.k === k).length + s.yard.line.filter((q) => q && q.k === k).length + (s.yard.hangar[k] || 0);
 export const hasOre = (s, ore) => !ore || Object.entries(ore).every(([o, n]) => s.ore[o] >= n - 1e-9);
-export function payOre(s, ore) { if (ore) for (const [o, n] of Object.entries(ore)) s.ore[o] = Math.max(0, s.ore[o] - n); }
+export function payOre(s, ore, why = 'plate') {
+  if (!ore) return;
+  const u = s.sp.used || (s.sp.used = {}); // dépenses cumulées, par usage et par minerai (page Flux)
+  for (const [o, n] of Object.entries(ore)) { const p = Math.min(s.ore[o], n); s.ore[o] = Math.max(0, s.ore[o] - n); const k = `${why}:${o}`; u[k] = (u[k] || 0) + p; }
+}
 
 // ---------- Ce que réclame le plan ----------
 // Cases à faire (plan différent de ce qui est posé), dans l'ordre de construction, sans celles déjà prises par une sonde.
@@ -155,13 +159,13 @@ export const flareEvery = (s, E) => FL_EVERY / (1 + 0.6 * (powerSplit(s, E).got.
 export function upgradeSp(s) {
   const lv = spLv(s), L = SP_LV[lv + 1];
   if (!L || s.am < L.am || (s.explored.length < L.explored && !s.god) || !hasOre(s, L.ore)) return false;
-  s.am -= L.am; payOre(s, L.ore); s.sp.lv = lv + 1;
+  s.am -= L.am; payOre(s, L.ore, 'lv'); s.sp.lv = lv + 1;
   return true;
 }
 export function buyMega(s, k, has) {
   const M = MEGA[k], c = megaCost(s, k);
   if (!M || !s.techs.includes(M.tech) || s.sp.mega[k] >= M.max || s.am < c.am || !hasOre(s, c.ore)) return false;
-  s.am -= c.am; payOre(s, c.ore); s.sp.mega[k]++;
+  s.am -= c.am; payOre(s, c.ore, 'mega'); s.sp.mega[k]++;
   if (s.sp.order === k) s.sp.order = null;
   return true;
 }
@@ -193,7 +197,7 @@ export function tickSpace(s, dt, has) {
     if (m.st === 'go') { m.st = 'mine'; m.left = m.dur = MINE_T * (m.load / MINE_CAP) / rock.rich; }
     else if (m.st === 'mine') { m.st = 'back'; m.left = m.dur = LEG_MINE * k * legOf(rock); }
     else if (m.st === 'back') { if (busy < PORTS) { busy++; m.st = 'unload'; m.left = m.dur = UNLOAD_T + UNLOAD_PER_T * m.load; } else m.st = 'wait'; }
-    else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
+    else { busy--; s.ore[m.ore] += m.load; sp.mined += m.load; const mb = sp.minedBy || (sp.minedBy = {}); mb[m.ore] = (mb[m.ore] || 0) + m.load; m.st = 'dock'; m.ore = null; m.load = 0; need = null; }
     changed = true;
   }
   // Constructeurs : ils prennent la prochaine case du plan dont le minerai est au chantier.

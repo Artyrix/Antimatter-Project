@@ -443,7 +443,7 @@ function bindProd() {
     if (col) { if (colonize(col.dataset.col)) { Sfx.unlock(true); banner(PL[col.dataset.col].name, 'Colonie fondée'); refresh(); save(); } return; }
     if (e.target.closest('[data-tree]')) { toggleTree(true); return; }
     const pg = e.target.closest('[data-page]');
-    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && (pg.dataset.sw || openPl)) { sysSel = pg.dataset.sw || openPl; sysSig = ''; } openPage(pg.dataset.page); return; }
+    if (pg) { if (pg.dataset.b) { instTab = pg.dataset.b; instSig = ''; } if (pg.dataset.page === 'sys' && (pg.dataset.sw || openPl)) { const w = pg.dataset.sw || openPl; sysTab = state.survey[w] ? w : 'flux'; sysSig = ''; } openPage(pg.dataset.page); return; }
     const go = e.target.closest('[data-go]');
     if (go) { Sfx.tick(); cb.onView(go.dataset.go); return; }
     const bb = e.target.closest('[data-buy]');
@@ -2348,27 +2348,118 @@ function onInstClick(e) {
 let sysSig = '', sysSel = 'planet', sysHits = [];
 const SYS_WORLDS = () => ['planet', 'moon', ...PLANETS.map((p) => p.id)];
 const worldName = (w) => (w === 'planet' ? 'Berceau' : w === 'moon' ? 'Lune' : PL[w].name);
-const sysOpen = () => state.phase >= 1 || yardOpen();
+// Page Flux : tout ce qui se produit et se consomme, d'où ça vient, où ça part, à quelle vitesse.
+// Les minerais n'ont pas de débit fixe (allers-retours des sondes) : on mesure sur les deux dernières minutes.
+const oreLog = [];
+function oreSample() {
+  const sp = state.sp; if (!sp) return;
+  const t = state.playTime || 0;
+  if (oreLog.length && t - oreLog[oreLog.length - 1].t < 1) return;
+  oreLog.push({ t, m: { ...(sp.minedBy || {}) }, u: { ...(sp.used || {}) } });
+  while (oreLog.length > 2 && t - oreLog[0].t > 120) oreLog.shift();
+}
+function oreFlow() {
+  const a = oreLog[0], b = oreLog[oreLog.length - 1], out = { m: {}, u: {} };
+  if (!a || !b || b.t - a.t < 5) return null;
+  const dt = (b.t - a.t) / 60; // par minute
+  for (const k in b.m) out.m[k] = ((b.m[k] || 0) - (a.m[k] || 0)) / dt;
+  for (const k in b.u) out.u[k] = ((b.u[k] || 0) - (a.u[k] || 0)) / dt;
+  return out;
+}
+const sysOpen = () => true;
+const pct = (x) => (x >= 0.995 ? '100 %' : x >= 0.01 ? `${Math.round(x * 100)} %` : x > 0 ? '< 1 %' : '');
+const fbar = (x, c) => `<s class="fx-b"><s style="width:${Math.max(0, Math.min(100, x * 100)).toFixed(1)}%;background:${c}"></s></s>`;
+const fxRow = (ic, c, name, sub, val, share, cls = '') => `<div class="fx-r ${cls}"><i style="color:${c}">${ic}</i><span><b>${name}</b>${sub ? `<em>${sub}</em>` : ''}</span><strong>${val}</strong>${share === null ? '' : fbar(share, c)}</div>`;
+function fluxAM() {
+  const tot = rate() || 1, groups = {};
+  for (const b of BUILDINGS) {
+    if (b.res === 'rp' || !state.owned[b.id] || b.id === 'dyson') continue;
+    const loc = b.loc || (b.phase === 0 ? 'planet' : 'system');
+    const v = prodEach(b.id) * state.owned[b.id] * (rate() / Math.max(1e-9, rateBase()));
+    (groups[loc] = groups[loc] || []).push({ b, v });
+  }
+  let html = '';
+  const order = ['planet', 'moon', ...PLANETS.map((p) => p.id), 'sun', 'system', 'porte'];
+  for (const loc of order) {
+    const g = groups[loc]; if (!g) continue;
+    const L = LOC[loc] || { name: loc, icon: '·', color: '#9fb4ff' }, sum = g.reduce((a, x) => a + x.v, 0);
+    const wd = PL[loc] && state.worlds[loc], tr = wd && wd.trait && traitOf(PL[loc].type, wd.trait);
+    html += `<div class="fx-g"><div class="fx-gh" style="--c:${L.color}"><i>${L.icon}</i><b>${L.name}</b><em>${wd ? `richesse ×${String(wd.rich || 1).replace('.', ',')}${tr ? ` · ${tr.name}` : ''}` : ''}</em><strong>${am(sum)}/s</strong><span>${pct(sum / tot)}</span></div>`;
+    for (const { b, v } of g.sort((x, y) => y.v - x.v)) html += fxRow(b.icon, b.color || L.color, `${b.name} <u>× ${state.owned[b.id]}</u>`, `${am(prodEach(b.id))}/s chacun`, `${am(v)}/s`, v / tot);
+    html += '</div>';
+  }
+  const ex = spAm();
+  if (ex > 0) html += `<div class="fx-g"><div class="fx-gh" style="--c:#b48cff"><i>⚛</i><b>Étoile</b><em>énergie de la sphère</em><strong>${am(ex)}/s</strong><span>${pct(ex / tot)}</span></div>${fxRow('⚛', '#b48cff', `${MEGA.ext.name} <u>× ${state.sp.mega.ext}</u>`, 'suit l\'énergie reçue à chaque instant', `${am(ex)}/s`, ex / tot)}</div>`;
+  const bm = rate() / Math.max(1e-9, rateBase());
+  return `<div class="fx-c"><div class="yk">Antimatière <em>${am(rate())}/s${bm > 1.001 ? ` · bonus temporaire ×${fmt(bm)}` : ''} · ${am(clickValue())} par clic</em></div><div class="fx-l">${html || '<div class="fx-none">Rien ne produit encore.</div>'}</div></div>`;
+}
+function fluxPR() {
+  const tot = rpRate() || 1;
+  const rows = BUILDINGS.filter((b) => b.res === 'rp' && state.owned[b.id]).map((b) => ({ b, v: prodEach(b.id) * state.owned[b.id] })).sort((x, y) => y.v - x.v);
+  const cur = state.res && T[state.res.id];
+  return `<div class="yk">Recherche <em>${fmt(rpRate())} PR/s</em></div>
+    ${rows.map(({ b, v }) => fxRow(b.icon, b.color || '#7fffd4', `${b.name} <u>× ${state.owned[b.id]}</u>`, (LOC[b.loc] || LOC.planet).name, `${fmt(v)} PR/s`, v / tot)).join('') || '<div class="fx-none">Aucun laboratoire.</div>'}
+    ${cur ? fxRow('⌛', '#7fffd4', `En cours : ${cur.name}`, `vitesse ×${fmt(researchSpeed())}`, dur(state.res.left), 1 - state.res.left / state.res.dur, 'cons') : ''}`;
+}
+function fluxParts() {
+  const pr0 = partRates(state, hasTech), use = partUse(state), cap = partCap(state);
+  const ids = PART_IDS.filter((k) => pr0[k] > 0 || use[k] > 0 || state.part[k] > 0);
+  if (!ids.length) return '';
+  const nv = nAll(state, 'vide'), ncat = nAll(state, 'catapulte');
+  return `<div class="yk">Particules <em>réservoirs ${fmt(cap)} chacun</em></div>` + ids.map((k) => {
+    const P = PARTS[k], net = pr0[k] - use[k], full = state.part[k] >= cap - 0.5;
+    const ice = k === 'd' ? ncat * 0.25 * state.cargo.ice : 0, vac = pr0[k] - ice;
+    const src = [vac > 0 ? fxRow('◌', P.c, `Stations du vide <u>× ${nv}</u>`, 'selon le réglage des ondes', `+${fmt(vac)}/s`, null) : '', ice > 0 ? fxRow('☾', P.c, `Catapulte, soutes de glace <u>× ${state.cargo.ice}</u>`, `${ncat} catapultes`, `+${fmt(ice)}/s`, null) : ''].join('');
+    const cons = ['accel', 'collune'].map((id) => { const r = recipeOf(state, id), n = nAll(state, id); return r.part === k && n ? fxRow(B[id].icon, '#ff8a7a', `${B[id].name} <u>× ${n}</u>`, r.name, `−${fmt(r.use * n)}/s`, null, 'cons') : ''; }).join('');
+    return `<div class="fx-g"><div class="fx-gh" style="--c:${P.c}"><i>${P.icon}</i><b>${P.name}</b><em>${fmt(Math.floor(state.part[k]))} / ${fmt(cap)}</em><strong class="${net < 0 ? 'red' : ''}">${full && net >= 0 ? 'plein' : `${net >= 0 ? '+' : '−'}${fmt(Math.abs(net))}/s`}</strong></div>${src}${cons}</div>`;
+  }).join('');
+}
+function fluxOre() {
+  const sp = state.sp; if (!sp || spLv(state) < 2) return '';
+  const fl = oreFlow(), need = oreNeed(state);
+  const road = {}; for (const m of sp.miners) if (m.st !== 'dock' && m.ore) road[m.ore] = (road[m.ore] || 0) + m.load;
+  const WHY = { plate: 'Plaques de la sphère', mega: 'Mégastructures', lv: 'Niveaux du chantier' };
+  return `<div class="yk">Minerais <em>${sp.miners.length} sondes de minage · mesuré sur 2 min, par minute</em></div>` + ORE_IDS.map((o) => {
+    const O = ORE[o], inn = fl ? fl.m[o] || 0 : 0;
+    const outs = Object.keys(WHY).map((w) => ({ w, v: fl ? fl.u[`${w}:${o}`] || 0 : 0 })).filter((x) => x.v > 0.01);
+    const outT = outs.reduce((a, x) => a + x.v, 0);
+    return `<div class="fx-g"><div class="fx-gh" style="--c:${O.c}"><i>${O.icon}</i><b>${O.name}</b><em>stock ${fmt(Math.floor(state.ore[o]))} t${road[o] ? ` · ${fmt(Math.round(road[o]))} t en route` : ''}${need[o] > 0.5 ? ` · <span class="red">manque ${Math.ceil(need[o])} t</span>` : ''}</em><strong class="${inn - outT < -0.01 ? 'red' : ''}">${fl ? `${inn - outT >= 0 ? '+' : '−'}${fmt(Math.abs(inn - outT))} t/min` : '…'}</strong></div>
+      ${fxRow('⛏', '#ffb040', 'Sondes de minage', 'rapporté au quai', fl ? `+${fmt(inn)} t/min` : '…', null)}
+      ${outs.map((x) => fxRow('⬡', '#ff8a7a', WHY[x.w], '', `−${fmt(x.v)} t/min`, null, 'cons')).join('')}</div>`;
+  }).join('');
+}
+function fluxEnergy() {
+  const sp = state.sp; if (!sp || spLv(state) < 3) return '';
+  const en = energyOf(state, hasEffect), ps = powerSplit(state, en.E);
+  const rows = MEGA_IDS.filter((k) => sp.mega[k]).map((k) => fxRow(MEGA[k].icon, MEGA[k].c, `${MEGA[k].name} <u>× ${sp.mega[k]}</u>`, `demande ${fmt(ps.want[k])} TW (réglage ${Math.round(sp.pow[k] * 100)} %)`, `−${fmt(ps.got[k])} TW`, ps.want[k] ? ps.got[k] / ps.want[k] : 0, 'cons')).join('');
+  return `<div class="yk">Énergie de l'étoile <em>${en.fl ? 'éruption en cours' : `prochaine éruption dans ${dur(Math.max(0, sp.fl.next))}`}</em></div>
+    <div class="fx-g"><div class="fx-gh" style="--c:#ffe08c"><i>☀</i><b>Sphère de Dyson</b><em>${en.nc} continus · ${en.ne} à éruption</em><strong>${fmt(en.E)} TW</strong><span>${ps.D ? `${Math.round(Math.min(1, ps.f) * 100)} % servi` : ''}</span></div>
+      ${fxRow(PLATES.c.icon, PLATES.c.c, 'Panneaux continus', en.fl ? 'à l\'abri pendant l\'éruption' : 'lumière ordinaire', en.fl ? '0 TW' : `+${fmt(en.E)} TW`, null)}
+      ${fxRow(PLATES.e.icon, PLATES.e.c, 'Panneaux à éruption', en.fl ? 'encaissent l\'éruption' : 'attendent la prochaine', en.fl ? `+${fmt(en.E)} TW` : '0 TW', null)}
+      ${rows}${sp.mega.inj ? fxRow('◉', '#c6a8ff', 'Germe du trou de ver', 'énergie injectée', `${Math.round(Math.min(1, sp.injE / INJ_GOAL) * 100)} %`, Math.min(1, sp.injE / INJ_GOAL)) : ''}</div>`;
+}
+let sysTab = 'flux';
 function renderSys() {
   $('#sys-btn').hidden = !sysOpen();
+  oreSample();
   if ($('#syst').hidden) return;
   const pend = Object.keys(state.survey);
-  const sig = JSON.stringify([sysSel, state.explored, pend, state.colonies, state.worlds, state.yard.lv, state.yard.flights.map((f) => f.to), state.techs.length,
-    state.crews, sysSel in state.survey ? state.survey[sysSel].cells.map((c) => (c.open ? 1 : 0)).join('') + state.survey[sysSel].scans : '']);
-  if (sig !== sysSig) {
-    sysSig = sig;
-    $('#sy-tabs').innerHTML = SYS_WORLDS().map((w) => {
-      const p = PL[w], c = p ? (state.explored.includes(w) ? PTYPES[p.type].color : '#6d7695') : w === 'planet' ? '#6fe8ff' : '#cfd6e6';
-      return `<button class="${sysSel === w ? 'on' : ''}" data-sw="${w}"><i style="color:${c}">●</i>${worldName(w)}${state.survey[w] ? ' <em class="sy-pend">à explorer</em>' : ''}</button>`;
-    }).join('');
-    $('#sy-left').innerHTML = state.survey[sysSel] ? surveyHtml(sysSel) : '<canvas id="sy-map"></canvas><div class="sy-legend">Cliquez un monde pour sa fiche · les sondes en vol sont en pointillés · cercle vert : colonie</div>';
-    $('#sy-card').innerHTML = worldCard(sysSel);
+  if (sysTab !== 'flux' && !state.survey[sysTab]) sysTab = 'flux';
+  const tabs = ['flux', ...pend];
+  const tsig = tabs.join(',') + sysTab;
+  if ($('#sy-tabs').dataset.sig !== tsig) {
+    $('#sy-tabs').dataset.sig = tsig;
+    $('#sy-tabs').innerHTML = tabs.map((w) => `<button class="${sysTab === w ? 'on' : ''}" data-sw="${w}">${w === 'flux' ? '<i>⇄</i>Production et consommation' : `<i style="color:#ffe08c">●</i>Explorer ${PL[w].name} <em class="sy-pend">sonde en orbite</em>`}</button>`).join('');
   }
-  for (const el of $('#sy-card').querySelectorAll('[data-live]')) {
-    const [k, v] = el.dataset.live.split(':');
-    if (k === 'wr') el.textContent = `${am(v === 'planet' ? homeRate() : planetRate(v))}/s`;
-    else if (k === 'fl') { const f = state.yard.flights.find((x) => x.to === v); el.textContent = f ? `arrivée dans ${dur(f.left)}` : ''; }
+  if (sysTab === 'flux') {
+    // rafraîchi deux fois par seconde : les chiffres bougent en continu
+    const now = performance.now(); if (now - (renderSys.t || 0) < 500 && sysSig === 'flux') return;
+    renderSys.t = now; sysSig = 'flux';
+    $('#sy-body').innerHTML = `${fluxAM()}<div class="fx-c">${fluxPR()}${fluxParts()}</div><div class="fx-c">${fluxEnergy()}${fluxOre()}</div>`;
+    return;
   }
+  const sig = JSON.stringify([sysTab, state.survey[sysTab].cells.map((c) => (c.open ? 1 : 0)).join('') + state.survey[sysTab].scans]);
+  if (sig !== sysSig) { sysSig = sig; $('#sy-body').innerHTML = `<div class="fx-sv">${surveyHtml(sysTab)}</div><div class="fx-c">${worldCard(sysTab)}</div>`; }
 }
 function surveyHtml(pid) {
   const sv = state.survey[pid], p = PL[pid];
@@ -2424,9 +2515,9 @@ function onSysClick(e) {
   const g = (sel) => e.target.closest(sel);
   let b;
   if ((b = g('[data-psel]'))) { openPage(null); selectSystem(b.dataset.psel); return; }
-  if ((b = g('[data-sw]'))) { sysSel = b.dataset.sw; Sfx.tick(); }
+  if ((b = g('[data-sw]'))) { sysTab = b.dataset.sw; sysSig = ''; Sfx.tick(); }
   else if ((b = g('[data-sv]'))) {
-    const r0 = surveyClick(sysSel, +b.dataset.sv);
+    const r0 = surveyClick(sysTab, +b.dataset.sv);
     if (r0 === 'h') Sfx.tick(); else if (r0 === 'd' || r0 === 's') Sfx.capture(); else if (r0) Sfx.tick();
     save();
   }
@@ -2438,51 +2529,8 @@ function onSysClick(e) {
   sysSig = ''; renderSys();
 }
 // La carte : les orbites vues de dessus, les mondes, les sondes en vol.
-function drawSys() {
-  const cv = $('#sy-map');
-  if (!cv || $('#syst').hidden || !cv.clientWidth) return;
-  const W = cv.clientWidth, H = cv.clientHeight, d = Math.min(2, devicePixelRatio || 1);
-  if (cv.width !== W * d || cv.height !== H * d) { cv.width = W * d; cv.height = H * d; }
-  const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
-  const cx = W / 2, cy = H / 2, K = Math.min(W, H) * 0.46 / Math.sqrt(4.3), t = (state.playTime || 0);
-  const R = (au) => Math.sqrt(au) * K;
-  const pos = (au, i, id) => { const v = worldXY(id, t); return [cx + v[0] * K, cy + v[1] * K]; };
-  const g = x.createRadialGradient(cx, cy, 0, cx, cy, 34); g.addColorStop(0, '#fff6d8'); g.addColorStop(0.35, '#ffd27a'); g.addColorStop(1, 'rgba(255,156,58,0)');
-  x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 34, 0, Math.PI * 2); x.fill();
-  const worlds = [{ id: 'planet', au: 1, i: 2.2, c: '#6fe8ff', n: 'Berceau' }, ...PLANETS.map((p, i) => ({ id: p.id, au: p.au, i, c: state.explored.includes(p.id) ? PTYPES[p.type].color : '#6d7695', n: p.name, p }))];
-  sysHits = [];
-  x.lineWidth = 1;
-  for (const w of worlds) { x.strokeStyle = sysSel === w.id ? 'rgba(111,232,255,.45)' : 'rgba(140,190,255,.12)'; x.beginPath(); x.ellipse(cx, cy, R(w.au), R(w.au) * 0.92, 0, 0, Math.PI * 2); x.stroke(); }
-  const P0 = {};
-  for (const w of worlds) {
-    const [px, py] = pos(w.au, w.i, w.id); P0[w.id] = [px, py];
-    const r = w.id === 'colosse' ? 9 : w.id === 'glacis' ? 7 : 5;
-    x.fillStyle = w.c; x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
-    if (sysSel === w.id) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(px, py, r + 5, 0, Math.PI * 2); x.stroke(); x.lineWidth = 1; }
-    if (colonized(w.id) || w.id === 'planet') { x.strokeStyle = '#7fffd4'; x.beginPath(); x.arc(px, py, r + 2.5, 0, Math.PI * 2); x.stroke(); }
-    x.fillStyle = '#cfd6ea'; x.font = '700 12px Rajdhani'; x.fillText(w.n, px + r + 7, py + 4);
-    if (w.p) {
-      const ic = [w.p.temp > 300 ? 'brûlant' : w.p.temp < -120 ? 'glacé' : '', w.p.g > 2 ? 'lourd' : '', w.p.type === 'gazeuse' ? 'sans sol' : ''].filter(Boolean).join(' · ');
-      x.fillStyle = '#8f9abb'; x.font = '600 11px Rajdhani'; x.fillText(ic + (state.survey[w.id] ? ' à explorer' : !state.explored.includes(w.id) ? ' ?' : ''), px + r + 7, py + 17);
-    }
-    sysHits.push([px, py, w.id]);
-  }
-  // Sondes en vol : de Berceau vers leur cible.
-  for (const f of state.yard.flights) {
-    const a = P0.planet, b = f.k === 'dyson' ? [cx, cy] : P0[f.to]; if (!a || !b) continue;
-    const p = 1 - f.left / f.dur, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 30;
-    x.strokeStyle = 'rgba(143,216,232,.3)'; x.setLineDash([3, 5]); x.beginPath(); x.moveTo(a[0], a[1]); x.quadraticCurveTo(mx, my, b[0], b[1]); x.stroke(); x.setLineDash([]);
-    const q = 1 - p, px = q * q * a[0] + 2 * q * p * mx + p * p * b[0], py = q * q * a[1] + 2 * q * p * my + p * p * b[1];
-    x.fillStyle = f.k === 'dyson' ? '#ffe08c' : '#8fd8e8'; x.beginPath(); x.arc(px, py, 3, 0, Math.PI * 2); x.fill();
-  }
-}
-function sysMapClick(e) {
-  const cv = e.target.closest('#sy-map'); if (!cv) return;
-  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-  let best = null, bd = 26;
-  for (const [px, py, id] of sysHits) { const dd = Math.hypot(px - mx, py - my); if (dd < bd) { bd = dd; best = id; } }
-  if (best) { sysSel = best; sysSig = ''; Sfx.tick(); renderSys(); }
-}
+function drawSys() {}
+function sysMapClick() {}
 
 // ---------- Chantier spatial ----------
 let yardSig = '', exploPick = null, shotA = 0.5, shotP = 0.4, shotC = 0;
@@ -2539,7 +2587,7 @@ function fleetHtml() {
   const ores = ORE_IDS.map((o) => `<div class="fz" style="--oc:${ORE[o].c}"><i>${ORE[o].icon}</i><b>${fmt(Math.floor(state.ore[o]))}</b><span>${ORE[o].name}</span>
     <em class="${need[o] > 0.5 ? 'red' : ''}">${need[o] > 0.5 ? `manque ${Math.ceil(need[o])}` : 'couvert'}</em><em>${road[o] ? `+${Math.round(road[o])} en route` : ''}</em></div>`).join('');
   const tile = (f, i, k) => { const st = k === 'm' ? MST[f.st] : BST[f.st], what = k === 'm' ? (f.ore ? `${ORE[f.ore].icon} ${Math.round(f.load)} t` : '') : (f.cells && f.cells.length ? `${f.kind.map((v) => (v ? PLATES[v].icon : '✕')).join(' ')}` : '');
-    return `<div class="fq ${f.st}"><b>${k === 'm' ? '⛏' : '⬡'} ${i + 1}</b><span>${st}</span><em>${what}</em><div class="ic-bar"><s data-fb="${k}:${i}"></s></div></div>`; };
+    return `<div class="fq ${f.st}"><b style="color:${k === 'm' ? '#ffb040' : '#9cff6a'}">${k === 'm' ? '⛏' : '⬡'} ${i + 1}</b><span>${st}</span><em>${what}</em><div class="ic-bar"><s data-fb="${k}:${i}"></s></div></div>`; };
   const ord = sp.order ? `<div class="yd-p">En préparation : <b>${MEGA[sp.order].name}</b> (${oreTxt(MEGA[sp.order].ore, false)}) <button class="ab-t" data-mord="${sp.order}">annuler</button></div>` : '';
   return `<div class="yk">Voyant</div><div class="fv ${bn.k}">${bn.t}</div>
     <div class="yk">Minerais <em>besoin des ${6} prochaines plaques${lv === 2 ? ' et du dock' : ''}</em></div><div class="fzs">${ores}</div>${ord}
@@ -2624,7 +2672,7 @@ function drainGameEvents() {
     if (ev.type === 'flare' && (state.sp.fl.n || 0) <= 1 && builtCount(state)) toast('<b>Éruption solaire</b><br>Les panneaux continus se mettent à l\'abri ; les panneaux à éruption encaissent le pic.', 6, 'event');
     if (ev.type === 'arrived' && ev.k === 'explo' && state.survey[ev.to]) {
       toast(`<b>Sonde en orbite de ${PL[ev.to].name}</b><br>Explorez ce monde depuis la page Système : vos balayages décident de ses propriétés.`, 9, 'system');
-      sysSel = ev.to; sysSig = ''; listSig = '';
+      sysTab = state.survey[ev.to] ? ev.to : 'flux'; sysSig = ''; listSig = '';
     }
     if (ev.type === 'surveyed') {
       const p = PL[ev.to], w = state.worlds[ev.to], tr = w.trait && traitOf(p.type, w.trait);
@@ -2792,7 +2840,7 @@ function goObjective(o) {
   if (!o || !o.go) return;
   Sfx.tick();
   if (typeof o.go === 'function') o = { go: o.go() };
-  if (o.go.page === 'sys' && Object.keys(state.survey).length) { sysSel = Object.keys(state.survey)[0]; sysSig = ''; }
+  if (o.go.page === 'sys' && Object.keys(state.survey).length) { sysTab = Object.keys(state.survey)[0]; sysSig = ''; }
   if (o.go.tech || o.go.tree) { openPage('tree'); if (o.go.tech) { pickTech = o.go.tech; cardSig = ''; treeSig = ''; focusTech(o.go.tech); } refresh(true); return; }
   if (o.go.page) { if (o.go.b) { instTab = o.go.b; instSig = ''; } openPage(o.go.page); return; }
   if (o.go.loc) { openPage(null); cb.onView(o.go.loc); }

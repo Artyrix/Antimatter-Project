@@ -874,7 +874,11 @@ export function update(dt, vis, extra = {}) {
       collector: loc ? home.group.position.clone() : (sky3d.ev && sky3d.ev.kind === 'flare' ? sunPos.clone().addScaledVector(camera.position.clone().normalize(), SUN_R * 1.6) : home.group.position.clone()),
       W: el.clientWidth, H: el.clientHeight, time });
   }
-  const fl = sky3d.flare, flareOn = fl.k > 0 && !isLocal;
+  let fl = sky3d.flare;
+  // Éruption de la phase II (celle que captent les panneaux) : elle se voit sur la couronne, à un endroit qui change à chaque fois.
+  const gf = extra.sphere && extra.sphere.flare;
+  if (gf && !(fl.k > 0)) fl = { p: gf, a: ((extra.sphere.flareN * 2.39996) % TAU), k: Math.min(1, gf * 12, (1 - gf) * 6) };
+  const flareOn = fl.k > 0 && !isLocal;
   corona.material.uniforms.uFP.value = fl.p; corona.material.uniforms.uFA.value = fl.a; corona.material.uniforms.uFK.value = flareOn ? fl.k : 0;
   if (fl.k > 0) pulse = Math.max(pulse, 0.18 * fl.k * Math.sin(Math.PI * Math.min(1, fl.p * 1.6)));
   // Sur la carte du système, la couronne (agrandie) se montre pendant une éruption.

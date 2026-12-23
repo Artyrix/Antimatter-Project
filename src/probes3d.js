@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 
 const MAX = 48, TRAIL = 22;
-const ACC = 0.22; // part du trajet passée à accélérer (et autant à freiner)
+const ACC = 0.2; // part du trajet passée à accélérer (et autant à freiner)
 const VMAX = 1 / (1 - ACC);
 
 // Avancement réel selon le temps écoulé u (0 → 1) : accélération, croisière, freinage.
@@ -29,7 +29,7 @@ const BODY = tex((x, S) => {
   x.translate(S / 2, S / 2);
   x.fillStyle = '#d9dee8'; x.fillRect(-5, -14, 10, 24);          // corps
   x.fillStyle = '#ffffff'; x.fillRect(-3, -18, 6, 5);            // nez
-  x.fillStyle = '#4a6a96'; x.fillRect(-20, -6, 13, 9); x.fillRect(7, -6, 13, 9); // panneaux
+  x.fillStyle = '#b8bec8'; x.fillRect(-20, -6, 13, 9); x.fillRect(7, -6, 13, 9); // panneaux (teintés par le code couleur)
   x.fillStyle = '#9aa4b4'; x.fillRect(-7, -3, 2, 3); x.fillRect(5, -3, 2, 3);    // bras
   x.fillStyle = '#6b7384'; x.fillRect(-4, 10, 8, 5);             // tuyère
 });
@@ -38,7 +38,8 @@ const GLOW = tex((x, S) => {
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, S, S);
 });
-const COL = { explo: new THREE.Color('#8fd8e8'), mine: new THREE.Color('#e6cf9e'), dyson: new THREE.Color('#ffe08c') };
+// Code couleur : exploration cyan, minage ambre, construction vert.
+const COL = { explo: new THREE.Color('#7fe8ff'), mine: new THREE.Color('#ffb040'), dyson: new THREE.Color('#9cff6a') };
 const FLAME = new THREE.Color('#9fd0ff');
 
 export class ProbeFlights {
@@ -63,33 +64,46 @@ export class ProbeFlights {
       this.group.add(trail, flame, body, laser, spark); this.items.push({ body, flame, trail, laser, spark });
     }
   }
-  // Trajet autour de l'étoile : la direction tourne (de A vers B) pendant que la distance à l'étoile glisse de l'une à
-  // l'autre ; la sonde ne passe donc jamais à travers l'étoile ni la sphère. Chaque couloir a sa hauteur et son écart,
-  // et les obstacles (planètes, sphère) repoussent le trajet vers l'extérieur.
+  // Trajet presque droit : la ligne du quai à la cible, à peine décalée selon le couloir de la sonde (deux trajets ne se
+  // superposent pas). Si la ligne passe trop près de l'étoile, elle se courbe autour (la distance à l'étoile glisse
+  // d'un bout à l'autre) ; près d'une planète ou de la sphère, elle s'en écarte en douceur.
   curve(f, s, out) {
-    const A = f.from, B = f.to, rA = A.length(), rB = B.length();
+    const A = f.from, B = f.to;
     const L = f.lane || 0, sg = L % 2 ? 1 : -1, k = 1 + (Math.floor(L / 2) % 7);
-    dA.copy(A).divideScalar(rA || 1); dB.copy(B).divideScalar(rB || 1);
-    const om = Math.acos(THREE.MathUtils.clamp(dA.dot(dB), -1, 1));
-    if (om < 1e-4) out.copy(dA);
-    else {
-      if (Math.PI - om < 1e-3) { vS.crossVectors(dA, UPV).normalize(); dB.copy(dA).negate().addScaledVector(vS, 1e-3).normalize(); }
-      const so = Math.sin(om);
-      out.copy(dA).multiplyScalar(Math.sin((1 - s) * om) / so).addScaledVector(dB, Math.sin(s * om) / so);
+    const d = Math.max(20, A.distanceTo(B)), bump = Math.sin(Math.PI * s);
+    out.lerpVectors(A, B, s);
+    // passage au plus près de l'étoile, sur la ligne droite
+    vS.subVectors(B, A); const ll = vS.lengthSq();
+    const tc = ll > 0 ? THREE.MathUtils.clamp(-A.dot(vS) / ll, 0, 1) : 0;
+    const close = vP2.copy(A).addScaledVector(vS, tc).length();
+    const Rs = this.obstacles && this.obstacles[0] ? this.obstacles[0].r : 0;
+    const w2 = Rs ? 1 - THREE.MathUtils.smoothstep(close, Rs * 1.15, Rs * 1.9) : 0;
+    if (w2 > 0) {
+      const rA = A.length(), rB = B.length();
+      dA.copy(A).divideScalar(rA || 1); dB.copy(B).divideScalar(rB || 1);
+      const om = Math.acos(THREE.MathUtils.clamp(dA.dot(dB), -1, 1));
+      if (om > 1e-4) {
+        if (Math.PI - om < 1e-3) { vW.crossVectors(dA, UPV).normalize(); dB.copy(dA).negate().addScaledVector(vW, 1e-3).normalize(); }
+        const so = Math.sin(om);
+        vW.copy(dA).multiplyScalar(Math.sin((1 - s) * om) / so).addScaledVector(dB, Math.sin(s * om) / so).multiplyScalar(rA + (rB - rA) * s);
+        out.lerp(vW, w2);
+      }
     }
-    const ss = s * s * (3 - 2 * s), bump = Math.sin(Math.PI * s);
-    const r = rA + (rB - rA) * ss;
-    out.multiplyScalar(r);
-    // couloir : hauteur et écart de côté propres à la sonde, nuls aux deux bouts
-    const d = Math.max(20, A.distanceTo(B));
-    vS.crossVectors(out, UPV); if (vS.lengthSq() < 1e-6) vS.set(1, 0, 0); vS.normalize();
-    out.y += bump * d * (0.03 + 0.018 * k) * sg;
-    out.addScaledVector(vS, bump * d * 0.012 * k * ((L % 3) - 1));
-    // contournement : à l'intérieur d'un obstacle, le point est repoussé jusqu'à son bord
+    // couloir de la sonde : un léger écart en hauteur et de côté, nul aux deux bouts
+    vS.normalize(); vW.crossVectors(vS, UPV); if (vW.lengthSq() < 1e-6) vW.set(1, 0, 0); vW.normalize();
+    out.y += bump * d * 0.007 * k * sg;
+    out.addScaledVector(vW, bump * d * 0.005 * k * ((L % 3) - 1));
+    // écart doux autour des obstacles (sans cassure) : jusqu'à 1,6 fois leur rayon
     const obs = this.obstacles;
     if (obs) for (let n = 0; n < obs.length; n++) {
-      const o = obs[n]; vP2.subVectors(out, o.p); const l = vP2.length();
-      if (l < o.r) { if (l < 1e-6) vP2.set(0, 1, 0); else vP2.divideScalar(l); out.copy(o.p).addScaledVector(vP2, o.r); }
+      const o = obs[n], R2 = o.r * 1.6; vP2.subVectors(out, o.p); const l = vP2.length();
+      if (l < R2) {
+        // la cible est sur l'obstacle (une case de la sphère, une planète) : la sonde s'en approche à la fin du trajet
+        const atB = o.p.distanceTo(B) < R2 ? 1 - THREE.MathUtils.smoothstep(s, 0.7, 1) : 1;
+        if (atB <= 0) continue;
+        if (l < 1e-6) vP2.set(0, 1, 0); else vP2.divideScalar(l);
+        out.copy(o.p).addScaledVector(vP2, l + (atB * 0.625 * (R2 - l) * (R2 - l)) / R2);
+      }
     }
     return out;
   }
@@ -138,7 +152,7 @@ export class ProbeFlights {
       if (f.dock) { // à quai : rangées le long de la station, chacune à sa place
         const L = f.lane || 0; it.body.position.x += ((L % 6) - 2.5) * px * 11; it.body.position.y += (Math.floor(L / 6) - 2) * px * 11;
       }
-      it.body.material.color.copy(c).lerp(WHITE, 0.35);
+      it.body.material.color.copy(c).lerp(WHITE, 0.12);
       // Cap à l'écran : le nez de la silhouette suit la direction du mouvement.
       if (!f.hold && !f.dock) {
         this.at(f, Math.min(1, u + 0.01), vA); this.at(f, Math.max(0, u - 0.01), vB);

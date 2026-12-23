@@ -539,6 +539,39 @@ uniform float uTime; uniform float uR; uniform float uOn; uniform float uDim;
 uniform float uFP; uniform float uFA; uniform float uFK; // grande éruption (anomalie) : avancement, angle, intensité
 varying vec2 vUv;
 ${NOISE}
+// Une éruption en trois temps (ph : 0 → 1) :
+// 1. des boucles magnétiques s'élèvent du bord : quelques filaments fins, torsadés, ancrés sur deux pieds brillants ;
+// 2. les boucles se rompent ;
+// 3. une éjection part dans l'espace : un front pâle en arc, une cavité sombre, un cœur chaud (comme les vraies CME).
+vec3 erupt(float da, float x, float ph, float big, float seed){
+  vec3 c=vec3(0.0);
+  float rise=smoothstep(0.0,0.5,ph), brk=1.0-smoothstep(0.5,0.68,ph);
+  float H=(0.04+0.32*rise)*big;
+  float tw=fbm(vec3(da*18.0,x*12.0,uTime*0.4+seed),3)*0.5+0.5;
+  for(int i=0;i<4;i++){
+    float fi=float(i);
+    float o=(fi-1.5)*0.010*big;
+    float d=abs(length(vec2(da*(1.25+0.08*fi),x))-(H+o+0.006*sin(da*30.0+uTime*1.5+fi*2.0)));
+    float w=(0.00012+0.0006*rise)*big;
+    float strand=exp(-d*d/w)*step(0.0,x)*smoothstep(1.0,0.25,abs(da)*1.3/max(H,0.02));
+    c+=mix(vec3(1.0,0.36,0.12),vec3(1.0,0.78,0.45),tw)*strand*(0.5+0.6*tw)*brk*smoothstep(0.0,0.06,ph);
+  }
+  float fp=abs(abs(da)*1.25-H);
+  c+=vec3(1.0,0.9,0.7)*exp(-(fp*fp*900.0+x*x*900.0)/big)*smoothstep(0.0,0.1,ph)*brk*1.4;
+  float e=max(ph-0.5,0.0)*2.0;
+  if(e>0.0){
+    float Rf=H+e*1.1*big;
+    float L=length(vec2(da*1.05,x));
+    float cone=smoothstep(1.0,0.3,abs(da)/max(Rf*0.9,0.05))*step(0.0,x);
+    float fade=1.0-smoothstep(0.55,1.0,e);
+    float front=exp(-pow((L-Rf)/(0.012+0.05*e*big),2.0));
+    float cav=smoothstep(Rf*0.95,Rf*0.5,L);
+    float core=exp(-pow(length(vec2(da*1.3,x-Rf*0.55))/(0.02+0.12*e*big),2.0));
+    float wisps=fbm(vec3(da*10.0,L*6.0-e*3.0,seed),3)*0.5+0.5;
+    c+=cone*fade*(vec3(1.0,0.92,0.8)*front*(0.5+0.7*wisps)*0.9 - vec3(0.15,0.12,0.1)*cav*0.4 + vec3(1.0,0.55,0.25)*core*0.9);
+  }
+  return max(c,0.0);
+}
 void main(){
   vec2 q=(vUv-0.5)*2.0; // en unités de demi-taille du panneau
   float r=length(q)/uR; // 1 = bord de l'étoile
@@ -555,34 +588,14 @@ void main(){
   float sel=smoothstep(0.35,0.6,fbm(vec3(cos(a)*2.0,sin(a)*2.0,uTime*0.01+5.0),3)*0.5+0.5);
   prom=smoothstep(0.25,0.6,n)*exp(-x*18.0)*sel;
   vec3 col=vec3(1.0,0.82,0.6)*cor*0.9+vec3(1.0,0.38,0.18)*prom*1.3;
-  // Tempêtes : une boucle de plasma s'élève du bord, s'étire puis se détache en nuage (éjection de masse coronale).
+  // Tempêtes ordinaires : petites éruptions, de temps en temps, ici et là sur le bord.
   for(int k=0;k<2;k++){
     float per=11.0+5.0*float(k), ph=fract(uTime/per+0.5*float(k)), id=floor(uTime/per+0.5*float(k));
     float ae=fract(sin(id*91.7+float(k)*13.1)*43758.5)*6.2831;
-    float da=atan(sin(a-ae),cos(a-ae));
-    float H=0.03+ph*0.75;
-    float dl=abs(length(vec2(da*1.2,x))-H);
-    float loopv=exp(-dl*dl/(0.0002+0.0015*ph))*step(0.0,x)*smoothstep(0.0,0.05,ph)*pow(1.0-ph,2.4)*smoothstep(0.9,0.2,abs(da)/max(H,0.05))*(0.6+0.8*(fbm(vec3(da*20.0,x*10.0,uTime*0.3),3)*0.5+0.5));
-    float cloud=exp(-pow(length(vec2(da*1.2,x-H*0.9))/(0.08+0.5*ph),2.0))*smoothstep(0.2,0.5,ph)*pow(1.0-ph,2.0)*0.35;
-    col+=mix(vec3(1.0,0.45,0.2),vec3(1.0,0.85,0.7),ph)*(loopv*1.6+cloud);
+    col+=erupt(atan(sin(a-ae),cos(a-ae)), x, ph, 0.55, id)*0.8;
   }
-  if(uFK>0.0){
-    // Grande éruption : un point chaud s'allume au bord, une arche géante s'élève, se rompt,
-    // et un nuage de plasma est éjecté loin dans l'espace.
-    float da=atan(sin(a-uFA),cos(a-uFA));
-    float rise=smoothstep(0.05,0.55,uFP);
-    float H=0.04+1.5*rise;
-    float nz=fbm(vec3(da*14.0,x*8.0,uTime*0.6),3)*0.5+0.5;
-    float dl=abs(length(vec2(da*1.4,x))-H);
-    float w=0.0015+0.012*rise;
-    float loopF=exp(-dl*dl/w)*step(0.0,x)*smoothstep(1.0,0.3,abs(da)*1.4/max(H,0.05))*(1.0-smoothstep(0.55,0.8,uFP))*(0.5+nz);
-    float ej=smoothstep(0.45,0.7,uFP);
-    float R2=H*0.9+max(uFP-0.45,0.0)*3.0;
-    float cloud=exp(-pow(length(vec2(da*1.3,x-R2))/(0.12+0.6*ej),2.0))*ej*(1.0-smoothstep(0.75,1.0,uFP))*(0.4+0.8*nz);
-    float knot=exp(-(da*da*300.0+x*x*150.0))*smoothstep(0.0,0.08,uFP)*(1.0-smoothstep(0.35,0.7,uFP))*2.5;
-    float glow=exp(-da*da*10.0)*exp(-max(x,0.0)*4.0)*sin(3.14159*clamp(uFP*1.4,0.0,1.0))*0.7;
-    col+=uFK*(vec3(1.0,0.42,0.12)*loopF*4.0+mix(vec3(1.0,0.5,0.2),vec3(1.0,0.8,0.6),ej)*cloud*1.6+vec3(1.0,0.9,0.75)*knot+vec3(1.0,0.6,0.3)*glow);
-  }
+  // Grande éruption (celle que captent les panneaux, ou une anomalie) : la même, en géante.
+  if(uFK>0.0) col+=uFK*erupt(atan(sin(a-uFA),cos(a-uFA)), x, uFP, 1.6, 7.0)*1.5;
   col*=smoothstep(0.985,1.01,r);
   gl_FragColor=vec4(col*uOn*uDim,1.0);
 }`;

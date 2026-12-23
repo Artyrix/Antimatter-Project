@@ -34,7 +34,8 @@ function plateAtlas() {
   const x = c.getContext('2d');
   const corner = (ox, oy, j, k = 1) => { const a = Math.PI / 2 + (j * Math.PI) / 3; return [ox + T / 2 + Math.cos(a) * (T / 2) * k, oy + T / 2 - Math.sin(a) * (T / 2) * k]; };
   const hex = (ox, oy, k = 1) => { x.beginPath(); for (let j = 0; j < 6; j++) { const [px, py] = corner(ox, oy, j, k); j ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
-  const COL = [['#8fd8ff', '#1a3550', '#2d5f88'], ['#ffb070', '#4c2814', '#8c4c24']];
+  // continu : feuille dorée (comme les isolants des sondes) ; à éruption : cellules graphite à reflets glacier.
+  const COL = [['#d9aa4c', '#4a3414', '#7a5820'], ['#86cfe0', '#0c1118', '#1a2836']];
   for (let row = 0; row < 2; row++) {
     const [rim, cell, cellHi] = COL[row];
     for (let st = 0; st < 4; st++) {
@@ -95,7 +96,7 @@ void main(){
   bool back=dot(vN, cameraPosition-vW)>0.0; // vu de l'extérieur : le dos des tuiles
   if(back) col*=0.62;
   float on = vStage>2.5 ? (vType<0.5 ? 1.0-0.8*uFlare : uFlare) : 0.0;
-  col+= on*(vType<0.5 ? vec3(0.07,0.16,0.24) : vec3(0.36,0.17,0.05))*(back?0.4:1.0);
+  col+= on*(vType<0.5 ? vec3(0.22,0.15,0.04) : vec3(0.05,0.22,0.28))*(back?0.4:1.0);
   gl_FragColor=vec4(col,1.0);
 }`;
 
