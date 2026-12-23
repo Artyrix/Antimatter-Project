@@ -58,7 +58,7 @@ const VIEWS = {
   moon: { dist: 3.6, min: 0.31, max: 60 },
   system: { dist: 2600, min: 120, max: 5200 },
   porte: { dist: 52, min: 5, max: 120 },
-  sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 9 },
+  sun: { dist: SUN_R * 4.2, min: SUN_R * 1.15, max: SUN_R * 18 }, // assez de recul pour voir le chantier spatial et le trafic des sondes
   chantier: { dist: 16, min: 7, max: 90 }, // le chantier spatial, de près
   galaxie: { dist: GAL_R * 3.3, min: GAL_R * 0.3, max: GAL_R * 4.5 },
 };
@@ -306,7 +306,7 @@ function buildFx() {
   inst = new Installations(home.group, geo, home.tilt, GLOW);
   dyson = new DysonSphere(scene, SUN_R * 3.2);
   probes = new ProbeFlights(scene);
-  yard = new Shipyard(scene, SUN_R * 6.5, 5);
+  yard = new Shipyard(scene, 0.58 * AU, 5); // entre Héphaïstos et Berceau, sur une orbite inclinée
   yardMk = { group: yard.group, def: { id: 'chantier', name: 'Chantier spatial', orbit: 0 } };
   makeMarker(yardMk, false);
   yardMk.label.innerHTML = 'Chantier spatial<span>orbite solaire · cliquer pour ouvrir</span>';
@@ -802,7 +802,7 @@ export function update(dt, vis, extra = {}) {
   lunar.update(dt, o, extra.tiers || {}, pixAt(camera.position.distanceTo(moon.group.getWorldPosition(vB))), camera.position);
   // Sur la carte du système, les installations locales disparaissent : la planète n'est qu'un repère.
   geo.visible = moon.group.visible = local;
-  dyson.update(dt, time, extra.sphere, sunPos);
+  dyson.update(dt, time, extra.sphere);
   yard.update(dt, orbitTime, extra.spLv || 0, viewBlend);
   // L'essaim couvre l'étoile : sa lueur et la lumière qu'elle donne baissent peu à peu.
   const cov = dyson.coverage;
@@ -849,13 +849,15 @@ export function update(dt, vis, extra = {}) {
   for (const f of extra.flights || []) {
     const from = f.from === 'yard' && yard.lv > 0 ? yard.port(f.lane || 0, new THREE.Vector3()) : home.group.position.clone();
     let to;
-    if (f.belt !== undefined) { const a = f.belt - orbitTime * 0.0012; to = new THREE.Vector3(Math.cos(a) * 2.05 * AU, ((f.lane || 0) % 5 - 2) * 3, Math.sin(a) * 2.05 * AU); }
+    if (f.dock) to = from;
+    else if (f.cell !== undefined && f.hold) to = dyson.workPos(f.cell, f.work || 0, new THREE.Vector3());
+    else if (f.belt !== undefined) { const a = f.belt - orbitTime * 0.0012; to = new THREE.Vector3(Math.cos(a) * 2.05 * AU, ((f.lane || 0) % 5 - 2) * 3, Math.sin(a) * 2.05 * AU); }
     else if (f.cell !== undefined) to = dyson.cellPos(f.cell, new THREE.Vector3());
     else if (bodies[f.to]) to = bodies[f.to].group.position.clone();
     else continue;
     fl3.push({ ...f, from, to });
   }
-  probes.update(fl3, (p) => pixAt(camera.position.distanceTo(p)), !isLocal, time);
+  probes.update(fl3, (p) => pixAt(camera.position.distanceTo(p)), !isLocal, time, camera, el.clientWidth, el.clientHeight);
   const atSun = view === 'sun' || (trans && trans.from === 'sun');
   // Phénomènes du ciel (comète, éruption, lueurs).
   {
@@ -914,7 +916,7 @@ export function update(dt, vis, extra = {}) {
     tmp.copy(yard.pos).project(camera);
     const ys = on && tmp.z < 1;
     yardMk.label.style.opacity = ys ? k : 0;
-    if (ys) yardMk.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H - 40}px)`; // au-dessus : ne chevauche pas l'étiquette d'Héphaïstos
+    if (ys) yardMk.label.style.transform = `translate(${((tmp.x + 1) / 2) * W + 14}px, ${((1 - tmp.y) / 2) * H + 6}px)`; // sous le repère
   }
   moon.group.getWorldPosition(tmp).project(camera);
   const mshow = localBlend > 0.05 && tmp.z < 1 && (view === 'planet' || view === 'moon');

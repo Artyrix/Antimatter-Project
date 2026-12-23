@@ -92,7 +92,7 @@ function flights3d() {
   if (!state.sp) return out;
   const prog = (o) => (o.dur ? 1 - o.left / o.dur : 1);
   state.sp.miners.forEach((m, i) => {
-    if (m.st === 'dock' || !m.ore) return;
+    if (m.st === 'dock' || !m.ore) { out.push({ k: 'mine', from: 'yard', dock: true, lane: i, p: 0 }); return; }
     const f = { k: 'mine', from: 'yard', belt: ORE_ANG[m.ore] + (i % 6) * 0.07, lane: i };
     if (m.st === 'go') out.push({ ...f, p: prog(m) });
     else if (m.st === 'mine') out.push({ ...f, p: 1, hold: true });
@@ -100,10 +100,10 @@ function flights3d() {
   });
   state.sp.builders.forEach((b, i) => {
     const cell = b.st === 'back' ? b.last : b.cells && b.cells[0];
-    if (b.st === 'dock' || cell == null) return;
+    if (b.st === 'dock' || cell == null) { out.push({ k: 'dyson', from: 'yard', dock: true, lane: 12 + i, p: 0 }); return; }
     const f = { k: 'dyson', from: 'yard', cell, lane: 12 + i };
     if (b.st === 'go') out.push({ ...f, p: prog(b) });
-    else if (b.st === 'build') out.push({ ...f, p: 1, hold: true });
+    else if (b.st === 'build') out.push({ ...f, p: 1, hold: true, work: prog(b) });
     else out.push({ ...f, p: 1 - prog(b), back: true });
   });
   return out;

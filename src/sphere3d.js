@@ -1,67 +1,59 @@
 // Sphère de Dyson et chantier spatial, dans la scène 3D.
-// La sphère suit exactement le plan de la page Étoile : 16 × 7 cases hexagonales, rangées en latitude
-// (la rangée 3 est l'équateur), lignes impaires décalées d'une demi-case. Chaque plaque est une tuile
-// plate collée à la sphère, dessinée par trois images d'assemblage puis l'image finie.
+// La sphère est pavée de petites tuiles hexagonales toutes pareilles (polyèdre de Goldberg : pas de déformation
+// aux pôles). Chaque case du plan de la page Étoile (16 × 7, la rangée 3 est l'équateur) regroupe les tuiles
+// de sa zone ; quand une sonde l'assemble, ses tuiles apparaissent en vague depuis le centre, chacune en
+// trois images (ossature, à moitié couverte, presque finie), puis la plaque finie.
 import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
 export const DW = 16, DH = 7, NCELL = DW * DH;
-const LAT_STEP = Math.PI / 8; // 22,5° entre deux rangées
+const LAT_STEP = Math.PI / 8; // 22,5° entre deux rangées du plan
 
-// Direction (unitaire) du centre d'une case, dans le repère de la sphère.
+// Direction (unitaire) du centre d'une case du plan, dans le repère de la sphère.
 export function cellDir(i, out = new THREE.Vector3()) {
   const r = Math.floor(i / DW), q = i % DW;
   const lat = (3 - r) * LAT_STEP, lon = ((q + 0.5 * (r & 1)) / DW) * TAU;
   return out.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon));
 }
+// Case du plan à laquelle appartient une direction.
+function cellOf(v) {
+  const lat = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1));
+  const r = THREE.MathUtils.clamp(Math.round(3 - lat / LAT_STEP), 0, DH - 1);
+  let lon = Math.atan2(-v.z, v.x); if (lon < 0) lon += TAU;
+  const q = ((Math.round((lon / TAU) * DW - 0.5 * (r & 1)) % DW) + DW) % DW;
+  return r * DW + q;
+}
 
-// Planche d'images : 4 colonnes (assemblage 1, 2, 3, plaque finie) × 2 lignes (continu, éruption).
+// Planche d'images : 4 colonnes (assemblage 1, 2, 3, tuile finie) × 2 lignes (continu, éruption).
+// Chaque image est un hexagone pointe en haut qui remplit sa case ; les sommets des tuiles y sont calés un à un.
 function plateAtlas() {
   const T = 128, c = document.createElement('canvas');
   c.width = T * 4; c.height = T * 2;
   const x = c.getContext('2d');
-  const hex = (ox, oy, k = 1) => {
-    x.beginPath();
-    for (let j = 0; j < 6; j++) {
-      const a = Math.PI / 2 + (j * Math.PI) / 3;
-      const px = ox + T / 2 + Math.cos(a) * (T / 2) * k, py = oy + T / 2 + Math.sin(a) * (T / 2) * k;
-      j ? x.lineTo(px, py) : x.moveTo(px, py);
-    }
-    x.closePath();
-  };
-  const COL = [['#8fd8ff', '#16324a', '#2c5f86'], ['#ffb070', '#4a2614', '#8a4a22']];
+  const corner = (ox, oy, j, k = 1) => { const a = Math.PI / 2 + (j * Math.PI) / 3; return [ox + T / 2 + Math.cos(a) * (T / 2) * k, oy + T / 2 - Math.sin(a) * (T / 2) * k]; };
+  const hex = (ox, oy, k = 1) => { x.beginPath(); for (let j = 0; j < 6; j++) { const [px, py] = corner(ox, oy, j, k); j ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); };
+  const COL = [['#8fd8ff', '#1a3550', '#2d5f88'], ['#ffb070', '#4c2814', '#8c4c24']];
   for (let row = 0; row < 2; row++) {
     const [rim, cell, cellHi] = COL[row];
     for (let st = 0; st < 4; st++) {
       const ox = st * T, oy = row * T;
-      x.save();
-      hex(ox, oy, 0.94); x.clip();
-      // Panneaux : une grille de cellules, remplie selon l'étape (moitié basse, puis presque tout, puis tout).
-      const fill = [0, 0.45, 0.85, 1][st];
+      x.fillStyle = '#0b0e14'; hex(ox, oy); x.fill(); // fond : la tuile est pleine, sans jour entre elles
+      x.save(); hex(ox, oy, 0.92); x.clip();
+      const fill = [0, 0.5, 0.85, 1][st];
       if (fill > 0) {
-        const n = 7, w = T / n;
+        const n = 4, w = T / n;
         for (let gy = 0; gy < n; gy++) for (let gx = 0; gx < n; gx++) {
-          if ((n - 1 - gy) / n >= fill) continue; // on remplit depuis le bas
+          if ((n - 1 - gy) / n >= fill) continue;
           x.fillStyle = (gx + gy) % 3 === 0 ? cellHi : cell;
-          x.fillRect(ox + gx * w + 1.5, oy + gy * w + 1.5, w - 3, w - 3);
+          x.fillRect(ox + gx * w + 2, oy + gy * w + 2, w - 4, w - 4);
         }
       }
-      // Ossature : montants et entretoises (toujours là, plus discrète une fois la plaque finie).
-      x.strokeStyle = st === 3 ? 'rgba(200,210,225,.35)' : '#b8c0cc';
-      x.lineWidth = st === 3 ? 2 : 3;
+      x.strokeStyle = st === 3 ? 'rgba(190,200,215,.25)' : '#9aa3b0'; x.lineWidth = st === 3 ? 2 : 5;
       x.beginPath();
-      for (let j = 0; j < 3; j++) {
-        const a = Math.PI / 2 + (j * Math.PI) / 3;
-        x.moveTo(ox + T / 2 + Math.cos(a) * T / 2, oy + T / 2 + Math.sin(a) * T / 2);
-        x.lineTo(ox + T / 2 - Math.cos(a) * T / 2, oy + T / 2 - Math.sin(a) * T / 2);
-      }
+      for (let j = 0; j < 3; j++) { const [ax, ay] = corner(ox, oy, j), [bx, by] = corner(ox, oy, j + 3); x.moveTo(ax, ay); x.lineTo(bx, by); }
       x.stroke();
       x.restore();
-      // Cadre de la plaque.
-      hex(ox, oy, 0.94);
-      x.strokeStyle = st === 3 ? rim : '#c8ced8';
-      x.lineWidth = st === 3 ? 6 : 4;
-      x.stroke();
+      hex(ox, oy, 0.96); x.strokeStyle = st === 3 ? rim : '#aab2be'; x.lineWidth = st === 3 ? 5 : 6; x.stroke();
     }
   }
   const t = new THREE.CanvasTexture(c);
@@ -70,28 +62,38 @@ function plateAtlas() {
   return t;
 }
 
+// Icosphère subdivisée, sommets fusionnés : chaque sommet devient une tuile (hexagone, ou l'un des 12 pentagones).
+function icosphere(detail) {
+  const raw = new THREE.IcosahedronGeometry(1, detail).attributes.position;
+  const key = new Map(), V = [], I = [];
+  for (let i = 0; i < raw.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(raw, i).normalize();
+    const k = `${Math.round(v.x * 1e5)},${Math.round(v.y * 1e5)},${Math.round(v.z * 1e5)}`;
+    let id = key.get(k);
+    if (id === undefined) { id = V.length; key.set(k, id); V.push(v); }
+    I.push(id);
+  }
+  return { V, I };
+}
+
 const PLATE_VS = /* glsl */`
 attribute float aStage; attribute float aType; attribute float aShow;
 varying vec2 vUv; varying float vStage; varying float vType; varying vec3 vN; varying vec3 vW;
 void main(){
   vUv=uv; vStage=aStage; vType=aType;
-  vec4 w=modelMatrix*instanceMatrix*vec4(position,1.0); vW=w.xyz;
-  vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*vec3(0.0,0.0,1.0));
+  vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz;
+  vN=normalize(mat3(modelMatrix)*normal);
   gl_Position=aShow<0.5 ? vec4(2.0,2.0,2.0,1.0) : projectionMatrix*viewMatrix*w;
 }`;
 const PLATE_FS = /* glsl */`
-uniform sampler2D uMap; uniform float uFlare; uniform vec3 uSun;
+uniform sampler2D uMap; uniform float uFlare;
 varying vec2 vUv; varying float vStage; varying float vType; varying vec3 vN; varying vec3 vW;
 void main(){
-  vec4 c=texture2D(uMap, vec2((vUv.x+vStage)/4.0, (vUv.y+(1.0-vType))/2.0));
-  if(c.a<0.5) discard;
-
-  bool seen=dot(vN, cameraPosition-vW)>0.0;
-  vec3 col=c.rgb;
-  if(seen) col*=0.6; // dos de la plaque, un peu dans l ombre
-  // Plaque finie : elle s'allume quand elle capte (continue hors éruption, à éruption pendant l'éruption).
+  vec3 col=texture2D(uMap, vec2((vUv.x+vStage)/4.0, (vUv.y+(1.0-vType))/2.0)).rgb;
+  bool back=dot(vN, cameraPosition-vW)>0.0; // vu de l'extérieur : le dos des tuiles
+  if(back) col*=0.62;
   float on = vStage>2.5 ? (vType<0.5 ? 1.0-0.8*uFlare : uFlare) : 0.0;
-  col+= on*(vType<0.5 ? vec3(0.10,0.22,0.32) : vec3(0.45,0.22,0.06))*(seen?0.35:1.0);
+  col+= on*(vType<0.5 ? vec3(0.07,0.16,0.24) : vec3(0.36,0.17,0.05))*(back?0.4:1.0);
   gl_FragColor=vec4(col,1.0);
 }`;
 
@@ -99,57 +101,108 @@ export class DysonSphere {
   constructor(parent, R) {
     this.R = R;
     this.mesh = new THREE.Group();
-    this.mesh.frustumCulled = false;
     parent.add(this.mesh);
-    const s = R * 0.215; // rayon d'une plaque hexagonale
-    const geo = new THREE.PlaneGeometry(1, 1);
-    this.aStage = new THREE.InstancedBufferAttribute(new Float32Array(NCELL), 1);
-    this.aType = new THREE.InstancedBufferAttribute(new Float32Array(NCELL), 1);
-    this.aShow = new THREE.InstancedBufferAttribute(new Float32Array(NCELL), 1);
+    const { V, I } = icosphere(19); // ≈ 3 600 tuiles
+    const nV = V.length, nF = I.length / 3;
+    const cent = [], adj = [...Array(nV)].map(() => []);
+    for (let f = 0; f < nF; f++) {
+      const a = I[f * 3], b = I[f * 3 + 1], c = I[f * 3 + 2];
+      cent.push(V[a].clone().add(V[b]).add(V[c]).normalize());
+      adj[a].push(f); adj[b].push(f); adj[c].push(f);
+    }
+    // Tuiles regroupées par case du plan ; dans une case, rang = éloignement du centre (la vague d'assemblage).
+    const tileCell = new Int16Array(nV), byCell = [...Array(NCELL)].map(() => []);
+    const cd = new THREE.Vector3();
+    for (let v = 0; v < nV; v++) { const c = cellOf(V[v]); tileCell[v] = c; byCell[c].push(v); }
+    const rank = new Float32Array(nV);
+    byCell.forEach((list, c) => {
+      cellDir(c, cd);
+      list.sort((a, b) => V[b].dot(cd) - V[a].dot(cd));
+      list.forEach((v, k) => { rank[v] = list.length > 1 ? k / (list.length - 1) : 0; });
+    });
+    const pos = [], nrm = [], uv = [], tile = [];
+    const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), north = new THREE.Vector3(0, 1, 0);
+    const GAP = 0.965; // un jour très fin entre deux tuiles
+    for (let v = 0; v < nV; v++) {
+      const n = V[v];
+      // Repère local : l'est et le nord de la tuile (la tuile garde la même orientation partout).
+      t1.crossVectors(Math.abs(n.y) > 0.999 ? new THREE.Vector3(1, 0, 0) : north, n).normalize();
+      t2.crossVectors(n, t1);
+      const ang = (q) => { const d = q.clone().sub(n); return Math.atan2(d.dot(t2), d.dot(t1)); };
+      const ring = adj[v].map((f) => cent[f]).sort((a, b) => ang(a) - ang(b));
+      const m = ring.length;
+      // Sommet le plus proche du « haut » de l'image : on cale les coins de l'image sur ceux de la tuile.
+      let k0 = 0, best = -9;
+      ring.forEach((p, k) => { const a = ang(p), s = Math.cos(a - Math.PI / 2); if (s > best) { best = s; k0 = k; } });
+      const cornerUv = (j) => { const a = Math.PI / 2 + (j * TAU) / m; return [0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)]; };
+      const P = (q) => n.clone().addScaledVector(q.clone().sub(n), GAP).normalize().multiplyScalar(R);
+      const C = n.clone().multiplyScalar(R);
+      for (let j = 0; j < m; j++) {
+        const pa = ring[(k0 + j) % m], pb = ring[(k0 + j + 1) % m];
+        for (const [q, w] of [[C, [0.5, 0.5]], [P(pa), cornerUv(j)], [P(pb), cornerUv(j + 1)]]) {
+          pos.push(q.x, q.y, q.z); nrm.push(n.x, n.y, n.z); uv.push(w[0], w[1]); tile.push(v);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const nv = pos.length / 3;
+    this.aStage = new THREE.BufferAttribute(new Float32Array(nv), 1);
+    this.aType = new THREE.BufferAttribute(new Float32Array(nv), 1);
+    this.aShow = new THREE.BufferAttribute(new Float32Array(nv), 1);
     for (const a of [this.aStage, this.aType, this.aShow]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aStage', this.aStage); geo.setAttribute('aType', this.aType); geo.setAttribute('aShow', this.aShow);
+    this.vTile = Int32Array.from(tile);
+    this.tileCell = tileCell; this.rank = rank; this.nTiles = nV;
+    this.tStage = new Float32Array(nV); this.tType = new Float32Array(nV); this.tShow = new Float32Array(nV);
     this.mat = new THREE.ShaderMaterial({ vertexShader: PLATE_VS, fragmentShader: PLATE_FS, side: THREE.DoubleSide,
-      uniforms: { uMap: { value: plateAtlas() }, uFlare: { value: 0 }, uSun: { value: new THREE.Vector3() } } });
-    this.inst = new THREE.InstancedMesh(geo, this.mat, NCELL);
-    this.inst.frustumCulled = false;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), d = new THREE.Vector3(), sc = new THREE.Vector3();
-    const zAxis = new THREE.Vector3(0, 0, 1), north = new THREE.Vector3(0, 1, 0), tmpM = new THREE.Matrix4();
-    for (let i = 0; i < NCELL; i++) {
-      cellDir(i, d);
-      const lat = Math.asin(d.y);
-      // Orientation : la tuile regarde vers l'extérieur, son haut vers le nord.
-      const east = new THREE.Vector3().crossVectors(north, d).normalize();
-      const up = new THREE.Vector3().crossVectors(d, east).normalize();
-      tmpM.makeBasis(east, up, d); q.setFromRotationMatrix(tmpM);
-      sc.set(Math.sqrt(3) * s * Math.max(0.35, Math.cos(lat)) * 1.02, 2 * s * 0.98, 1);
-      m.compose(d.clone().multiplyScalar(R), q, sc);
-      this.inst.setMatrixAt(i, m);
-    }
-    void zAxis;
-    this.mesh.add(this.inst);
+      uniforms: { uMap: { value: plateAtlas() }, uFlare: { value: 0 } } });
+    const mesh = new THREE.Mesh(geo, this.mat);
+    mesh.frustumCulled = false;
+    this.mesh.add(mesh);
     this.shown = 0;
+    this.sig = '';
     this.mesh.visible = false;
   }
   get coverage() { return this.shown / NCELL; }
-  // Position monde du centre d'une case (là où la sonde vient poser la plaque).
-  cellPos(i, out) { cellDir(i, out).multiplyScalar(this.R); return this.mesh.localToWorld(out); }
-  // sp : { built[], prog: Map(case → avancement), flare } ; sunPos : centre de l'étoile.
-  update(dt, time, sp, sunPos) {
-    let n = 0;
-    for (let i = 0; i < NCELL; i++) {
-      const b = sp && sp.built ? sp.built[i] : 0, p = sp && sp.prog ? sp.prog.get(i) : undefined;
-      let st = -1, ty = 0;
-      if (p !== undefined) { st = Math.min(2, Math.floor(p * 3)); ty = sp.plan[i] === 'e' ? 1 : 0; } // en assemblage : trois étapes
-      else if (b) { st = 3; ty = b === 'e' ? 1 : 0; n++; }
-      this.aShow.array[i] = st >= 0 ? 1 : 0;
-      this.aStage.array[i] = Math.max(0, st);
-      this.aType.array[i] = ty;
+  // Position monde du centre d'une case (là où la sonde vient assembler).
+  cellPos(i, out) { cellDir(i, out).multiplyScalar(this.R * 1.03); return this.mesh.localToWorld(out); }
+  // Point de travail d'une sonde dans sa case : elle se déplace d'une tuile à l'autre pendant l'assemblage.
+  workPos(i, p, out) {
+    cellDir(i, out);
+    const e = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), out).normalize(), n = new THREE.Vector3().crossVectors(out, e);
+    const r = 0.16 * Math.sqrt(p), a = p * 9;
+    out.addScaledVector(e, Math.cos(a) * r).addScaledVector(n, Math.sin(a) * r * 0.8).normalize().multiplyScalar(this.R * 1.03);
+    return this.mesh.localToWorld(out);
+  }
+  // sp : { plan[], built[], prog: Map(case → avancement), flare }.
+  update(dt, time, sp) {
+    let n = 0, live = 0;
+    const prog = sp && sp.prog;
+    const sig = sp ? sp.built.join('') + '|' + (prog ? [...prog].map(([c, p]) => c + ':' + Math.floor(p * 60)).join(',') : '') : '';
+    if (sig !== this.sig) {
+      this.sig = sig;
+      for (let t = 0; t < this.nTiles; t++) {
+        const c = this.tileCell[t], b = sp ? sp.built[c] : 0, p = prog ? prog.get(c) : undefined;
+        let show = 0, st = 0, ty = 0;
+        if (p !== undefined) {
+          // La vague : une tuile apparaît quand l'avancement passe son rang, puis franchit ses trois images.
+          const loc = (p - this.rank[t] * 0.55) / 0.45;
+          if (loc > 0) { show = 1; st = Math.min(2, Math.floor(loc * 3)); ty = sp.plan[c] === 'e' ? 1 : 0; }
+        } else if (b) { show = 1; st = 3; ty = b === 'e' ? 1 : 0; }
+        this.tShow[t] = show; this.tStage[t] = st; this.tType[t] = ty;
+      }
+      const S = this.aStage.array, Ty = this.aType.array, Sh = this.aShow.array, vt = this.vTile;
+      for (let k = 0; k < vt.length; k++) { const t = vt[k]; S[k] = this.tStage[t]; Ty[k] = this.tType[t]; Sh[k] = this.tShow[t]; }
+      this.aStage.needsUpdate = this.aType.needsUpdate = this.aShow.needsUpdate = true;
     }
-    this.aShow.needsUpdate = this.aStage.needsUpdate = this.aType.needsUpdate = true;
+    if (sp) for (let c = 0; c < NCELL; c++) if (sp.built[c]) n++;
+    live = prog ? prog.size : 0;
     this.shown = n;
     this.mat.uniforms.uFlare.value += ((sp && sp.flare ? 1 : 0) - this.mat.uniforms.uFlare.value) * Math.min(1, dt * 3);
-    this.mat.uniforms.uSun.value.copy(sunPos);
-    this.mesh.visible = n > 0 || (sp && sp.prog && sp.prog.size > 0);
+    this.mesh.visible = n > 0 || live > 0;
     this.mesh.rotation.y = time * 0.01;
     this.mesh.updateMatrixWorld();
   }
@@ -168,7 +221,7 @@ export class Shipyard {
     this.pivot.rotation.set(0.48, 0, 0.22); // plan d'orbite incliné, différent de celui des planètes
     scene.add(this.pivot);
     // Lumière de l'étoile, de portée courte : elle n'éclaire que les abords du chantier (pas les stations de Berceau).
-    this.light = new THREE.PointLight('#fff1dc', 2.2, orbitR * 1.8, 0);
+    this.light = new THREE.PointLight('#fff1dc', 2.4, orbitR * 0.3, 0);
     scene.add(this.light);
     this.group = new THREE.Group();
     this.pivot.add(this.group);
@@ -224,6 +277,7 @@ export class Shipyard {
     this.orbit.material.opacity = 0.06 + 0.24 * mapBlend;
     this.pivot.updateMatrixWorld();
     this.group.getWorldPosition(this.pos);
+    this.light.position.copy(this.pos).multiplyScalar(0.9); // posée côté étoile : elle éclaire comme elle
   }
   // Un quai de départ propre à chaque sonde : les trajets ne partent pas tous du même point.
   port(lane, out) {
